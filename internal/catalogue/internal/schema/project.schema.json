@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aid.local/schemas/project/1",
+  "title": "AID optional project metadata (PROJECT.yml)",
+  "description": "Optional project declaration. Ordinary Git repositories and selected folders need no PROJECT.yml.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1
+    },
+    "org": {
+      "type": "string",
+      "minLength": 1
+    },
+    "client": {
+      "type": "string"
+    },
+    "hosting": {
+      "type": "string",
+      "minLength": 1
+    },
+    "production": {
+      "type": "string"
+    },
+    "staging": {
+      "type": "string"
+    },
+    "phase": {
+      "type": "string",
+      "minLength": 1
+    },
+    "cadence": {
+      "type": "string",
+      "minLength": 1
+    },
+    "importance": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entry": {
+      "type": "string",
+      "minLength": 1
+    },
+    "surfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "url"],
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "up": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "catalogue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+        },
+        "domains": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "parked", "to-review", "retired", "not-involved"]
+        },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "summary", "state"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+              },
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+              },
+              "state": {
+                "type": "string",
+                "enum": ["implemented", "prototype", "planned", "retired", "unknown"]
+              }
+            }
+          }
+        },
+        "aliases": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+          }
+        },
+        "boundaries": {
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+          }
+        },
+        "cover": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "alt", "origin", "captured_at"],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?!.*\\x00)\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+            },
+            "alt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+            },
+            "origin": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+            },
+            "captured_at": {
+              "type": "string",
+              "maxLength": 64,
+              "format": "date-time"
+            }
+          }
+        }
+      }
+    }
+  }
+}

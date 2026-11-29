@@ -1,0 +1,180 @@
+{
+  "description": "Coverage changes and the gaps that pause comparison: a source that is not ready, a changed source version, client or collector uncertainty and observations that are not fresh. The observation that exposes a gap is the barrier; only a later eligible observation is a baseline, and nothing is claimed across the gap.",
+  "excluded": [
+    { "case": "reversed generation or time and a same-generation change of the observation time or the records", "reason": "The Store assigns generations and observation times in order and never publishes one generation and time with two sets of records, so these are direct reducer tests. The collector's reducer does not read the records of a publication that repeats the retained generation and time, so a same-generation change of the records alone is a browser test only. The observation-order reason itself is reachable through the Store: a read that discards the retained observation keeps the generation and clears the observation time, which is the out-of-scope case below." },
+    { "case": "the observation-gap reason and expiry by TTL", "reason": "Vectors avoid every step in which a publication would make a source stale by TTL, because the Store publishes several times inside one step. The TTL boundary is a direct reducer test on both sides." },
+    { "case": "a changed coverage scope string", "reason": "The Store keeps the scope of a source for its lifetime. The version change below reaches the same source-changed rule; the scope key is a direct reducer test on both sides." },
+    { "case": "a retained generation that becomes eligible again", "reason": "The authoring rules make every source advance in the first certain step, so the awaiting-newer state is a direct reducer test on both sides." },
+    { "case": "identity-limit, awaiting-observation and awaiting-newer", "reason": "Browser-only source states. They are never written as entries and never appear on the wire." },
+    { "case": "freshness inside source-coverage projections", "reason": "Under uncertainty the browser records unknown where the Store records stale. The entries coincide; their projections are not compared." },
+    { "case": "the invalid-metadata gap of an oversize identity", "reason": "The browser clears its session instead; the server's identity bounds are invariants of its own data." }
+  ],
+  "cases": [
+    {
+      "name": "a partial first observation waits for a complete one",
+      "description": "A source that has no baseline yet writes no gap entry, only its coverage changes.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "partial", "complete": false, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "partial coverage never claims disappearance",
+      "description": "An empty partial list after a baseline opens a gap. The complete empty observation after it is a new baseline, not a removal.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "partial", "complete": false, "projects": [] }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "source-not-ready" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "an unavailable source keeps its dated records",
+      "description": "A failed read retains the last observation, so the source is not ready. Its recovery is a baseline and claims no state change across the gap.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "unavailable", "complete": false }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "running" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "source-not-ready" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "a version change is a source change",
+      "description": "The observation that reports a new version changes coverage and exposes the gap; the route change it carries is not claimed.",
+      "sources": { "tailscale": { "version": "1.0" } },
+      "steps": [
+        { "clock": 0, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "https", "funnel": false }] }
+        } },
+        { "clock": 1000, "apply": {
+          "tailscale": { "availability": "ok", "complete": true, "version": "1.1",
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "https", "funnel": true }] }
+        } },
+        { "clock": 2000, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "https", "funnel": true }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "tailscale", "reason": "source-changed" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" }
+      ]
+    },
+    {
+      "name": "uncertainty opens one gap per source",
+      "description": "An uncertain step makes every observed source uncertain. A result that arrives inside it cannot recover, and the removal it shows is never claimed. Sources that were never observed stay waiting. The first certain observations are baselines.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "uncertain": true, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } },
+        { "clock": 2000, "apply": {
+          "native": { "availability": "ok", "complete": true, "processes": [], "listeners": [] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "native", "reason": "uncertain" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "uncertain" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "a clock before the observation is not fresh",
+      "description": "Without a reported discontinuity, a clock one second before the last observation leaves it stale on the server and in the browser. No TTL expires in this case. The later observation is a baseline and the removal across the gap is not claimed.",
+      "steps": [
+        { "clock": 10000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 9000 },
+        { "clock": 11000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "not-fresh" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "an out-of-scope read discards the retained observation",
+      "description": "The Store keeps the source's generation and clears its observation time and records. Both reducers read that as a same-generation change, so the gap reason is observation-order and not source-not-ready. The accepted observation after it is a baseline and claims no state change across the gap.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "out-of-scope", "complete": false }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "running" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "observation-order" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    }
+  ]
+}

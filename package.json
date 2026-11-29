@@ -1,0 +1,12 @@
+{
+  "name": "ai-dashboard-dev",
+  "private": true,
+  "description": "Development-only test tooling. The product is a Go binary with embedded assets and has no Node runtime dependency.",
+  "scripts": {
+    "test:web": "node --test 'internal/web/tests/*.test.mjs'",
+    "test:browser": "node scripts/test-work-browser.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

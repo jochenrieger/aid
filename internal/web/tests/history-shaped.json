@@ -1,0 +1,309 @@
+{
+  "historySchemaVersion": "1",
+  "hostId": "fixture-host",
+  "mode": "live",
+  "available": true,
+  "reason": null,
+  "ledgerId": "0123456789abcdef0123456789abcdef",
+  "sequence": 17,
+  "retainedFrom": 3,
+  "dropped": 2,
+  "entryCount": 13,
+  "truncated": false,
+  "entries": [
+    {
+      "sequence": 3,
+      "kind": "marker",
+      "domain": "source-coverage",
+      "source": "native",
+      "entityId": null,
+      "label": "",
+      "before": null,
+      "after": null,
+      "reason": "collector-restarted",
+      "count": null,
+      "collectorInstance": "synthetic-instance",
+      "bootId": null,
+      "observedAt": null,
+      "previousObservedAt": null,
+      "recordedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "sequence": 4,
+      "kind": "marker",
+      "domain": "source-coverage",
+      "source": "tailscale",
+      "entityId": null,
+      "label": "",
+      "before": null,
+      "after": null,
+      "reason": "collector-restarted",
+      "count": null,
+      "collectorInstance": "synthetic-instance",
+      "bootId": null,
+      "observedAt": null,
+      "previousObservedAt": "2026-10-02T11:00:00Z",
+      "recordedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "sequence": 5,
+      "kind": "marker",
+      "domain": "source-coverage",
+      "source": "native",
+      "entityId": null,
+      "label": "",
+      "before": null,
+      "after": null,
+      "reason": "boot-recorded",
+      "count": null,
+      "collectorInstance": "synthetic-instance",
+      "bootId": "11111111-2222-3333-4444-555555555555",
+      "observedAt": null,
+      "previousObservedAt": null,
+      "recordedAt": "2026-10-02T12:35:05.123456789Z"
+    },
+    {
+      "sequence": 6,
+      "kind": "coverage-changed",
+      "domain": "source-coverage",
+      "source": "native",
+      "entityId": null,
+      "label": "Native listeners",
+      "before": {
+        "availability": "initializing",
+        "freshness": "unknown",
+        "complete": false,
+        "scope": "current-user",
+        "version": null
+      },
+      "after": {
+        "availability": "ok",
+        "freshness": "fresh",
+        "complete": true,
+        "scope": "current-user",
+        "version": null
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:05.123456789Z",
+      "previousObservedAt": null,
+      "recordedAt": "2026-10-02T12:35:05.123456789Z"
+    },
+    {
+      "sequence": 7,
+      "kind": "baseline-established",
+      "domain": "source-coverage",
+      "source": "native",
+      "entityId": null,
+      "label": "Native listeners",
+      "before": null,
+      "after": null,
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:05.123456789Z",
+      "previousObservedAt": null,
+      "recordedAt": "2026-10-02T12:35:05.123456789Z"
+    },
+    {
+      "sequence": 8,
+      "kind": "observed-added",
+      "domain": "listener",
+      "source": "native",
+      "entityId": "2222222222222222222222222222222222222222222222222222222222222222",
+      "label": "worker (port 4318)",
+      "before": null,
+      "after": {
+        "port": 4318,
+        "family": "IPv4",
+        "protocol": "tcp"
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 9,
+      "kind": "state-changed",
+      "domain": "project",
+      "source": "ddev",
+      "entityId": "3333333333333333333333333333333333333333333333333333333333333333",
+      "label": "sample-project",
+      "before": {
+        "state": "paused"
+      },
+      "after": {
+        "state": "running"
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 10,
+      "kind": "state-changed",
+      "domain": "configured-route",
+      "source": "tailscale",
+      "entityId": "4444444444444444444444444444444444444444444444444444444444444444",
+      "label": "fixture.example (port 8443)",
+      "before": {
+        "port": 8443,
+        "mode": "https",
+        "funnel": false
+      },
+      "after": {
+        "port": 8443,
+        "mode": "https",
+        "funnel": true
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 12,
+      "kind": "port-mappings-changed",
+      "domain": "container",
+      "source": "containers",
+      "entityId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "label": "sample-api",
+      "before": {
+        "state": "running",
+        "ports": [
+          {
+            "privatePort": 8080,
+            "protocol": "tcp",
+            "publicPort": 18080,
+            "bindAddress": "127.0.0.1"
+          }
+        ],
+        "portCount": 1,
+        "portsTruncated": false
+      },
+      "after": {
+        "state": "running",
+        "ports": [
+          {
+            "privatePort": 8080,
+            "protocol": "tcp",
+            "publicPort": 18080,
+            "bindAddress": "127.0.0.1"
+          },
+          {
+            "privatePort": 9000,
+            "protocol": "udp",
+            "publicPort": null,
+            "bindAddress": null
+          }
+        ],
+        "portCount": 2,
+        "portsTruncated": false
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 13,
+      "kind": "reported-state-changed",
+      "domain": "container",
+      "source": "containers",
+      "entityId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "label": "sample-cache",
+      "before": {
+        "state": "running",
+        "ports": [],
+        "portCount": 0,
+        "portsTruncated": false
+      },
+      "after": {
+        "state": "exited",
+        "ports": [],
+        "portCount": 0,
+        "portsTruncated": false
+      },
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 14,
+      "kind": "observed-removed",
+      "domain": "container",
+      "source": "containers",
+      "entityId": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "label": "Container cccccccccccc",
+      "before": {
+        "state": null,
+        "ports": [],
+        "portCount": 0,
+        "portsTruncated": false
+      },
+      "after": null,
+      "reason": null,
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 15,
+      "kind": "observation-gap",
+      "domain": "source-coverage",
+      "source": "ddev",
+      "entityId": null,
+      "label": "DDEV",
+      "before": null,
+      "after": null,
+      "reason": "not-fresh",
+      "count": null,
+      "collectorInstance": null,
+      "bootId": null,
+      "observedAt": "2026-10-02T12:35:35.123456789Z",
+      "previousObservedAt": "2026-10-02T12:35:05.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    },
+    {
+      "sequence": 16,
+      "kind": "marker",
+      "domain": "source-coverage",
+      "source": "containers",
+      "entityId": null,
+      "label": "",
+      "before": null,
+      "after": null,
+      "reason": "coverage-churn",
+      "count": 3,
+      "collectorInstance": "synthetic-instance",
+      "bootId": "11111111-2222-3333-4444-555555555555",
+      "observedAt": null,
+      "previousObservedAt": "2026-10-02T12:35:35.123456789Z",
+      "recordedAt": "2026-10-02T12:35:35.123456789Z"
+    }
+  ]
+}

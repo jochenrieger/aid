@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AID external directory v1",
+  "$ref": "openapi.yaml#/components/schemas/WorkDirectory",
+  "properties": {
+    "schema": { "const": "aid-directory/1" },
+    "metadata_at": { "format": "date-time" },
+    "generated_at": { "format": "date-time" }
+  }
+}

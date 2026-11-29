@@ -1,0 +1,372 @@
+{
+  "description": "Container additions, removals, reported states and canonical port mappings inside one engine namespace, and the gaps an engine change or invalid metadata opens. The initializing source has no engine scope, so the first accepted observation exposes its engine and is the barrier without a gap entry. The accepted observation after it is the baseline whatever it holds, which the second case shows; every other case repeats its first observation there.",
+  "excluded": [
+    { "case": "malformed, missing or mismatching engine scopes, duplicate container IDs, unlisted states, invalid ports and more than 256 mappings", "reason": "The transport rejects each of them, so they are direct reducer tests on both sides. The zoned bind address below stands for the group: its step is marked invalidTransport and the Node runner asserts that the transport rejects it before feeding the reducer anyway." },
+    { "case": "a canceled collection that only invalidates the namespace", "reason": "It publishes the same Store state as the discarded namespace below; the scheduler path is covered by the Store tests." }
+  ],
+  "cases": [
+    {
+      "name": "container additions, reported states and removals",
+      "description": "Only two known differing states are a state change; an unknown state in between breaks that knowledge. A name change alone is no event. Removal needs a complete observation of the same engine.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "exited",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 3000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": null,
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 4000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 5000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/renamed"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 6000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observed-added", "domain": "container", "source": "containers", "entityId": "e2", "label": "sample-cache",
+          "before": null, "after": { "state": "exited", "ports": [], "portCount": 0, "portsTruncated": false },
+          "previousObservedAt": 500, "observedAt": 1000 },
+        { "kind": "reported-state-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }], "portCount": 1, "portsTruncated": false },
+          "after": { "state": "exited", "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }], "portCount": 1, "portsTruncated": false },
+          "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "observed-removed", "domain": "container", "source": "containers", "entityId": "e1", "label": "renamed",
+          "before": { "state": "running", "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }], "portCount": 1, "portsTruncated": false },
+          "after": null, "previousObservedAt": 5000, "observedAt": 6000 },
+        { "kind": "observed-removed", "domain": "container", "source": "containers", "entityId": "e2", "label": "sample-cache",
+          "before": { "state": "exited", "ports": [], "portCount": 0, "portsTruncated": false },
+          "after": null, "previousObservedAt": 5000, "observedAt": 6000 }
+      ]
+    },
+    {
+      "name": "the second observation is the baseline even when it differs from the first",
+      "description": "The first accepted observation only exposes the engine. The second one adds a container and is the baseline all the same, so that container is not reported as added. The third observation is compared with the second: its entries carry the second clock as their previous observation time.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] },
+            { "id": "e2", "engineId": "f1", "names": ["/sample-cache"], "state": "exited", "ports": [] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "exited", "ports": [] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "reported-state-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [], "portCount": 0, "portsTruncated": false },
+          "after": { "state": "exited", "ports": [], "portCount": 0, "portsTruncated": false },
+          "previousObservedAt": 500, "observedAt": 1000 },
+        { "kind": "observed-removed", "domain": "container", "source": "containers", "entityId": "e2", "label": "sample-cache",
+          "before": { "state": "exited", "ports": [], "portCount": 0, "portsTruncated": false },
+          "after": null, "previousObservedAt": 500, "observedAt": 1000 }
+      ]
+    },
+    {
+      "name": "canonical bind forms, order and duplicates",
+      "description": "Equivalent IP spellings, a new order and a duplicate are the same mapping set. An IPv4-mapped address is written with a dotted tail and stays distinct from the IPv4 address. Tuples sort by private port, protocol, public port and bind address.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:0DB8:0000:0000:0000:0000:0000:0001" },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "::FFFF:127.0.0.1" },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:0DB8:0000:0000:0000:0000:0000:0001" },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "::FFFF:127.0.0.1" },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "0:0:0:0:0:ffff:7f00:1" },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" },
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" }] }] }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "127.0.0.1" },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } },
+        { "clock": 3000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" },
+              { "privatePort": 81, "protocol": "udp", "publicPort": 18081, "bindAddress": null },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "127.0.0.1" },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "port-mappings-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "::ffff:127.0.0.1" },
+            { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" }], "portCount": 3, "portsTruncated": false },
+          "after": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "127.0.0.1" },
+            { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" }], "portCount": 3, "portsTruncated": false },
+          "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "port-mappings-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "127.0.0.1" },
+            { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" }], "portCount": 3, "portsTruncated": false },
+          "after": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": 18081, "bindAddress": "127.0.0.1" },
+            { "privatePort": 81, "protocol": "udp", "publicPort": 18081, "bindAddress": null },
+            { "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "2001:db8::1" }], "portCount": 5, "portsTruncated": false },
+          "previousObservedAt": 2000, "observedAt": 3000 }
+      ]
+    },
+    {
+      "name": "eight tuple preview with truncation",
+      "description": "A change beyond the eighth tuple is still compared. Each side of an entry shows the first eight sorted tuples, the total count and the truncation marker. A state and a mapping change in one observation are two entries.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 89, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 88, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [
+              { "privatePort": 89, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 88, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "exited", "ports": [
+              { "privatePort": 89, "protocol": "udp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 88, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+              { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null }] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "reported-state-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null }], "portCount": 10, "portsTruncated": true },
+          "after": { "state": "exited", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null }], "portCount": 10, "portsTruncated": true },
+          "previousObservedAt": 500, "observedAt": 1000 },
+        { "kind": "port-mappings-changed", "domain": "container", "source": "containers", "entityId": "e1", "label": "sample-api",
+          "before": { "state": "running", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null }], "portCount": 10, "portsTruncated": true },
+          "after": { "state": "exited", "ports": [
+            { "privatePort": 80, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 81, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 82, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 83, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 84, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 85, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 86, "protocol": "tcp", "publicPort": null, "bindAddress": null },
+            { "privatePort": 87, "protocol": "tcp", "publicPort": null, "bindAddress": null }], "portCount": 10, "portsTruncated": true },
+          "previousObservedAt": 500, "observedAt": 1000 }
+      ]
+    },
+    {
+      "name": "a zoned bind address is invalid metadata",
+      "description": "Both reducers reject a zoned address instead of comparing it. The exposing observation is the barrier; the next valid observation is a baseline and claims no state change across the gap.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "fe80::1" }] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "fe80::1" }] }] }
+        } },
+        { "clock": 1000, "invalidTransport": true, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "exited",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "fe80::1%fixture0" }] }] }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "exited",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "fe80::1" }] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "containers", "reason": "invalid-metadata" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    },
+    {
+      "name": "an engine change opens a gap",
+      "description": "Equal container identities are never joined across engine namespaces. The observation that exposes the change is the barrier, the next one is the baseline, and tracking resumes after it.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [
+            { "id": "e1", "engineId": "f2", "names": ["/sample-api"], "state": "dead", "ports": [] }] }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [
+            { "id": "e1", "engineId": "f2", "names": ["/sample-api"], "state": "dead", "ports": [] },
+            { "id": "e2", "engineId": "f2", "names": ["/second"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 3000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [
+            { "id": "e1", "engineId": "f2", "names": ["/sample-api"], "state": "dead", "ports": [] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "containers", "reason": "engine-changed" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observed-removed", "domain": "container", "source": "containers", "entityId": "e2", "label": "second",
+          "before": { "state": "running", "ports": [], "portCount": 0, "portsTruncated": false },
+          "after": null, "previousObservedAt": 2000, "observedAt": 3000 }
+      ]
+    },
+    {
+      "name": "empty engine replacement and a discarded namespace",
+      "description": "An empty inventory of another engine is an engine change too. A failed read that discards the namespace clears the engine scope, which is itself the engine change and writes the gap entry; the first accepted observation after it names an engine again and is the barrier, and the one after that is the baseline.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [] }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [] }
+        } },
+        { "clock": 3000, "apply": {
+          "containers": { "availability": "unavailable", "complete": false, "discardPrevious": true }
+        } },
+        { "clock": 4000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [] }
+        } },
+        { "clock": 5000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f2", "containers": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "containers", "reason": "engine-changed" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "containers", "reason": "engine-changed" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    }
+  ]
+}

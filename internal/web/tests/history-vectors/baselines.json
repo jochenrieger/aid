@@ -1,0 +1,108 @@
+{
+  "description": "First observations establish baselines without claiming additions, and a retained observation is never repeated. Both runners start with the Store's first publication, in which every source is initializing.",
+  "excluded": [
+    { "case": "source-coverage projections", "reason": "Only kind, source and reason are compared for source-coverage entries: under uncertainty the browser records freshness unknown where the Store records stale." },
+    { "case": "entry IDs, sequences, detection and recorded times", "reason": "The browser numbers and dates entries on receipt; the ledger writer assigns sequences and the Store supplies the recorded time." },
+    { "case": "browser identity resets", "reason": "A changed collector instance, host or boot identity, a restart flag, logout and pagehide clear the session history. The collector's reducer has no session; restarts and boot changes are ledger markers." },
+    { "case": "markers", "reason": "collector-restarted, boot-changed, boot-recorded, rules-changed, ledger-repaired, ledger-backpressure and coverage-churn entries are created by the ledger, never by a reducer." },
+    { "case": "the 200-entry session cap", "reason": "Only the browser drops its oldest entries; retention on the server belongs to the ledger." }
+  ],
+  "cases": [
+    {
+      "name": "populated first observations",
+      "description": "Each source changes coverage from initializing and establishes a baseline. No record is reported as added. The container source had no engine scope while initializing, so its first observation exposes the engine and is the barrier; its baseline is the observation after it.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker-preview" }],
+            "listeners": [{ "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] },
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "https", "funnel": false }] },
+          "ddev": { "availability": "ok", "complete": true,
+            "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] },
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1",
+            "containers": [{ "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1",
+            "containers": [{ "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running",
+              "ports": [{ "privatePort": 8080, "protocol": "tcp", "publicPort": 18080, "bindAddress": "127.0.0.1" }] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    },
+    {
+      "name": "empty first observations",
+      "description": "An accepted empty observation is a baseline too. The empty container inventory still names its engine, so its first observation is the barrier and the empty one after it is the baseline.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true, "processes": [], "listeners": [] },
+          "tailscale": { "availability": "ok", "complete": true, "exposures": [] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [] },
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    },
+    {
+      "name": "a retained observation is not repeated",
+      "description": "Later steps without a new observation add nothing. Sources that never report stay waiting without a gap entry.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000 },
+        { "clock": 2000, "apply": {} }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "sources keep their own observation times",
+      "description": "Baselines at different times; a later change carries the times of its own source.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true, "processes": [], "listeners": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "running" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "state-changed", "domain": "project", "source": "ddev", "entityId": "c1", "label": "sample-project",
+          "before": { "state": "paused" }, "after": { "state": "running" }, "previousObservedAt": 1000, "observedAt": 2000 }
+      ]
+    }
+  ]
+}

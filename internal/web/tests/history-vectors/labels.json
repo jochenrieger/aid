@@ -1,0 +1,136 @@
+{
+  "description": "Labels are escaped as safe() in model.js does and then cut at 120 Unicode code points; bounded metadata counts UTF-16 code units; names keep a basename and never a path or URL. The long strings use ten-character blocks that start with the letters a to l so their lengths can be checked by eye.",
+  "excluded": [
+    { "case": "characters whose Unicode category differs between engine versions", "reason": "Go and the JavaScript engine carry their own Unicode tables. The vectors pin controls, format characters, U+034F, U+2028, U+2029 and one supplementary-plane format character; newly assigned format characters are not pinned." },
+    { "case": "lone surrogates", "reason": "JSON decoding in Go replaces them with U+FFFD before any reducer sees them, so the two sides cannot receive the same input." },
+    { "case": "a route host longer than 120 characters", "reason": "The host pattern is ASCII only, so it cannot tell UTF-16 units from code points. The fallback is a direct reducer test on the Go side." }
+  ],
+  "cases": [
+    {
+      "name": "labels are cut at 120 code points after escaping",
+      "description": "The first name starts with a supplementary-plane character: a cut at 120 UTF-16 units would keep one character less. The second pins the escaped set and its spelling. The third consists of twenty controls, whose escapes alone fill the label.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [
+            { "id": "c1", "name": "😀a123456789b123456789c123456789d123456789e123456789f123456789g123456789h123456789i123456789j123456789k123456789l123456789-tail", "state": "running" },
+            { "id": "c2", "name": "a\u0000b\u202ec\u034fd\u2028e\udb40\udc01f", "state": "paused" },
+            { "id": "c3", "name": "\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007\u0007tail", "state": "stopped" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c1",
+          "label": "😀a123456789b123456789c123456789d123456789e123456789f123456789g123456789h123456789i123456789j123456789k123456789l12345678",
+          "before": null, "after": { "state": "running" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c2",
+          "label": "a\\u0000b\\u202Ec\\u034Fd\\u2028e\\u{E0001}f",
+          "before": null, "after": { "state": "paused" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c3",
+          "label": "\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007\\u0007",
+          "before": null, "after": { "state": "stopped" }, "previousObservedAt": 0, "observedAt": 1000 }
+      ]
+    },
+    {
+      "name": "bounded metadata counts UTF-16 code units",
+      "description": "The first version is 118 ASCII characters and one supplementary-plane character: 120 UTF-16 units, 119 code points and 122 bytes, so it is within bounds and a baseline follows. The second has one ASCII character more: 121 units and 120 code points, so it is invalid metadata. A reducer counting bytes fails the first step and one counting code points fails the second. The valid version after it differs from the last accepted one, which is exposed inside the gap.",
+      "sources": { "ddev": { "version": "a123456789b123456789c123456789d123456789e123456789f123456789g123456789h123456789i123456789j123456789k123456789l1234567😀" } },
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [],
+            "version": "a123456789b123456789c123456789d123456789e123456789f123456789g123456789h123456789i123456789j123456789k123456789l12345678😀" }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [], "version": "2.0" }
+        } },
+        { "clock": 3000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "invalid-metadata" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "path-like and URL-like names",
+      "description": "A path keeps its basename, with either separator. A URL, an empty basename or a missing name falls back to a fixed word or a short opaque ID. A route host outside the host pattern becomes a fixed phrase. The first container observation only exposes the engine, so the empty one at clock 500 is the container baseline.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "/fixture/tools/server" }], "listeners": [] },
+          "tailscale": { "availability": "ok", "complete": true, "exposures": [] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [] },
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } },
+        { "clock": 1000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "/fixture/tools/server" }],
+            "listeners": [
+              { "id": "b1", "processId": "a1", "reportedName": null, "protocol": "tcp", "family": "IPv4", "port": 4317 },
+              { "id": "b2", "processId": "a1", "reportedName": "HTTP://fixture.invalid/tool", "protocol": "tcp", "family": "IPv4", "port": 4318 },
+              { "id": "b3", "processId": "a1", "reportedName": "C:\\fixture\\tools\\win-server.exe", "protocol": "tcp", "family": "IPv6", "port": 4319 }] },
+          "tailscale": { "availability": "ok", "complete": true, "exposures": [
+            { "id": "d1", "host": "fixture.example", "port": 443, "listenerMode": "https", "funnel": false },
+            { "id": "d2", "host": "https://fixture.invalid/route", "port": 8443, "listenerMode": "https", "funnel": false },
+            { "id": "d3", "host": "[fd7a:115c:a1e0::1]", "port": 8080, "listenerMode": "tcp", "funnel": null }] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [
+            { "id": "c1", "name": "/fixture/customer/project-name", "state": "running" },
+            { "id": "c2", "name": "https://fixture.invalid/full/path", "state": "stopped" },
+            { "id": "c3", "name": "fixture/trailing/", "state": "paused" }] },
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/fixture-container"], "state": "running", "ports": [] },
+            { "id": "e2", "engineId": "f1", "names": [], "state": null, "ports": [] },
+            { "id": "e3", "engineId": "f1", "names": ["https://fixture.invalid/x"], "state": "exited", "ports": [] }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observed-added", "domain": "listener", "source": "native", "entityId": "b1", "label": "server (port 4317)",
+          "before": null, "after": { "port": 4317, "family": "IPv4", "protocol": "tcp" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "listener", "source": "native", "entityId": "b2", "label": "Listener (port 4318)",
+          "before": null, "after": { "port": 4318, "family": "IPv4", "protocol": "tcp" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "listener", "source": "native", "entityId": "b3", "label": "win-server.exe (port 4319)",
+          "before": null, "after": { "port": 4319, "family": "IPv6", "protocol": "tcp" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "configured-route", "source": "tailscale", "entityId": "d1", "label": "fixture.example (port 443)",
+          "before": null, "after": { "port": 443, "mode": "https", "funnel": false }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "configured-route", "source": "tailscale", "entityId": "d2", "label": "Configured route (port 8443)",
+          "before": null, "after": { "port": 8443, "mode": "https", "funnel": false }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "configured-route", "source": "tailscale", "entityId": "d3", "label": "[fd7a:115c:a1e0::1] (port 8080)",
+          "before": null, "after": { "port": 8080, "mode": "tcp", "funnel": null }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c1", "label": "project-name",
+          "before": null, "after": { "state": "running" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c2", "label": "Project",
+          "before": null, "after": { "state": "stopped" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c3", "label": "Project",
+          "before": null, "after": { "state": "paused" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "container", "source": "containers", "entityId": "e1", "label": "fixture-container",
+          "before": null, "after": { "state": "running", "ports": [], "portCount": 0, "portsTruncated": false }, "previousObservedAt": 500, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "container", "source": "containers", "entityId": "e2", "label": "Container 000000000000",
+          "before": null, "after": { "state": null, "ports": [], "portCount": 0, "portsTruncated": false }, "previousObservedAt": 500, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "container", "source": "containers", "entityId": "e3", "label": "Container 000000000000",
+          "before": null, "after": { "state": "exited", "ports": [], "portCount": 0, "portsTruncated": false }, "previousObservedAt": 500, "observedAt": 1000 }
+      ]
+    }
+  ]
+}

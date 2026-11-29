@@ -1,0 +1,854 @@
+export const choices = { ephemeral: 'Ephemeral', task: 'Task-scoped', keep: 'Keep', preserve: 'Preserve elsewhere', 'cleanup-candidate': 'Ephemeral', defer: 'Decide later' };
+export const recreations = { 'verified-deterministic': 'Verified deterministic', 'programmatically-repeatable': 'Programmatically repeatable', 'recoverable-copy': 'Recoverable copy', 'unique-or-unknown': 'Unique or unknown' };
+export const evidenceKinds = { 'project-source': 'Project source / recipe', 'tool-event': 'Tool event', 'assistant-report': 'Assistant report', 'user-judgment': 'User judgment', 'filename-inference': 'Filename inference', 'no-evidence': 'No evidence found' };
+export const lifespanHints = { ephemeral: 'Ephemeral', task: 'Task-scoped', review: 'Review', protected: 'Protected' };
+export const lifecycleStates = { needs_review: 'Needs review', purge_ready: 'Purge queue', expiring_soon: 'Expiring soon', active_task: 'Active task', kept: 'Keep', preserve: 'Preserve elsewhere', deferred: 'Decide later', protected: 'Protected' };
+export const branchStatuses = { open: 'Branch open', 'merged-or-gone': 'Branch merged or deleted', unknown: 'Branch status unknown' };
+export const provenanceSources = { 'agent-tmp-layout': '.agent-tmp layout', manifest: '.artifact.json manifest', register: 'agent-artifacts register' };
+export const staleReasons = new Set(['members-added', 'members-removed', 'member-modified', 'bundle-absent', 'scan-incomplete', 'bundle-protected']);
+
+const DAY_MS = 86400000;
+const HOUR_MS = 3600000;
+const MEDIA_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'mp4', 'webm', 'mov', 'svg', 'avif', 'bmp', 'heic', 'm4v']);
+const SCRIPT_EXTS = new Set(['sh', 'bash', 'zsh', 'py', 'js', 'mjs', 'cjs', 'ts', 'mts', 'sql', 'rb', 'php']);
+const LIFESPAN_SORT_RANK = { ephemeral: 0, task: 1, review: 2, protected: 3 };
+
+export function ageDays(value, now = new Date()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  const diff = now.getTime() - Date.parse(value);
+  return diff <= 0 ? 0 : Math.floor(diff / DAY_MS);
+}
+
+export function formatAge(value, now = new Date()) {
+  const days = ageDays(value, now);
+  if (days === null) return 'Unknown';
+  return days === 0 ? '< 1d ago' : `${days}d ago`;
+}
+
+export function formatRelativeAge(value, now = new Date()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'at an unknown time';
+  const diff = now.getTime() - Date.parse(value);
+  if (diff <= 0) return 'just now';
+  const hours = Math.floor(diff / HOUR_MS);
+  if (hours < 1) return '< 1h ago';
+  if (hours < 24) return `${hours.toLocaleString()}h ago`;
+  const days = Math.floor(diff / DAY_MS);
+  if (days < 14) return `${days.toLocaleString()} ${days === 1 ? 'day' : 'days'} ago`;
+  const weeks = Math.floor(days / 7);
+  if (days < 60) return `${weeks.toLocaleString()} ${weeks === 1 ? 'week' : 'weeks'} ago`;
+  const months = Math.floor(days / 30);
+  return `${months.toLocaleString()} ${months === 1 ? 'month' : 'months'} ago`;
+}
+
+export function scanStaleness(scan, now = new Date()) {
+  const completed = scan?.completed_at;
+  if (!completed || !Number.isFinite(Date.parse(completed))) {
+    return { stale: false, ageMs: null, label: '' };
+  }
+  const ageMs = Math.max(0, now.getTime() - Date.parse(completed));
+  return {
+    stale: ageMs > DAY_MS,
+    ageMs,
+    label: `Scanned ${formatRelativeAge(completed, now)}`
+  };
+}
+
+export function formatExpiry(value, now = new Date()) {
+  if (!value || !Number.isFinite(Date.parse(value))) return '';
+  const diff = Date.parse(value) - now.getTime();
+  if (diff <= 0) return 'Expired';
+  const hours = Math.ceil(diff / HOUR_MS);
+  if (hours <= 48) return `Expires in ${hours.toLocaleString()}h`;
+  const days = Math.ceil(diff / DAY_MS);
+  return `Expires in ${days.toLocaleString()}d`;
+}
+
+export function formatSignalHint(signals) {
+  if (!signals || !signals.suggested_lifespan) return null;
+  const label = lifespanHints[signals.suggested_lifespan] || signals.suggested_lifespan;
+  const category = signals.category ? ` · ${signals.category}` : '';
+  return `${label}${category} (unverified hint)`;
+}
+
+export function formatCompactHint(signals) {
+  if (!signals || !signals.suggested_lifespan || signals.suggested_lifespan === 'protected') return null;
+  return `Hint: ${signals.suggested_lifespan} (unverified)`;
+}
+
+const completeExemptChoice = record => record?.choice === 'keep' || record?.choice === 'defer';
+export const currentRecord = (record, b) => Boolean(record && !record.stale && record.digest && record.digest === b.metadata_digest && (b.complete || completeExemptChoice(record)));
+export const bundleState = b => b.protected ? 'protected' : (b.review_state === 'changed' || b.decision?.stale || b.assessment?.stale) ? 'changed' : (b.lifecycle_state === 'needs_review' ? (b.decision ? 'changed' : 'new') : currentRecord(b.decision, b) ? 'decided' : (b.decision || (b.assessment && !currentRecord(b.assessment, b))) ? 'changed' : 'new');
+
+export function effectiveLifecycle(b, now = new Date()) {
+  if (!b) return 'needs_review';
+  if (b.protected) return 'protected';
+  if (b.review_state === 'changed' || b.decision?.stale) return 'needs_review';
+  if (b.lifecycle_state && Object.hasOwn(lifecycleStates, b.lifecycle_state)) {
+    if (b.lifecycle_state === 'needs_review' || b.lifecycle_state === 'protected') return b.lifecycle_state;
+    // Preserve safety invariants even if a synthetic fixture supplies lifecycle_state on a mismatched/incomplete bundle.
+    if (!b.decision || !currentRecord(b.decision, b)) return 'needs_review';
+    return b.lifecycle_state;
+  }
+  const s = bundleState(b);
+  if (s === 'protected') return 'protected';
+  if (s === 'new' || s === 'changed') return 'needs_review';
+  const d = b.decision;
+  if (!d) return 'needs_review';
+  const choice = d.choice === 'cleanup-candidate' ? 'ephemeral' : d.choice;
+  if (choice === 'keep') return 'kept';
+  if (choice === 'defer') {
+    if (d.revisit_at && Number.isFinite(Date.parse(d.revisit_at)) && Date.parse(d.revisit_at) <= now.getTime()) return 'needs_review';
+    return 'deferred';
+  }
+  if (!b.complete) return 'needs_review';
+  if (b.git && ((b.git.tracked || 0) > 0 || (b.git.unknown || 0) > 0)) return 'needs_review';
+  if (choice === 'preserve') return 'preserve';
+  if (choice === 'ephemeral') return 'purge_ready';
+  if (choice === 'task') {
+    if (b.branch_status === 'merged-or-gone') return 'purge_ready';
+    if (d.expires_at && Number.isFinite(Date.parse(d.expires_at))) {
+      const remaining = Date.parse(d.expires_at) - now.getTime();
+      if (remaining <= 0) return 'purge_ready';
+      if (remaining <= 48 * HOUR_MS) return 'expiring_soon';
+    }
+    return 'active_task';
+  }
+  return 'needs_review';
+}
+
+export const stateLabel = (b, now = new Date()) => {
+  const s = bundleState(b);
+  if (s === 'protected') return 'Protected';
+  if (s === 'changed') {
+    if (b.decision?.choice === 'defer' && !b.decision.stale && b.decision.digest === b.metadata_digest && b.lifecycle_state === 'needs_review') {
+      return 'Revisit due';
+    }
+    return 'Review again';
+  }
+  if (s === 'new') return 'Needs review';
+  const lc = effectiveLifecycle(b, now);
+  if (lc === 'purge_ready') {
+    if (b.decision?.choice === 'task') return b.branch_status === 'merged-or-gone' ? 'Branch merged' : 'Task expired';
+    return 'Purge queue';
+  }
+  if (lc === 'expiring_soon') return 'Expiring soon';
+  if (lc === 'active_task') return 'Active task';
+  return choices[b.decision?.choice] || lifecycleStates[lc] || 'Decided';
+};
+
+export const bundleName = b => b.path?.split('/').filter(Boolean).at(-1) || b.id;
+export const bytes = value => { let n = Number(value) || 0, i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return `${n.toLocaleString(undefined, { maximumFractionDigits: i ? 1 : 0 })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][i]}`; };
+export const date = value => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleString() : 'Unknown';
+export function issueSummary(entries = []) { const depth = entries.filter(v => typeof v === 'string' && v.startsWith('Depth limit at ')).length; return [depth ? `${depth} depth ${depth === 1 ? 'limit' : 'limits'}` : '', entries.length - depth ? `${entries.length - depth} ${entries.length - depth === 1 ? 'error' : 'errors'}` : ''].filter(Boolean).join(', '); }
+
+export function normalizeProjectPath(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (trimmed === '/') return '/';
+  return trimmed.replace(/\/+$/, '');
+}
+
+export function outsideBucket(path) {
+  const p = typeof path === 'string' ? path : '';
+  if (p.includes('/.agent-runtime/') || p.endsWith('/.agent-runtime')) {
+    return { key: 'outside:agent-runtime', label: 'Outside projects · .agent-runtime', subLabel: '.agent-runtime', order: 0 };
+  }
+  if (p.startsWith('/private/tmp/') || p === '/private/tmp' || p.startsWith('/tmp/') || p === '/tmp') {
+    return { key: 'outside:tmp', label: 'Outside projects · /private/tmp', subLabel: '/private/tmp', order: 1 };
+  }
+  return { key: 'outside:other', label: 'Outside projects · Other folders', subLabel: 'Other folders', order: 2 };
+}
+
+export function bundleProjectLabel(b) {
+  const proj = normalizeProjectPath(b?.project);
+  if (proj) return proj.split('/').filter(Boolean).at(-1) || proj;
+  return outsideBucket(b?.path).subLabel;
+}
+
+export function bundleTypeSummary(b) {
+  const entries = Object.entries(b?.types || {})
+    .filter(([, count]) => Number(count) > 0)
+    .sort((a, c) => Number(c[1]) - Number(a[1]) || a[0].localeCompare(c[0]));
+  if (!entries.length) {
+    const n = Number(b?.files ?? 0);
+    return `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'}`;
+  }
+  const parts = entries.slice(0, 2).map(([ext, count]) => {
+    const n = Number(count);
+    const clean = ext ? ext.replace(/^\./, '').toUpperCase() : 'FILE';
+    return `${n.toLocaleString()} ${n === 1 ? clean : `${clean}s`}`;
+  });
+  if (entries.length > 2) parts.push(`+${entries.length - 2} more`);
+  return parts.join(' · ');
+}
+
+export function gitStatusBadge(b) {
+  const g = b?.git || {};
+  const summary = b?.signals?.git_summary;
+  if ((g.tracked || 0) > 0 || summary === 'has-tracked') return { code: 'tracked', label: 'tracked', tone: 'warning' };
+  if ((g.unknown || 0) > 0 || summary === 'uncertain') return { code: 'unknown', label: 'git unknown', tone: 'warning' };
+  if (summary === 'all-untracked' || ((g.untracked || 0) > 0 && !(g.ignored || 0) && !(g.not_repo || 0))) return { code: 'untracked', label: 'untracked', tone: 'neutral' };
+  if (summary === 'all-ignored' || ((g.ignored || 0) > 0 && !(g.untracked || 0) && !(g.not_repo || 0))) return { code: 'ignored', label: 'ignored', tone: 'neutral' };
+  if (summary === 'outside-repo' || ((g.not_repo || 0) > 0 && !(g.untracked || 0) && !(g.ignored || 0))) return { code: 'outside', label: 'outside repo', tone: 'muted' };
+  if (summary === 'mixed-untracked-ignored' || ((g.untracked || 0) > 0 && (g.ignored || 0) > 0)) return { code: 'mixed', label: 'untracked + ignored', tone: 'neutral' };
+  return { code: 'unknown', label: 'git unknown', tone: 'muted' };
+}
+
+export const FILTER_GROUPS = [
+  {
+    id: 'type',
+    label: 'Type',
+    combine: 'any',
+    chips: [
+      ['screenshots', 'Screenshots & media'],
+      ['scripts', 'Temp scripts'],
+      ['playwright', 'Playwright & tests']
+    ]
+  },
+  {
+    id: 'age',
+    label: 'Age',
+    combine: 'all',
+    chips: [
+      ['older-7d', 'Older than 7d'],
+      ['older-30d', 'Older than 30d']
+    ]
+  },
+  {
+    id: 'signals',
+    label: 'Signals',
+    combine: 'all',
+    chips: [
+      ['untracked', 'Untracked only'],
+      ['likely-ephemeral', 'Likely ephemeral']
+    ]
+  }
+];
+
+const FILTER_GROUP_BY_CHIP = new Map();
+for (const group of FILTER_GROUPS) {
+  for (const [chipId] of group.chips) FILTER_GROUP_BY_CHIP.set(chipId, group);
+}
+
+function matchesActiveFilters(b, filters, now) {
+  if (!filters.length) return true;
+  const anyBuckets = new Map();
+  for (const chipId of filters) {
+    const group = FILTER_GROUP_BY_CHIP.get(chipId);
+    if (group?.combine === 'any') {
+      let bucket = anyBuckets.get(group.id);
+      if (!bucket) { bucket = []; anyBuckets.set(group.id, bucket); }
+      bucket.push(chipId);
+    } else if (!matchesFilterChip(b, chipId, now)) {
+      return false;
+    }
+  }
+  for (const bucket of anyBuckets.values()) {
+    if (!bucket.some(chipId => matchesFilterChip(b, chipId, now))) return false;
+  }
+  return true;
+}
+
+export const FILTER_CHIPS = [
+  ['screenshots', 'Screenshots & media'],
+  ['scripts', 'Temp scripts'],
+  ['playwright', 'Playwright & tests'],
+  ['untracked', 'Untracked only'],
+  ['older-7d', 'Older than 7d'],
+  ['older-30d', 'Older than 30d'],
+  ['likely-ephemeral', 'Likely ephemeral']
+];
+
+export const SORT_OPTIONS = [
+  ['recent', 'Most recent'],
+  ['oldest', 'Oldest first'],
+  ['bytes', 'Largest first'],
+  ['suggested-ephemeral', 'Suggested ephemeral first'],
+  ['name', 'Name']
+];
+
+export function matchesFilterChip(b, chipId, now = new Date()) {
+  if (!b) return false;
+  const exts = Object.keys(b.types || {}).map(k => k.replace(/^\./, '').toLowerCase());
+  const cat = b.signals?.category;
+  if (chipId === 'screenshots') {
+    return cat === 'screenshots' || cat === 'recordings' || exts.some(e => MEDIA_EXTS.has(e));
+  }
+  if (chipId === 'scripts') {
+    return cat === 'scripts' || exts.some(e => SCRIPT_EXTS.has(e));
+  }
+  if (chipId === 'playwright') {
+    if (cat === 'playwright') return true;
+    const hay = [b.path, ...(b.members || []).map(m => m.relative_path || m.path || '')].join('\n').toLowerCase();
+    return /playwright|test-results|trace\.zip/.test(hay);
+  }
+  if (chipId === 'untracked') {
+    if (b.signals?.git_summary === 'all-untracked') return true;
+    const g = b.git || {};
+    return (g.untracked || 0) > 0 && !(g.tracked || 0) && !(g.ignored || 0) && !(g.not_repo || 0) && !(g.unknown || 0);
+  }
+  if (chipId === 'older-7d') {
+    const days = ageDays(b.newest_mtime, now);
+    return days !== null && days >= 7;
+  }
+  if (chipId === 'older-30d') {
+    const days = ageDays(b.newest_mtime, now);
+    return days !== null && days >= 30;
+  }
+  if (chipId === 'likely-ephemeral') {
+    return b.signals?.suggested_lifespan === 'ephemeral';
+  }
+  return true;
+}
+
+export function matchesScope(b, scope = 'review', now = new Date()) {
+  if (scope === 'all') return true;
+  if (scope === 'decided') return bundleState(b) === 'decided';
+  if (scope === 'assessed') return Boolean(b.assessment);
+  const lc = effectiveLifecycle(b, now);
+  if (scope === 'review') return lc === 'needs_review';
+  if (scope === 'purge') return lc === 'purge_ready';
+  if (scope === 'task') return lc === 'active_task' || lc === 'expiring_soon';
+  if (scope === 'keep') return lc === 'kept' || lc === 'preserve';
+  if (scope === 'protected') return lc === 'protected';
+  return true;
+}
+
+function compareBySort(a, b, sort) {
+  if (sort === 'expires') {
+    const ta = a.decision?.expires_at && Number.isFinite(Date.parse(a.decision.expires_at)) ? Date.parse(a.decision.expires_at) : Infinity;
+    const tb = b.decision?.expires_at && Number.isFinite(Date.parse(b.decision.expires_at)) ? Date.parse(b.decision.expires_at) : Infinity;
+    return ta - tb || (b.bytes || 0) - (a.bytes || 0) || a.id.localeCompare(b.id);
+  }
+  if (sort === 'name') {
+    return bundleName(a).localeCompare(bundleName(b)) || a.path.localeCompare(b.path);
+  }
+  if (sort === 'recent') {
+    const ta = a.newest_mtime && Number.isFinite(Date.parse(a.newest_mtime)) ? Date.parse(a.newest_mtime) : -Infinity;
+    const tb = b.newest_mtime && Number.isFinite(Date.parse(b.newest_mtime)) ? Date.parse(b.newest_mtime) : -Infinity;
+    return tb - ta || (b.bytes || 0) - (a.bytes || 0) || a.id.localeCompare(b.id);
+  }
+  if (sort === 'oldest') {
+    const ta = a.newest_mtime && Number.isFinite(Date.parse(a.newest_mtime)) ? Date.parse(a.newest_mtime) : Infinity;
+    const tb = b.newest_mtime && Number.isFinite(Date.parse(b.newest_mtime)) ? Date.parse(b.newest_mtime) : Infinity;
+    return ta - tb || (b.bytes || 0) - (a.bytes || 0) || a.id.localeCompare(b.id);
+  }
+  if (sort === 'suggested-ephemeral') {
+    const ra = LIFESPAN_SORT_RANK[a.signals?.suggested_lifespan] ?? 4;
+    const rb = LIFESPAN_SORT_RANK[b.signals?.suggested_lifespan] ?? 4;
+    return ra - rb || (b.bytes || 0) - (a.bytes || 0) || a.id.localeCompare(b.id);
+  }
+  return (b.bytes || 0) - (a.bytes || 0) || a.id.localeCompare(b.id);
+}
+
+export function filterBundles(bundles, query = '', scope = 'review', sort = 'bytes', options = {}) {
+  const now = options.now instanceof Date ? options.now : new Date();
+  const filters = options.filters ? [...options.filters] : [];
+  const targetProjects = new Set();
+  if (options.projects) {
+    for (const p of options.projects) {
+      const norm = normalizeProjectPath(p);
+      if (norm) targetProjects.add(norm);
+    }
+  }
+  const singleProject = normalizeProjectPath(options.project || '');
+  if (singleProject) targetProjects.add(singleProject);
+  const q = query.trim().toLocaleLowerCase();
+  const effectiveSort = scope === 'task' && !options.explicitSort ? 'expires' : sort;
+  return bundles.filter(b => {
+    if (!matchesScope(b, scope, now)) return false;
+    if (targetProjects.size > 0 && !targetProjects.has(normalizeProjectPath(b.project))) return false;
+    if (!matchesActiveFilters(b, filters, now)) return false;
+    if (!q) return true;
+    return [b.path, b.id, b.project, b.assessment?.purpose, b.assessment?.value, b.provenance?.purpose, b.provenance?.branch, b.decision?.branch?.branch_name, b.signals?.category, b.signals?.suggested_lifespan]
+      .join('\n').toLocaleLowerCase().includes(q);
+  }).sort((a, b) => compareBySort(a, b, effectiveSort));
+}
+
+const compareFiniteAsc = (a, b) => (a === b ? 0 : a - b);
+const compareFiniteDesc = (a, b) => (a === b ? 0 : b - a);
+
+export function groupBundlesByProject(bundles = [], now = new Date(), { sort = 'default' } = {}) {
+  const groups = new Map();
+  for (const b of bundles) {
+    const canonical = normalizeProjectPath(b.project);
+    let key, label, subLabel, outside, projectPath, outsideOrder = -1;
+    if (canonical) {
+      key = `project:${canonical}`;
+      label = canonical.split('/').filter(Boolean).at(-1) || canonical;
+      subLabel = canonical;
+      outside = false;
+      projectPath = canonical;
+    } else {
+      const bucket = outsideBucket(b.path);
+      key = bucket.key;
+      label = bucket.label;
+      subLabel = bucket.subLabel;
+      outside = true;
+      projectPath = null;
+      outsideOrder = bucket.order;
+    }
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key, label, subLabel, projectPath, outside, canRescan: !outside, outsideOrder,
+        bundles: [], unreviewedCount: 0, purgeReadyCount: 0, totalBytes: 0,
+        newestMtime: -Infinity, oldestMtime: Infinity, soonestExpires: Infinity,
+        bestLifespanRank: 4, ephemeralCount: 0
+      };
+      groups.set(key, group);
+    }
+    group.bundles.push(b);
+    group.totalBytes += Number(b.bytes) || 0;
+    const lc = effectiveLifecycle(b, now);
+    if (lc === 'needs_review') group.unreviewedCount++;
+    if (lc === 'purge_ready') group.purgeReadyCount++;
+    const mtime = b.newest_mtime && Number.isFinite(Date.parse(b.newest_mtime)) ? Date.parse(b.newest_mtime) : NaN;
+    if (Number.isFinite(mtime)) {
+      if (mtime > group.newestMtime) group.newestMtime = mtime;
+      if (mtime < group.oldestMtime) group.oldestMtime = mtime;
+    }
+    const exp = b.decision?.expires_at && Number.isFinite(Date.parse(b.decision.expires_at)) ? Date.parse(b.decision.expires_at) : NaN;
+    if (Number.isFinite(exp) && exp < group.soonestExpires) group.soonestExpires = exp;
+    const rank = LIFESPAN_SORT_RANK[b.signals?.suggested_lifespan] ?? 4;
+    if (rank < group.bestLifespanRank) group.bestLifespanRank = rank;
+    if (b.signals?.suggested_lifespan === 'ephemeral') group.ephemeralCount++;
+  }
+  return [...groups.values()].sort((a, b) => {
+    if (a.outside !== b.outside) return a.outside ? 1 : -1;
+    if (sort === 'default') {
+      if (a.outside) return a.outsideOrder - b.outsideOrder;
+      return b.unreviewedCount - a.unreviewedCount || b.purgeReadyCount - a.purgeReadyCount || b.totalBytes - a.totalBytes || a.label.localeCompare(b.label);
+    }
+    let primary = 0;
+    if (sort === 'bytes') {
+      primary = b.totalBytes - a.totalBytes || b.unreviewedCount - a.unreviewedCount;
+    } else if (sort === 'recent') {
+      primary = compareFiniteDesc(a.newestMtime, b.newestMtime) || b.totalBytes - a.totalBytes;
+    } else if (sort === 'oldest') {
+      primary = compareFiniteAsc(a.oldestMtime, b.oldestMtime) || b.totalBytes - a.totalBytes;
+    } else if (sort === 'expires') {
+      primary = compareFiniteAsc(a.soonestExpires, b.soonestExpires) || b.totalBytes - a.totalBytes;
+    } else if (sort === 'suggested-ephemeral') {
+      primary = a.bestLifespanRank - b.bestLifespanRank || b.ephemeralCount - a.ephemeralCount || b.totalBytes - a.totalBytes;
+    } else if (sort === 'name') {
+      primary = a.label.localeCompare(b.label) || b.totalBytes - a.totalBytes;
+    } else {
+      primary = b.unreviewedCount - a.unreviewedCount || b.purgeReadyCount - a.purgeReadyCount || b.totalBytes - a.totalBytes;
+    }
+    if (primary !== 0) return primary;
+    if (a.outside) return a.outsideOrder - b.outsideOrder;
+    return a.label.localeCompare(b.label);
+  });
+}
+
+// Matches internal/artifactscan/state.go decisionChoiceAllowed exactly:
+// keep and defer are always allowed; ephemeral, task and preserve require
+// non-protected, complete coverage, zero Git-tracked and zero Git-unknown files.
+export function decisionEligibility(b) {
+  if (!b) return { canDecide: false, canCleanupOrTask: false, allowedChoices: new Set(), reasons: ['No bundle selected.'] };
+  const reasons = [];
+  if (b.protected) reasons.push('Protected bundle.');
+  if (b.complete !== true) reasons.push('Incomplete scan coverage.');
+  if ((b.git?.tracked ?? 0) > 0) reasons.push('Contains Git-tracked files.');
+  if (!b.git || (b.git.unknown ?? 0) > 0) reasons.push('Git classification is unknown.');
+  if (reasons.length > 0) {
+    return {
+      canDecide: true,
+      canCleanupOrTask: false,
+      allowedChoices: new Set(['keep', 'defer']),
+      reasons
+    };
+  }
+  return {
+    canDecide: true,
+    canCleanupOrTask: true,
+    allowedChoices: new Set(['ephemeral', 'task', 'keep', 'preserve', 'defer']),
+    reasons: []
+  };
+}
+
+export function decisionErrorMessage(result) {
+  const code = result?.errorCode;
+  if (code === 'digest-mismatch') return 'This bundle changed since the last scan. Refresh the inventory before saving a decision.';
+  if (code === 'scan-running') return 'A scan is currently running. Wait for it to finish before saving decisions.';
+  if (code === 'state-locked') return 'Another artifact operation holds the state lock. Try again shortly.';
+  if (code === 'decision-not-allowed') return 'That choice is not allowed for this bundle due to protection, Git tracking, or incomplete scan coverage.';
+  if (code === 'bundle-not-found') return 'That bundle is no longer in the saved inventory. Refresh to see the current list.';
+  if (code === 'decisions-partially-published') return 'Decisions were saved, but the inventory snapshot could not be updated. Run a new scan and refresh.';
+  if (code === 'decisions-unavailable') return 'In-page decisions are unavailable in this server mode.';
+  if (code === 'timeout') return 'Decision request timed out. Refresh to check whether it was recorded.';
+  if (code === 'busy') return 'Another decision save is already in progress.';
+  return 'Could not save decision. Refresh the inventory and try again.';
+}
+
+export function summarizeArtifactsByProject(inventory, now = new Date()) {
+  if (!inventory || !Array.isArray(inventory.bundles)) return null;
+  const map = new Map();
+  for (const b of inventory.bundles) {
+    const projectPath = normalizeProjectPath(b.project);
+    if (!projectPath) continue;
+    let entry = map.get(projectPath);
+    if (!entry) {
+      entry = { projectPath, total: 0, purgeReady: 0, needsReview: 0, totalBytes: 0, bundleIds: new Set() };
+      map.set(projectPath, entry);
+    }
+    if (entry.bundleIds.has(b.id)) continue;
+    entry.bundleIds.add(b.id);
+    entry.total++;
+    entry.totalBytes += Number(b.bytes) || 0;
+    const lc = effectiveLifecycle(b, now);
+    if (lc === 'purge_ready') entry.purgeReady++;
+    if (lc === 'needs_review') entry.needsReview++;
+  }
+  return map;
+}
+
+export function matchWorkProjectArtifacts(summaryMap, paths = []) {
+  if (!(summaryMap instanceof Map) || !Array.isArray(paths) || !paths.length) return null;
+  const seenProjects = new Set();
+  const matchedProjects = [];
+  let total = 0, purgeReady = 0, needsReview = 0, totalBytes = 0;
+  for (const raw of paths) {
+    const normalized = normalizeProjectPath(raw);
+    if (!normalized || seenProjects.has(normalized)) continue;
+    seenProjects.add(normalized);
+    const hit = summaryMap.get(normalized);
+    if (!hit) continue;
+    matchedProjects.push(hit.projectPath);
+    total += hit.total;
+    purgeReady += hit.purgeReady;
+    needsReview += hit.needsReview;
+    totalBytes += hit.totalBytes;
+  }
+  if (total === 0) return null;
+  const label = purgeReady > 0 ? `${purgeReady.toLocaleString()} to purge` : `${total.toLocaleString()} ${total === 1 ? 'artifact' : 'artifacts'}`;
+  const scope = purgeReady > 0 ? 'purge' : (needsReview > 0 && needsReview === total ? 'review' : 'all');
+  const badgeCount = purgeReady > 0 ? purgeReady : total;
+  return {
+    projectPath: matchedProjects[0],
+    projectPaths: matchedProjects,
+    total,
+    purgeReady,
+    needsReview,
+    totalBytes,
+    label,
+    scope,
+    badgeCount
+  };
+}
+
+export function validateArtifacts(data) {
+  const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+  if (!object(data) || data.schema !== 'aid.artifacts/v1' || !['ok', 'missing', 'unavailable'].includes(data.status) || typeof data.canScan !== 'boolean' || !object(data.scan) || !['idle', 'running', 'failed'].includes(data.scan.state)) throw new Error('Invalid artifacts response');
+  if (data.inventory !== null) {
+    const inv = data.inventory;
+    if (!object(inv) || (inv.schema !== 'agent-artifacts.inventory/v1' && inv.schema !== 'agent-artifacts.inventory/v2') || !Array.isArray(inv.bundles) || !object(inv.scan) || !Array.isArray(inv.scan.roots)) throw new Error('Invalid inventory');
+    const ids = new Set();
+    for (const b of inv.bundles) {
+      if (!object(b) || typeof b.id !== 'string' || typeof b.path !== 'string' || ids.has(b.id) || typeof b.complete !== 'boolean' || (b.members != null && !Array.isArray(b.members))) throw new Error('Invalid bundle');
+      if (b.lifecycle_state !== undefined && !Object.hasOwn(lifecycleStates, b.lifecycle_state)) throw new Error('Invalid lifecycle state');
+      if (b.stale_reason !== undefined && !staleReasons.has(b.stale_reason)) throw new Error('Invalid stale reason');
+      if (b.branch_status !== undefined && !Object.hasOwn(branchStatuses, b.branch_status)) throw new Error('Invalid branch status');
+      if (b.branch_status_reason !== undefined && typeof b.branch_status_reason !== 'string') throw new Error('Invalid branch status reason');
+      if (b.provenance !== undefined) {
+        const p = b.provenance;
+        if (!object(p) || !Object.hasOwn(provenanceSources, p.source) || !['ephemeral', 'task', 'keep'].includes(p.declared_lifespan)) throw new Error('Invalid bundle provenance');
+      }
+      if (b.decision != null) {
+        if (!object(b.decision) || !Object.hasOwn(choices, b.decision.choice)) throw new Error('Invalid bundle decision');
+        if (b.decision.expires_at !== undefined && (typeof b.decision.expires_at !== 'string' || !Number.isFinite(Date.parse(b.decision.expires_at)))) throw new Error('Invalid decision expires_at');
+        if (b.decision.revisit_at !== undefined && (typeof b.decision.revisit_at !== 'string' || !Number.isFinite(Date.parse(b.decision.revisit_at)))) throw new Error('Invalid decision revisit_at');
+        if (b.decision.stale_reason !== undefined && !staleReasons.has(b.decision.stale_reason)) throw new Error('Invalid decision stale_reason');
+        if (b.decision.branch !== undefined) {
+          const br = b.decision.branch;
+          if (!object(br) || typeof br.repo !== 'string' || !br.repo || typeof br.branch_name !== 'string' || !br.branch_name || typeof br.head_oid !== 'string') throw new Error('Invalid decision branch');
+        }
+      }
+      ids.add(b.id);
+    }
+    if (inv.harness_rollups !== undefined) {
+      if (!Array.isArray(inv.harness_rollups)) throw new Error('Invalid harness rollups');
+      for (const r of inv.harness_rollups) {
+        if (!object(r) || typeof r.id !== 'string' || !r.id || typeof r.harness !== 'string' || typeof r.bucket !== 'string' || typeof r.path !== 'string' || r.protected !== true || !object(r.age_buckets) || !Array.isArray(r.top_dirs) || typeof r.complete !== 'boolean') {
+          throw new Error('Invalid harness rollup entry');
+        }
+      }
+    }
+  } else if (data.status === 'ok') throw new Error('Missing inventory');
+  return data;
+}
+
+// Display only known explanations; service reason codes are not user-facing prose.
+const artifactReasons = {
+  'artifact-home-unavailable': 'AID could not locate the local artifact storage directory.',
+  'inventory-unsafe': 'The inventory location does not meet the local file access requirements.',
+  'inventory-invalid': 'The saved inventory has an unsupported or invalid format. Run a new scan.',
+  'inventory-size-limit': 'The saved inventory exceeds the read size limit.',
+  'inventory-response-limit': 'The inventory exceeds the response size limit.',
+  'inventory-unreadable': 'AID could not read the saved inventory. Check local file access.',
+  'decisions-partially-published': 'Saved decisions were written, but the inventory snapshot could not be updated. Run a new scan and refresh.',
+  'purge-receipt-exceeded-response-limit': 'The purge receipt exceeded the response size limit. Inspect purge-log.jsonl and refresh the inventory before continuing.',
+  'scan-failed': 'The scanner did not finish successfully.',
+  'scan-timeout': 'The scanner reached its time limit.',
+  'scan-cancelled': 'The scan was cancelled.'
+};
+export function artifactStatus(view, error = '', pending = false) {
+  if (error) return error;
+  if (view?.scan.state === 'running') {
+    if (!view.inventory) return 'Scanning your folders. Results will appear here when the scan finishes.';
+    return 'Scanning configured roots… Existing inventory remains visible until the scan finishes.';
+  }
+  if (view?.status === 'unavailable' && (view.reason === 'purge-receipt-exceeded-response-limit' || view.reason === 'decisions-partially-published')) {
+    return `Inventory unavailable. ${artifactReasons[view.reason]}`;
+  }
+  if (view?.scan.state === 'failed') {
+    const finished = view.scan.finishedAt;
+    let message = `Last AID scan failed${finished ? ` at ${date(finished)}` : ''}. ${artifactReasons[view.scan.error] || 'The scan did not finish successfully.'}`;
+    const saved = view.inventory?.scan.completed_at;
+    if (saved && finished && Date.parse(saved) > Date.parse(finished)) {
+      message += ` A newer saved inventory from ${date(saved)} is shown.`;
+    } else if (saved) {
+      message += ` Showing saved inventory from ${date(saved)}.`;
+    }
+    return message;
+  }
+  if (view?.status === 'missing') {
+    if (view.canScan) return 'Your folders are saved. Scan them for generated files such as screenshots and test results. Your files stay in place.';
+    if (view.scanBlocker === 'config-missing') return 'Review the suggested folders and save your choices. A scan finds generated files such as screenshots and test results. Your files stay in place.';
+  }
+  if (view?.status === 'unavailable') {
+    return `Inventory unavailable. ${artifactReasons[view.reason] || 'Check the local inventory and scanner configuration, then refresh.'}`;
+  }
+  if (pending) return 'Reading inventory…';
+  if (view && !view.canScan) {
+    switch (view.scanBlocker) {
+      case 'collector-unavailable': return 'AID could not use its bundled scanner. Rebuild or reinstall AID with its agent-artifacts executable, then refresh.';
+      case 'git-unavailable': return 'The scanner needs Git. Make Git available to AID, then refresh.';
+      case 'config-unavailable': return 'AID cannot safely read the scan settings. Open Artifacts settings to check the configuration file and its permissions.';
+      case 'config-missing': return 'Review and save your scan folders before running another scan.';
+      case 'service-closed': return 'The scanner has shut down. Reopen AID to scan.';
+      case 'fixture': return view.inventory ? '' : 'Scanning is disabled in fixture mode.';
+    }
+    if (!view.inventory) return 'Scanning is unavailable. Check Artifacts settings and refresh to see the current scan status.';
+  }
+  return '';
+}
+
+// The scopes of the triage desk in toolbar order, and how many bundles each holds.
+export const SCOPES = [
+  ['review', 'Needs review'],
+  ['purge', 'Purge queue'],
+  ['task', 'Task / Expiring'],
+  ['keep', 'Keep & archive'],
+  ['protected', 'Protected'],
+  ['all', 'All']
+];
+
+export function scopeCounts(bundles = [], now = new Date()) {
+  const counts = { review: 0, purge: 0, task: 0, keep: 0, protected: 0, all: bundles.length };
+  for (const b of bundles) {
+    const lc = effectiveLifecycle(b, now);
+    if (lc === 'needs_review') counts.review++;
+    else if (lc === 'purge_ready') counts.purge++;
+    else if (lc === 'active_task' || lc === 'expiring_soon') counts.task++;
+    else if (lc === 'kept' || lc === 'preserve') counts.keep++;
+    else if (lc === 'protected') counts.protected++;
+  }
+  return counts;
+}
+
+export function purgeQueueSummary(bundles = [], now = new Date()) {
+  let count = 0;
+  let totalBytes = 0;
+  for (const b of bundles) {
+    if (effectiveLifecycle(b, now) === 'purge_ready') {
+      count++;
+      totalBytes += Number(b.bytes) || 0;
+    }
+  }
+  const label = `${count.toLocaleString()} ${count === 1 ? 'item' : 'items'} · ${bytes(totalBytes)} queued for Trash`;
+  return { count, bytes: totalBytes, label };
+}
+
+export function formatPurgeActionLabel(count, totalBytes) {
+  const n = Number(count) || 0;
+  return `Move ${n.toLocaleString()} ${n === 1 ? 'item' : 'items'} to Trash (${bytes(totalBytes)})`;
+}
+
+export function formatPurgeReceiptSummary(movedCount, movedBytes) {
+  const n = Number(movedCount) || 0;
+  return `Moved ${n.toLocaleString()} ${n === 1 ? 'item' : 'items'} (${bytes(movedBytes)}) to Trash`;
+}
+
+export function purgeRefusalLabel(errorCode) {
+  switch (errorCode) {
+    case 'purge-not-eligible': return 'Not eligible for purge (protected, incomplete, or not marked purge-ready).';
+    case 'digest-mismatch': return 'Bundle changed since the last scan. Refresh and re-review before moving to Trash.';
+    case 'bundle-changed-since-scan': return 'Live files inside this bundle changed since the last scan.';
+    case 'target-symlink': return 'Refused because a symlink was detected in the target path or directory.';
+    case 'hard-link-refused': return 'Refused because a member file has multiple hard links.';
+    case 'uid-mismatch': return 'Refused because the target or an ancestor directory is not owned by the current user.';
+    case 'path-outside-root': return 'Refused because the target lies outside authorized non-protected scan roots.';
+    case 'path-protected': return 'Refused because the target overlaps a protected, owner-managed, or repository root location.';
+    case 'refuse-disqualified-member': return 'Refused because a sensitive, credential, lock, or Git metadata entry was found.';
+    case 'git-tracked-or-uncertain': return 'Refused because live Git verification found a tracked file, linked worktree, or uncertain status.';
+    case 'recently-modified': return 'Modified within the last 5 minutes (active-work cooldown). Wait or confirm an explicit cooldown override.';
+    case 'target-in-use': return 'Refused because a running process has an open file or working directory inside this target.';
+    case 'repo-git-locked': return 'Refused because the enclosing Git repository has an active lockfile (.git/index.lock or HEAD.lock).';
+    case 'process-check-unavailable': return 'Refused (fail-closed) because the live open-file check (lsof) was unavailable or timed out.';
+    case 'cross-volume-refused': return 'Refused because moving to Trash would cross volumes (no copy-then-delete fallback).';
+    case 'trash-atomic-rename-unsupported': return 'Refused because atomic no-replace rename to Trash is unsupported on this build or filesystem.';
+    case 'post-move-identity-mismatch': return 'Moved entry failed post-move identity verification in Trash; inspect Trash and purge-log.jsonl.';
+    case 'batch-halted-after-anomaly': return 'Not moved because the batch halted after a post-move identity anomaly on an earlier item.';
+    case 'request-timeout': return 'Not moved because the purge request reached its execution time limit before this item started.';
+    case 'request-cancelled': return 'Not moved because the request was cancelled before this item started.';
+    case 'bundle-not-found': return 'Bundle is no longer present in the saved inventory.';
+    default: return 'Refused by live safety verification.';
+  }
+}
+
+export function classifyPurgeReceiptOutcomes(results = []) {
+  const moved = [];
+  const partial = [];
+  const anomalies = [];
+  const refused = [];
+  for (const r of Array.isArray(results) ? results : []) {
+    if (!r || typeof r !== 'object') continue;
+    if (r.errorCode === 'post-move-identity-mismatch') {
+      anomalies.push(r);
+    } else if (r.outcome === 'moved') {
+      moved.push(r);
+    } else if (r.outcome === 'partial') {
+      partial.push(r);
+    } else if (r.outcome === 'refused') {
+      refused.push(r);
+    }
+  }
+  return { moved, partial, anomalies, refused };
+}
+
+export function purgeErrorMessage(result) {
+  const code = result?.errorCode;
+  if (code === 'scan-running') return 'A scan is currently running. Wait for it to finish before moving items to Trash.';
+  if (code === 'state-locked') return 'Another artifact operation holds the state lock. Try again shortly.';
+  if (code === 'cooldown-override-requires-prior-refusal') return 'Cooldown override requires a fresh cooldown refusal challenge for these exact items. Run Move to Trash normally first.';
+  if (code === 'decisions-partially-published') return 'Some changes were recorded, but the inventory snapshot could not be updated. Run a new scan and refresh.';
+  if (code === 'purge-receipt-exceeded-response-limit') {
+    return result?.purge?.hasAnomalies
+      ? 'Purge completed with identity anomalies, but the receipt exceeded the response size limit. Inspect purge-log.jsonl and macOS Trash, then rescan.'
+      : 'The purge receipt exceeded the response size limit. Inspect purge-log.jsonl and refresh the inventory before continuing.';
+  }
+  if (code === 'purge-unavailable') return 'Moving items to Trash is unavailable in this server mode.';
+  if (code === 'timeout') return 'Purge request timed out. Refresh the inventory to check the current state.';
+  if (code === 'busy') return 'Another artifact write is already in progress.';
+  return 'Could not complete Move to Trash. Refresh the inventory and try again.';
+}
+
+// The rail's chip while the artifacts area is shown: what the page holds of the
+// saved inventory. The tone is never ok: green is the mark of a snapshot this
+// browser keeps receiving, and a saved inventory is not refreshed by polling.
+// A scan time short enough for the chip: day, month and minute, with the year only when it is not this one.
+export const scanTime = (value, now = new Date()) => {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'at an unknown time';
+  const when = new Date(value);
+  return when.toLocaleString(undefined, { ...(when.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }), month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+export function inventoryReceipt(view, error = '', pending = false) {
+  if (view?.scan.state === 'running') return { text: 'Scanning roots…', tone: 'attention' };
+  const scan = view?.inventory?.scan;
+  if (scan) {
+    const settled = scan.complete === true && !error && view.scan.state !== 'failed' && view.status === 'ok';
+    return { text: `Inventory scanned ${scanTime(scan.completed_at)}${scan.complete === true ? '' : ' · partial'}`, tone: settled ? 'present' : 'attention' };
+  }
+  if (view?.status === 'missing') return { text: 'No inventory yet', tone: 'attention' };
+  if (view?.status === 'unavailable') return { text: 'Inventory unavailable', tone: 'attention' };
+  if (pending) return { text: 'Reading inventory…', tone: 'attention' };
+  return { text: 'Inventory not read', tone: 'attention' };
+}
+// What a search outside the artifacts area can use of the client's inventory state: ready with the bundles and the
+// words naming their scan, pending while the read runs, none when the service holds no usable inventory, else unread.
+export function searchableInventory({ view = null, error = '', pending = false } = {}) {
+  const scan = view?.inventory?.scan;
+  if (scan) return { state: 'ready', bundles: view.inventory.bundles, scan: `scanned ${scanTime(scan.completed_at)}${scan.complete === true ? '' : ' · partial'}` };
+  if (view) return { state: 'none' };
+  return { state: pending && !error ? 'pending' : 'unread' };
+}
+// The line under the services search: how many bundles of every scope its query matches, or null for none.
+export function bundleMatches(searchable, query = '') {
+  if (searchable?.state !== 'ready' || !query.trim()) return null;
+  const count = filterBundles(searchable.bundles, query, 'all').length;
+  return count ? { count, text: `${count.toLocaleString()} artifact ${count === 1 ? 'bundle matches' : 'bundles match'} this search. Inventory ${searchable.scan}.` } : null;
+}
+export const bundleCount = count => `${count.toLocaleString()} ${count === 1 ? 'bundle' : 'bundles'}`;
+
+// Saved Artifacts desk layout: scope, grouping, sort, filter chips and folded
+// project groups survive a reload. Search text and cross-link project filters
+// are navigation, not layout, and are not saved.
+export const ARTIFACT_VIEW_KEY = 'aid.artifacts.view/v1';
+const MAX_SAVED_COLLAPSED = 500;
+const MAX_SAVED_VIEW_CHARS = 65536;
+const validCollapsedKey = key => typeof key === 'string' && key.length > 0 && key.length <= 4096;
+export const defaultArtifactView = () => ({ scope: 'review', groupMode: 'flat', sortValue: 'recent', explicitSort: false, filters: [], collapsed: [] });
+
+export function readArtifactView(storage) {
+  const view = defaultArtifactView();
+  let raw = null;
+  try { raw = storage?.getItem(ARTIFACT_VIEW_KEY) ?? null; } catch { return view; }
+  if (typeof raw !== 'string' || raw.length > MAX_SAVED_VIEW_CHARS) return view;
+  let saved;
+  try { saved = JSON.parse(raw); } catch { return view; }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return view;
+  if (SCOPES.some(([id]) => id === saved.scope)) view.scope = saved.scope;
+  if (saved.groupMode === 'project' || saved.groupMode === 'flat') view.groupMode = saved.groupMode;
+  if (SORT_OPTIONS.some(([id]) => id === saved.sortValue)) view.sortValue = saved.sortValue;
+  if (typeof saved.explicitSort === 'boolean') view.explicitSort = saved.explicitSort;
+  const chipIds = new Set(FILTER_GROUPS.flatMap(group => group.chips.map(([id]) => id)));
+  if (Array.isArray(saved.filters)) view.filters = [...new Set(saved.filters.filter(id => chipIds.has(id)))];
+  if (Array.isArray(saved.collapsed)) {
+    view.collapsed = [...new Set(saved.collapsed.filter(validCollapsedKey))].slice(-MAX_SAVED_COLLAPSED);
+  }
+  return view;
+}
+
+// Saves only the given layout fields over the saved ones, so a view reached by
+// navigation (a Work cross-link, Find, Open) never overwrites the rest.
+export function saveArtifactViewPatch(storage, patch) {
+  return writeArtifactView(storage, { ...readArtifactView(storage), ...patch });
+}
+
+export function writeArtifactView(storage, view) {
+  const clean = {
+    scope: view.scope,
+    groupMode: view.groupMode,
+    sortValue: view.sortValue,
+    explicitSort: Boolean(view.explicitSort),
+    filters: [...(view.filters || [])],
+    collapsed: [...new Set(view.collapsed || [])].filter(validCollapsedKey).slice(-MAX_SAVED_COLLAPSED)
+  };
+  // Stay within what readArtifactView accepts: drop the oldest folds first.
+  let text = JSON.stringify(clean);
+  while (text.length > MAX_SAVED_VIEW_CHARS && clean.collapsed.length) {
+    clean.collapsed.splice(0, Math.ceil(clean.collapsed.length / 10));
+    text = JSON.stringify(clean);
+  }
+  try { storage?.setItem(ARTIFACT_VIEW_KEY, text); return true; } catch { return false; }
+}
+
+// The toast text after a decision was saved, and after it was undone.
+export function decisionToastText(choice, bundles) {
+  const label = choices[choice] || choice;
+  const list = Array.isArray(bundles) ? bundles : [];
+  if (list.length === 1) return `Marked ${label}: ${bundleName(list[0])}`;
+  return `Marked ${list.length.toLocaleString()} bundles ${label}`;
+}
+
+export function undoErrorMessage(result) {
+  const code = result?.errorCode;
+  if (code === 'undo-unavailable') return 'Cannot undo: this decision changed since. Set it again on the bundle.';
+  if (code === 'decision-not-allowed') return 'Cannot undo: the earlier decision is no longer allowed for this bundle (protection, Git tracking or scan coverage changed).';
+  if (code === 'digest-mismatch') return 'Cannot undo: the bundle changed since the last scan. Refresh, then set the decision again.';
+  if (code === 'scan-running') return 'A scan is running. Try Undo again when it finishes.';
+  return decisionErrorMessage(result);
+}

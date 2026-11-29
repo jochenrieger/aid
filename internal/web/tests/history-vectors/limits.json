@@ -1,0 +1,93 @@
+{
+  "description": "The 10,000-record budget of one source and the 10,000-input-port budget of one container observation. An observation beyond a budget opens a gap and a later bounded observation is a new baseline. A step's generate object adds count records with the IDs 0x900000000 plus index: projects named generated-<index> in state running, or running containers of the step's engine that each carry ports identical unpublished mappings of 8080/tcp.",
+  "excluded": [
+    { "case": "change-limit", "reason": "Server only. More than 500 resource entries from one observation of one source are discarded for one observation-gap entry with reason change-limit. The browser writes every entry and keeps the newest 200, so no vector may change more than 500 records in one step." },
+    { "case": "coverage churn", "reason": "A ledger rule of the collector with its own markers; the browser has no counterpart." },
+    { "case": "more than 256 mappings on one container and more than 2,048 containers", "reason": "The transport rejects both, so the per-container bound is a direct reducer test on both sides." },
+    { "case": "ledger caps, backpressure and retention", "reason": "They belong to the ledger writer, not to a reducer." }
+  ],
+  "cases": [
+    {
+      "name": "one record beyond the record budget",
+      "description": "10,001 projects open a record-limit gap without a coverage change. The empty observation after it is a baseline and claims no removal.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "generate": { "count": 10001 } }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "ddev", "reason": "record-limit" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "ten thousand records are within the budget",
+      "description": "A baseline of exactly 10,000 projects is compared with the next observation of the same projects, which changes nothing.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "generate": { "count": 10000 } }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "generate": { "count": 10000 } }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" }
+      ]
+    },
+    {
+      "name": "input ports beyond the port budget",
+      "description": "The first observation exposes the engine and the one at clock 500 is the baseline. Forty containers with 251 mappings each are 10,040 input ports. Duplicates count, so the observation opens a port-limit gap. The empty observation after it is a baseline and claims no removal.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 500, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [
+            { "id": "e1", "engineId": "f1", "names": ["/sample-api"], "state": "running", "ports": [] }] }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "generate": { "count": 40, "ports": 251 } }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "containers": [] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "containers", "reason": "port-limit" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    },
+    {
+      "name": "ten thousand input ports are within the budget",
+      "description": "Forty containers with 250 mappings each are exactly 10,000 input ports. The first observation exposes the engine, the second is a baseline, and the same observation a third time is compared and changes nothing.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "generate": { "count": 40, "ports": 250 } }
+        } },
+        { "clock": 1000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "generate": { "count": 40, "ports": 250 } }
+        } },
+        { "clock": 2000, "apply": {
+          "containers": { "availability": "ok", "complete": true, "scopeId": "f1", "generate": { "count": 40, "ports": 250 } }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "containers" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "containers" }
+      ]
+    }
+  ]
+}

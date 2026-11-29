@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+  workflow_dispatch:
+
+env:
+  RELEASE_GO: "1.27.4"
+  GOTOOLCHAIN: local
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-macos:
+    if: github.event.repository.visibility == 'public' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.RELEASE_GO }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run full verification and build native binaries
+        run: make verify
+
+      - name: Scan reachable Go vulnerabilities on Darwin
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Install locked browser dependencies
+        run: |
+          npm ci
+          ./node_modules/.bin/playwright install chromium
+
+      - name: Run fixture browser suite
+        run: make test-browser
+
+      - name: Prepare native bundle and exercise first-run onboarding
+        id: onboarding
+        run: |
+          fixture=$(mktemp -d "$HOME/aid-ci.XXXXXXXX")
+          AID_GO="$(go env GOROOT)/bin/go"
+          export AID_GO
+          bin/aid release prepare --output "$fixture/bundle"
+          AID_U7_FIXTURE_PARENT="$fixture" AID_U7_PREPARED_BUNDLE="$fixture/bundle" \
+            AID_TEST_SETUP_ONBOARDING=1 ./scripts/go.sh test -count=1 -v \
+            -run '^TestSetupBundledOnboardingBrowser$' ./internal/api
+          echo "bundle=$fixture/bundle" >> "$GITHUB_OUTPUT"
+
+      - name: Install, authenticate and remove LaunchAgents on the hosted Mac
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BUNDLE: ${{ steps.onboarding.outputs.bundle }}
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          bin/aid setup --bundle "$BUNDLE" --port 43140 --yes --no-open
+          launchctl print "gui/$(id -u)/local.aid.dashboard" > /dev/null
+          launchctl print "gui/$(id -u)/local.aid.control" > /dev/null
+          bin/aid open --port 43140 --no-open > /dev/null
+          bin/aid service remove
+          domain="gui/$(id -u)"
+          launchctl print "$domain" > /dev/null
+          for label in local.aid.dashboard local.aid.control; do
+            if launchctl print "$domain/$label" > /dev/null 2>&1; then
+              echo "$label is still loaded after removal" >&2
+              exit 1
+            fi
+            test ! -e "$HOME/Library/LaunchAgents/$label.plist"
+          done
+
+  verify-linux-portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.RELEASE_GO }}
+
+      - name: Check formatting of tracked Go sources
+        shell: bash
+        run: |
+          files=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [[ -n "$files" ]]; then
+            printf 'Run gofmt on:\n%s\n' "$files"
+            exit 1
+          fi
+
+      - name: Run Linux portable Go tests and vet
+        run: |
+          ./scripts/go.sh test ./internal/platform/... ./internal/artifactscan/... ./internal/catalogue/...
+          ./scripts/go.sh vet ./...

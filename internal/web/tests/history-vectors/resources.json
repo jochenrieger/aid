@@ -1,0 +1,151 @@
+{
+  "description": "Net additions, removals and state changes of listeners, projects and configured routes between eligible observations of one source.",
+  "excluded": [
+    { "case": "duplicate record IDs outside containers", "reason": "The transport rejects them before the browser reducer runs, and the Store's sources never produce them." },
+    { "case": "records whose source ID names another source", "reason": "Invalid transport for the browser; a direct Go reducer test covers the server side." }
+  ],
+  "cases": [
+    {
+      "name": "listener additions, removals and unknown families",
+      "description": "A listener without a reported name takes its process label. Unlisted family and protocol words are recorded as unknown.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] }
+        } },
+        { "clock": 1000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [
+              { "id": "b2", "processId": "a1", "reportedName": null, "protocol": "udp", "family": "IPv6", "port": 4318 },
+              { "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] }
+        } },
+        { "clock": 2000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b2", "processId": "a1", "reportedName": null, "protocol": "udp", "family": "IPv6", "port": 4318 }] }
+        } },
+        { "clock": 3000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b2", "processId": "a1", "reportedName": null, "protocol": "sctp", "family": "IPX", "port": 4318 }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "observed-added", "domain": "listener", "source": "native", "entityId": "b2", "label": "worker (port 4318)",
+          "before": null, "after": { "port": 4318, "family": "IPv6", "protocol": "udp" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-removed", "domain": "listener", "source": "native", "entityId": "b1", "label": "worker-preview (port 4317)",
+          "before": { "port": 4317, "family": "IPv4", "protocol": "tcp" }, "after": null, "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "state-changed", "domain": "listener", "source": "native", "entityId": "b2", "label": "worker (port 4318)",
+          "before": { "port": 4318, "family": "IPv6", "protocol": "udp" }, "after": { "port": 4318, "family": "unknown", "protocol": "unknown" },
+          "previousObservedAt": 2000, "observedAt": 3000 }
+      ]
+    },
+    {
+      "name": "project additions, removals and state changes",
+      "description": "Entries of one observation follow the order of their opaque IDs. A changed name alone is no event, and a removal carries the last name seen.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [
+            { "id": "c2", "name": "second-project", "state": "stopped" },
+            { "id": "c1", "name": "sample-project", "state": "running" }] }
+        } },
+        { "clock": 2000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [
+            { "id": "c1", "name": "renamed-display-only", "state": "running" },
+            { "id": "c2", "name": "second-project", "state": "starting" }] }
+        } },
+        { "clock": 3000, "apply": {
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c2", "name": "second-project", "state": "starting" }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "state-changed", "domain": "project", "source": "ddev", "entityId": "c1", "label": "sample-project",
+          "before": { "state": "paused" }, "after": { "state": "running" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-added", "domain": "project", "source": "ddev", "entityId": "c2", "label": "second-project",
+          "before": null, "after": { "state": "stopped" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "state-changed", "domain": "project", "source": "ddev", "entityId": "c2", "label": "second-project",
+          "before": { "state": "stopped" }, "after": { "state": "unknown" }, "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "observed-removed", "domain": "project", "source": "ddev", "entityId": "c1", "label": "renamed-display-only",
+          "before": { "state": "running" }, "after": null, "previousObservedAt": 2000, "observedAt": 3000 }
+      ]
+    },
+    {
+      "name": "route changes describe configuration",
+      "description": "A route keeps its identity while its mode or funnel setting changes; a new identity is a removal and an addition. Targets and mounts never enter an entry.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "https", "funnel": false }] }
+        } },
+        { "clock": 1000, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d1", "host": "fixture.example", "port": 8443, "listenerMode": "http", "funnel": true }] }
+        } },
+        { "clock": 2000, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d2", "host": "fixture.example", "port": 8443, "listenerMode": "http", "funnel": true }] }
+        } },
+        { "clock": 3000, "apply": {
+          "tailscale": { "availability": "ok", "complete": true,
+            "exposures": [{ "id": "d2", "host": "fixture.example", "port": 8443, "listenerMode": "quic", "funnel": null }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "tailscale" },
+        { "kind": "state-changed", "domain": "configured-route", "source": "tailscale", "entityId": "d1", "label": "fixture.example (port 8443)",
+          "before": { "port": 8443, "mode": "https", "funnel": false }, "after": { "port": 8443, "mode": "http", "funnel": true },
+          "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "observed-removed", "domain": "configured-route", "source": "tailscale", "entityId": "d1", "label": "fixture.example (port 8443)",
+          "before": { "port": 8443, "mode": "http", "funnel": true }, "after": null, "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "observed-added", "domain": "configured-route", "source": "tailscale", "entityId": "d2", "label": "fixture.example (port 8443)",
+          "before": null, "after": { "port": 8443, "mode": "http", "funnel": true }, "previousObservedAt": 1000, "observedAt": 2000 },
+        { "kind": "state-changed", "domain": "configured-route", "source": "tailscale", "entityId": "d2", "label": "fixture.example (port 8443)",
+          "before": { "port": 8443, "mode": "http", "funnel": true }, "after": { "port": 8443, "mode": "unknown", "funnel": null },
+          "previousObservedAt": 2000, "observedAt": 3000 }
+      ]
+    },
+    {
+      "name": "unconfirmed listeners pause native history only",
+      "description": "A listener that loses its confirmed process is omitted, so the observation cannot claim a removal. Other sources keep tracking, and native resumes from a later confirmed observation as a new baseline.",
+      "steps": [
+        { "clock": 0, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "paused" }] }
+        } },
+        { "clock": 1000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": false, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b3", "processId": null, "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] },
+          "ddev": { "availability": "ok", "complete": true, "projects": [{ "id": "c1", "name": "sample-project", "state": "running" }] }
+        } },
+        { "clock": 2000, "apply": {
+          "native": { "availability": "ok", "complete": true,
+            "processes": [{ "id": "a1", "identityAuthoritative": true, "displayLabel": "worker" }],
+            "listeners": [{ "id": "b1", "processId": "a1", "reportedName": "worker-preview", "protocol": "tcp", "family": "IPv4", "port": 4317 }] }
+        } }
+      ],
+      "expected": [
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "native" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" },
+        { "kind": "coverage-changed", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "ddev" },
+        { "kind": "observation-gap", "domain": "source-coverage", "source": "native", "reason": "unconfirmed-listeners" },
+        { "kind": "state-changed", "domain": "project", "source": "ddev", "entityId": "c1", "label": "sample-project",
+          "before": { "state": "paused" }, "after": { "state": "running" }, "previousObservedAt": 0, "observedAt": 1000 },
+        { "kind": "baseline-established", "domain": "source-coverage", "source": "native" }
+      ]
+    }
+  ]
+}

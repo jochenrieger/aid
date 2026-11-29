@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aid.local/schemas/fleet/1",
+  "title": "Optional workspace fleet configuration (fleet.yml)",
+  "type": "object",
+  "required": ["schema"],
+  "additionalProperties": true,
+  "properties": {
+    "schema": {
+      "const": "cag-fleet/1"
+    },
+    "operator": {
+      "type": "string"
+    },
+    "exclude": {
+      "$ref": "#/$defs/pathList"
+    },
+    "exempt": {
+      "$ref": "#/$defs/pathList"
+    },
+    "trusted_runners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["match", "hosting"],
+        "additionalProperties": false,
+        "properties": {
+          "match": { "type": "string" },
+          "hosting": { "enum": ["github", "gitlab", "bitbucket"] }
+        }
+      }
+    },
+    "defaults": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["match", "work_context"],
+        "additionalProperties": false,
+        "properties": {
+          "match": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "work_context": { "$ref": "#/$defs/workContext" }
+        }
+      }
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "classification", "development_state", "note"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "classification": { "enum": ["project", "reference"] },
+          "work_context": { "$ref": "#/$defs/workContext" },
+          "development_state": { "enum": ["active", "maintenance", "paused", "retired"] },
+          "family": { "type": "string" },
+          "canonical_project": { "type": "string" },
+          "customer": { "type": "string" },
+          "analysis_batch": { "type": "string" },
+          "former_paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "focus": {
+            "type": "array",
+            "maxItems": 5,
+            "items": { "type": "string", "minLength": 1, "maxLength": 80 }
+          },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "workContext": {
+      "enum": ["customer", "agency_internal", "personal", "mixed", "unknown"]
+    },
+    "pathList": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  }
+}

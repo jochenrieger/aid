@@ -1,0 +1,653 @@
+{
+  "schemaVersion": "7",
+  "collectorInstance": "synthetic-instance",
+  "generation": 8,
+  "generatedAt": "2026-10-02T12:35:00.124456789Z",
+  "mode": "live",
+  "host": {
+    "id": "fixture-host",
+    "os": "darwin",
+    "architecture": "arm64",
+    "collectorVersion": "0.1.0",
+    "bootId": null,
+    "bootIdReason": "not-yet-observed"
+  },
+  "sources": [
+    {
+      "id": "native",
+      "version": "synthetic",
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "ok",
+      "freshness": "fresh",
+      "complete": true,
+      "coverage": "current-user-observable",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T12:35:00.123456789Z",
+      "observationTime": "2026-10-02T12:35:00.123456789Z",
+      "observationScopeId": null,
+      "observationGeneration": 2,
+      "durationMillis": 1,
+      "intervalMillis": 5000,
+      "ttlMillis": 15000,
+      "recordCount": 4,
+      "diagnostics": [
+        {
+          "code": "boot-identity-unavailable",
+          "message": "Native metadata coverage is limited for this observation."
+        }
+      ]
+    },
+    {
+      "id": "tailscale",
+      "version": null,
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "partial",
+      "freshness": "fresh",
+      "complete": false,
+      "coverage": "configured-serve-routes",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T14:35:00.123456789+02:00",
+      "observationTime": "2026-10-02T14:35:00.123456789+02:00",
+      "observationScopeId": null,
+      "observationGeneration": 3,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 4,
+      "diagnostics": [
+        {
+          "code": "serve-unsupported-configuration",
+          "message": "Source metadata or configuration coverage is limited."
+        }
+      ]
+    },
+    {
+      "id": "ddev",
+      "version": "v1.25.4",
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "partial",
+      "freshness": "fresh",
+      "complete": false,
+      "coverage": "registry-and-local-engine; derived-state; urls-not-derived",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T14:35:00.123456789+02:00",
+      "observationTime": "2026-10-02T14:35:00.123456789+02:00",
+      "observationScopeId": null,
+      "observationGeneration": 4,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 7,
+      "diagnostics": [
+        {
+          "code": "engine-selected-by-configured-context",
+          "message": "Rule that selected the engine endpoint in the dashboard's environment. A ddev command started with other variables can use another engine."
+        },
+        {
+          "code": "ddev-partial-inventory",
+          "message": "Some projects could not be decided or published."
+        }
+      ]
+    },
+    {
+      "id": "containers",
+      "version": null,
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "ok",
+      "freshness": "fresh",
+      "complete": true,
+      "coverage": "local-engine-container-inventory; source-reported-state-and-health; published-ports-not-tested",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T14:35:00.123456789+02:00",
+      "observationTime": "2026-10-02T14:35:00.123456789+02:00",
+      "observationScopeId": "a09e9b1deb46cf51d686b1b69675015a15b3b41d97a66d40031d774980aa026a",
+      "observationGeneration": 5,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 2,
+      "diagnostics": []
+    },
+    {
+      "id": "launchd-definitions",
+      "version": null,
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "partial",
+      "freshness": "fresh",
+      "complete": false,
+      "coverage": "current-user-on-disk-launchagents; declarations-only; runtime-enablement-and-next-run-unknown",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T12:35:00.123456789Z",
+      "observationTime": "2026-10-02T12:35:00.123456789Z",
+      "observationScopeId": "d52b8689ba854ab01600a2b07e58fac4c266f581e9f134a6e53133a6b2a48a32",
+      "observationGeneration": 6,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 3,
+      "diagnostics": [
+        {
+          "code": "definitions-declarations-partial",
+          "message": "Some candidate files or declared fields are unknown or ambiguous; no runtime or next-run state is inferred."
+        }
+      ]
+    },
+    {
+      "id": "launchd-runtime",
+      "version": null,
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "ok",
+      "freshness": "fresh",
+      "complete": true,
+      "coverage": "selected-definition-labels; collector-caller-context-only; no-loaded-file-ownership-or-health",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T12:35:00.123456789Z",
+      "observationTime": "2026-10-02T12:35:00.123456789Z",
+      "observationScopeId": "68583caaa2c0377bf0ee3917598c5f54098c690a35263fdad8fe74d4642cca1f",
+      "observationGeneration": 7,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 1,
+      "diagnostics": []
+    },
+    {
+      "id": "launchd-disabled",
+      "version": null,
+      "executablePath": null,
+      "resolvedExecutablePath": null,
+      "availability": "ok",
+      "freshness": "fresh",
+      "complete": true,
+      "coverage": "selected-definition-labels; current-uid-gui-disable-overrides-only; effective-enablement-unknown",
+      "lastAttempt": "2026-10-02T14:35:00.123456789+02:00",
+      "lastSuccess": "2026-10-02T12:35:00.123456789Z",
+      "observationTime": "2026-10-02T12:35:00.123456789Z",
+      "observationScopeId": "8d2e64fbad1939ecf425ccb50dd23280573331502b548fb2309a46df94e4be17",
+      "observationGeneration": 8,
+      "durationMillis": 1,
+      "intervalMillis": 30000,
+      "ttlMillis": 90000,
+      "recordCount": 1,
+      "diagnostics": []
+    }
+  ],
+  "processes": [
+    {
+      "id": "a9ae9cd17239864cfdcba09b379a590d66cef7d44dd1219d537a8d9e95b5f534",
+      "sourceId": "native",
+      "hostId": "fixture-host",
+      "bootId": null,
+      "pid": 201,
+      "ppid": 1,
+      "uid": 501,
+      "startTime": "2026-10-02T12:34:56Z",
+      "startTimeReason": null,
+      "identityAuthoritative": false,
+      "displayLabel": "argv display",
+      "displayLabelReason": null,
+      "displayLabelProvenance": "process-argv0",
+      "displayLabelTruncated": false,
+      "executablePath": null,
+      "executablePathReason": "identity-unconfirmed",
+      "cwd": null,
+      "cwdReason": "identity-unconfirmed",
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "id": "4fd1cd4d4c7138ab963409b89e9c83f79dab3bb492d96a2a8b401948c349fc42",
+      "sourceId": "native",
+      "hostId": "fixture-host",
+      "bootId": null,
+      "pid": 202,
+      "ppid": 1,
+      "uid": 501,
+      "startTime": "2026-10-02T12:34:56Z",
+      "startTimeReason": null,
+      "identityAuthoritative": false,
+      "displayLabel": "second display",
+      "displayLabelReason": null,
+      "displayLabelProvenance": "process-argv0",
+      "displayLabelTruncated": false,
+      "executablePath": null,
+      "executablePathReason": "identity-unconfirmed",
+      "cwd": null,
+      "cwdReason": "identity-unconfirmed",
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    }
+  ],
+  "listeners": [
+    {
+      "id": "d682ab22f7d94cfed59735b5d54afbd9885ae7e81e913af96775694cce1ce167",
+      "sourceId": "native",
+      "processId": null,
+      "processReason": "identity-unconfirmed",
+      "reportedName": "native fixture",
+      "reportedNameProvenance": "kernel-process-name",
+      "reportedNameReason": null,
+      "protocol": "tcp",
+      "family": "IPv4",
+      "address": "0.0.0.0",
+      "port": 8080,
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "id": "a2ab5853272c01e1ddf3cde44c1b082a30fe2641abfe89e42e2b0848b2158472",
+      "sourceId": "native",
+      "processId": null,
+      "processReason": "identity-unconfirmed",
+      "reportedName": "native second",
+      "reportedNameProvenance": "kernel-process-name",
+      "reportedNameReason": null,
+      "protocol": "tcp",
+      "family": "IPv6",
+      "address": "::1",
+      "port": 8081,
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "f427c51f8ffdb517936249dea0ca06ec3a72ef58c1560dad3a2202f40595ef7b",
+      "sourceId": "ddev",
+      "name": "fixture-running",
+      "root": "/fixture/fixture-running",
+      "state": "running",
+      "stateReason": null,
+      "reportedState": "running",
+      "urls": [],
+      "locality": "verified-local",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "c29a3561f4f726e1333310069f678ad783c2c94edf342c6ebe32456120a558b4",
+      "sourceId": "ddev",
+      "name": "fixture-paused",
+      "root": "/fixture/fixture-paused",
+      "state": "paused",
+      "stateReason": null,
+      "reportedState": "paused",
+      "urls": [],
+      "locality": "verified-local",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "4d6f8474066a4e405c008347928b451cecd6fc50623cc835be34ce2b7bdfedb5",
+      "sourceId": "ddev",
+      "name": "fixture-stopped",
+      "root": "/fixture/fixture-stopped",
+      "state": "stopped",
+      "stateReason": null,
+      "reportedState": "stopped",
+      "urls": [],
+      "locality": "verified-local",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "cc66b5b35079d7e72c3dfebc1b2c103a15851c8017db4192cf14a85662e1dcd0",
+      "sourceId": "ddev",
+      "name": "fixture-starting",
+      "root": "/fixture/fixture-starting",
+      "state": "unknown",
+      "stateReason": "starting",
+      "reportedState": "starting",
+      "urls": [],
+      "locality": "verified-local",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "4a8352b885ac0354671166799ba729478936c7d6e66082207aa8ce74869c4381",
+      "sourceId": "ddev",
+      "name": "fixture-gone",
+      "root": "/fixture/fixture-gone",
+      "state": "unknown",
+      "stateReason": "project-directory-missing",
+      "reportedState": "project directory missing",
+      "urls": [],
+      "locality": "unverified",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "a201190edd85d95f7cfea64d4212fb4024ec1d14bf25d5a2bf2e307284baf3db",
+      "sourceId": "ddev",
+      "name": "fixture-undecided",
+      "root": "/fixture/fixture-undecided",
+      "state": "unknown",
+      "stateReason": "db-omission-undetermined",
+      "reportedState": "",
+      "urls": [],
+      "locality": "unverified",
+      "coverage": "derived-registry-engine",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "b43172a0fb5376896945dfd223640898e1fa081f7d03e4ecb778f71d3bc9ce52",
+      "sourceId": "ddev",
+      "name": "fixture-unregistered",
+      "root": "/fixture/fixture-unregistered",
+      "state": "running",
+      "stateReason": null,
+      "reportedState": "running",
+      "urls": [],
+      "locality": "verified-local",
+      "coverage": "engine-only",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    }
+  ],
+  "exposures": [
+    {
+      "id": "c3d4755453545873b68aa49394c890b009d5be18d3697d144be90da8ac3371f4",
+      "sourceId": "tailscale",
+      "scope": "node",
+      "scopeId": "node",
+      "host": "",
+      "port": 9000,
+      "mount": "",
+      "listenerMode": "tcp",
+      "targetType": "tcp",
+      "target": "",
+      "funnel": null,
+      "supported": false,
+      "reason": "unsupported-tcp-handler",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "e5044d0e210adce937217b562b08ff4258e576cff31b472958c61764105afbac",
+      "sourceId": "tailscale",
+      "scope": "node",
+      "scopeId": "node",
+      "host": "empty.ts.net",
+      "port": 9443,
+      "mount": "",
+      "listenerMode": "",
+      "targetType": "unknown",
+      "target": "",
+      "funnel": false,
+      "supported": false,
+      "reason": "web-handler-unobserved",
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "959eb45c905fbfb118cc1bc54297593438702f5949483d234aab60022e85ca44",
+      "sourceId": "tailscale",
+      "scope": "node",
+      "scopeId": "node",
+      "host": "fixture.ts.net",
+      "port": 80,
+      "mount": "/",
+      "listenerMode": "http",
+      "targetType": "http-proxy",
+      "target": "http://127.0.0.1:8080",
+      "funnel": false,
+      "supported": true,
+      "reason": null,
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "99d6a9297b1f62475177edf449a1db823716043b44c44dfdc43cc71edc1e4b3b",
+      "sourceId": "tailscale",
+      "scope": "service",
+      "scopeId": "node/Services/svc:fixture",
+      "host": "service.ts.net",
+      "port": 443,
+      "mount": "/",
+      "listenerMode": "https",
+      "targetType": "http-proxy",
+      "target": "http://[::1]:8081",
+      "funnel": null,
+      "supported": true,
+      "reason": null,
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    }
+  ],
+  "containers": [
+    {
+      "id": "667412ba2960eac434929d10fdbec237ecabac3c1d3f81e25021c1c8270f4b37",
+      "sourceId": "containers",
+      "engineId": "a09e9b1deb46cf51d686b1b69675015a15b3b41d97a66d40031d774980aa026a",
+      "containerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "names": [
+        "/fixture-container"
+      ],
+      "state": "running",
+      "reportedHealth": "healthy",
+      "ports": [
+        {
+          "privatePort": 8080,
+          "protocol": "tcp",
+          "publicPort": 18080,
+          "bindAddress": "127.0.0.1"
+        },
+        {
+          "privatePort": 9000,
+          "protocol": "udp",
+          "publicPort": null,
+          "bindAddress": null
+        }
+      ],
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    },
+    {
+      "id": "de8fba7b6a111de72b5d6553f4ba6538ef41a19b4aa0aa64ebb37e051506428a",
+      "sourceId": "containers",
+      "engineId": "a09e9b1deb46cf51d686b1b69675015a15b3b41d97a66d40031d774980aa026a",
+      "containerId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "names": [],
+      "state": "exited",
+      "reportedHealth": null,
+      "ports": [],
+      "observedAt": "2026-10-02T14:35:00.123456789+02:00"
+    }
+  ],
+  "launchdDefinitions": [
+    {
+      "id": "c22b6907de3769f735397b5b92c17d6fe4de16ed54ff1d8f8d06790f5a098fd8",
+      "sourceId": "launchd-definitions",
+      "definitionPresent": true,
+      "fileName": "authored.plist",
+      "parseStatus": "parsed",
+      "label": "synthetic.definition",
+      "disabled": false,
+      "startInterval": null,
+      "startCalendarInterval": [
+        {
+          "minute": 15,
+          "hour": null,
+          "day": null,
+          "weekday": null,
+          "month": null
+        }
+      ],
+      "runAtLoad": null,
+      "keepAlive": {
+        "kind": "conditional",
+        "value": null,
+        "conditions": [
+          "PathState"
+        ],
+        "omitted": false
+      },
+      "issues": [],
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "id": "f317969a61751c9bb361e42cb69dbd23e4a8003a8ee829629123c41e82227644",
+      "sourceId": "launchd-definitions",
+      "definitionPresent": true,
+      "fileName": "binary.plist",
+      "parseStatus": "unparsed",
+      "label": null,
+      "disabled": null,
+      "startInterval": null,
+      "startCalendarInterval": null,
+      "runAtLoad": null,
+      "keepAlive": null,
+      "issues": [
+        "definition-binary-unsupported"
+      ],
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    },
+    {
+      "id": "e6249030c678be1870cf0310765878efc57fb9cd142bd30f3c5fb1ca1f91de55",
+      "sourceId": "launchd-definitions",
+      "definitionPresent": true,
+      "fileName": "empty.plist",
+      "parseStatus": "empty-dictionary",
+      "label": null,
+      "disabled": null,
+      "startInterval": null,
+      "startCalendarInterval": null,
+      "runAtLoad": null,
+      "keepAlive": null,
+      "issues": [],
+      "observedAt": "2026-10-02T12:35:00.123456789Z"
+    }
+  ],
+  "launchdRuntime": [
+    {
+      "id": "3d8d414cddeceb9fb3828038f1436a2bc52b13c4f586795056574f57b9de5696",
+      "sourceId": "launchd-runtime",
+      "label": "synthetic.definition",
+      "uid": 501,
+      "scopeId": "68583caaa2c0377bf0ee3917598c5f54098c690a35263fdad8fe74d4642cca1f",
+      "selectionScopeId": "d52b8689ba854ab01600a2b07e58fac4c266f581e9f134a6e53133a6b2a48a32",
+      "selectionGeneration": 6,
+      "observedAt": "2026-10-02T12:35:00.123456789Z",
+      "context": "caller",
+      "listed": true,
+      "pid": 707,
+      "lastExit": 78
+    }
+  ],
+  "launchdDisabled": [
+    {
+      "id": "1001cc964f319f02d49feb7869d4e964358582036fbc20e85030f221ae15d953",
+      "sourceId": "launchd-disabled",
+      "label": "synthetic.definition",
+      "uid": 501,
+      "scopeId": "8d2e64fbad1939ecf425ccb50dd23280573331502b548fb2309a46df94e4be17",
+      "selectionScopeId": "d52b8689ba854ab01600a2b07e58fac4c266f581e9f134a6e53133a6b2a48a32",
+      "selectionGeneration": 6,
+      "observedAt": "2026-10-02T12:35:00.123456789Z",
+      "context": "gui",
+      "overrideState": "disabled"
+    }
+  ],
+  "correlations": [
+    {
+      "id": "8277da23f4bfcb1be15c43b5bd5b024e4d7a6717a4f651419da19b4222f2561c",
+      "exposureId": "c3d4755453545873b68aa49394c890b009d5be18d3697d144be90da8ac3371f4",
+      "listenerIds": [],
+      "processIds": [],
+      "projectIds": [],
+      "outcome": "unsupported",
+      "method": "literal-address-family-port",
+      "explanation": "Configured handler is unsupported in this slice.",
+      "coverage": "current-user-observable",
+      "evidence": [
+        {
+          "sourceId": "native",
+          "generation": 2,
+          "observedAt": "2026-10-02T12:35:00.123456789Z",
+          "freshness": "fresh"
+        },
+        {
+          "sourceId": "tailscale",
+          "generation": 3,
+          "observedAt": "2026-10-02T14:35:00.123456789+02:00",
+          "freshness": "fresh"
+        }
+      ]
+    },
+    {
+      "id": "8506ae66fbaba1fd597457cc49f575b677638ab19d46aeb38a99c62ded0cb2ab",
+      "exposureId": "e5044d0e210adce937217b562b08ff4258e576cff31b472958c61764105afbac",
+      "listenerIds": [],
+      "processIds": [],
+      "projectIds": [],
+      "outcome": "unsupported",
+      "method": "literal-address-family-port",
+      "explanation": "Configured handler is unsupported in this slice.",
+      "coverage": "current-user-observable",
+      "evidence": [
+        {
+          "sourceId": "native",
+          "generation": 2,
+          "observedAt": "2026-10-02T12:35:00.123456789Z",
+          "freshness": "fresh"
+        },
+        {
+          "sourceId": "tailscale",
+          "generation": 3,
+          "observedAt": "2026-10-02T14:35:00.123456789+02:00",
+          "freshness": "fresh"
+        }
+      ]
+    },
+    {
+      "id": "3b0764d5dd91f43d11e102311426cb88fded57101ff871d67e75c3a6050d5b41",
+      "exposureId": "959eb45c905fbfb118cc1bc54297593438702f5949483d234aab60022e85ca44",
+      "listenerIds": [
+        "d682ab22f7d94cfed59735b5d54afbd9885ae7e81e913af96775694cce1ce167"
+      ],
+      "processIds": [],
+      "projectIds": [],
+      "outcome": "indeterminate",
+      "method": "literal-address-family-port",
+      "explanation": "Matching requires fresh complete native and Serve observations; related rows are last observed evidence.",
+      "coverage": "current-user-observable",
+      "evidence": [
+        {
+          "sourceId": "native",
+          "generation": 2,
+          "observedAt": "2026-10-02T12:35:00.123456789Z",
+          "freshness": "fresh"
+        },
+        {
+          "sourceId": "tailscale",
+          "generation": 3,
+          "observedAt": "2026-10-02T14:35:00.123456789+02:00",
+          "freshness": "fresh"
+        }
+      ]
+    },
+    {
+      "id": "4de89ca1e1d93b702818edcbf68171e7924d000e09c6cd6e78f3f4e096184fe9",
+      "exposureId": "99d6a9297b1f62475177edf449a1db823716043b44c44dfdc43cc71edc1e4b3b",
+      "listenerIds": [
+        "a2ab5853272c01e1ddf3cde44c1b082a30fe2641abfe89e42e2b0848b2158472"
+      ],
+      "processIds": [],
+      "projectIds": [],
+      "outcome": "indeterminate",
+      "method": "literal-address-family-port",
+      "explanation": "Matching requires fresh complete native and Serve observations; related rows are last observed evidence.",
+      "coverage": "current-user-observable",
+      "evidence": [
+        {
+          "sourceId": "native",
+          "generation": 2,
+          "observedAt": "2026-10-02T12:35:00.123456789Z",
+          "freshness": "fresh"
+        },
+        {
+          "sourceId": "tailscale",
+          "generation": 3,
+          "observedAt": "2026-10-02T14:35:00.123456789+02:00",
+          "freshness": "fresh"
+        }
+      ]
+    }
+  ]
+}

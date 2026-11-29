@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aid.local/schemas/tools/1",
+  "title": "Optional tool declarations (TOOLS.yml)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tools"],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "const": "cag-tools/1"
+    },
+    "tools": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "kind", "path", "entry"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+          },
+          "domains": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          "capabilities": {
+            "type": "array",
+            "maxItems": 24,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "summary", "state"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+                },
+                "summary": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240,
+                  "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": ["implemented", "prototype", "planned", "retired", "unknown"]
+                }
+              }
+            }
+          },
+          "aliases": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+            }
+          },
+          "boundaries": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240,
+              "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+            }
+          },
+          "cover": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "alt", "origin", "captured_at"],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?!.*\\x00)\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+              },
+              "alt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+              },
+              "origin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+              },
+              "captured_at": {
+                "type": "string",
+                "maxLength": 64,
+                "format": "date-time"
+              }
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["cli", "script", "skill", "workflow", "app"]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?!.*\\x00)\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*\\\\)(?!.*\\x00)\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+          },
+          "work_context": {
+            "type": "string",
+            "enum": ["customer", "agency_internal", "personal", "mixed", "unknown"]
+          },
+          "interfaces": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "name"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["command", "skill", "workflow"]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "pattern": "^\\S(?:[\\s\\S]*\\S)?$(?![\\s\\S])"
+                }
+              }
+            }
+          },
+          "consumers": {
+            "type": "array",
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$(?![\\s\\S])"
+            }
+          },
+          "endpoints": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind"],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": ["surface", "production"]
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^(?:[a-z0-9][a-z0-9-]*)$(?![\\s\\S])"
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": { "kind": { "const": "surface" } },
+                    "required": ["kind"]
+                  },
+                  "then": { "required": ["id"] },
+                  "else": { "properties": { "id": false } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

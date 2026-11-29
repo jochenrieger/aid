@@ -1,0 +1,223 @@
+{
+  "available": true,
+  "hostId": "fixture-host",
+  "mode": "live",
+  "names": [
+    {
+      "candidateIds": [],
+      "evidence": "current",
+      "hidden": false,
+      "kind": "scheduled",
+      "name": "Synthetic nightly job",
+      "nameId": "00000000000000000000000000000001",
+      "note": "",
+      "record": {
+        "fileName": "authored.plist",
+        "id": "c22b6907de3769f735397b5b92c17d6fe4de16ed54ff1d8f8d06790f5a098fd8",
+        "label": "synthetic.definition"
+      },
+      "resolution": "matched",
+      "revision": 1,
+      "savedAt": "2026-10-02T12:35:00Z"
+    },
+    {
+      "candidateIds": [
+        "c3d4755453545873b68aa49394c890b009d5be18d3697d144be90da8ac3371f4"
+      ],
+      "evidence": "current",
+      "hidden": false,
+      "kind": "route",
+      "name": "Synthetic preview",
+      "nameId": "00000000000000000000000000000002",
+      "note": "",
+      "record": null,
+      "resolution": "changed",
+      "revision": 2,
+      "savedAt": "2026-10-02T12:35:00Z"
+    },
+    {
+      "candidateIds": [],
+      "evidence": "partial",
+      "hidden": false,
+      "kind": "route",
+      "name": "Synthetic service",
+      "nameId": "00000000000000000000000000000003",
+      "note": "",
+      "record": null,
+      "resolution": "not-present",
+      "revision": 3,
+      "savedAt": "2026-10-02T12:35:00Z"
+    },
+    {
+      "candidateIds": [],
+      "evidence": "current",
+      "hidden": true,
+      "kind": "process",
+      "name": "Synthetic program",
+      "nameId": "00000000000000000000000000000004",
+      "note": "Synthetic note of a program",
+      "record": {
+        "cwd": "/fixture/project",
+        "executablePath": "/fixture/tools/server",
+        "id": "a9ae9cd17239864cfdcba09b379a590d66cef7d44dd1219d537a8d9e95b5f534"
+      },
+      "resolution": "matched",
+      "revision": 5,
+      "savedAt": "2026-10-02T12:35:00Z"
+    }
+  ],
+  "namesSchemaVersion": "2",
+  "persistent": false,
+  "reason": null,
+  "resolvedAgainst": {
+    "collectorInstance": "synthetic-instance",
+    "generation": 8
+  },
+  "revision": 5,
+  "subject": "00000000000000000000000000000004",
+  "targets": [
+    {
+      "binding": "7bc199a50794d143cb824cb1e3eda1904fe2bb70dec708cc864fddca11908646",
+      "current": true,
+      "key": "3dd4f672bca40220a44b975870fb7ad8cd5c513c1a6e91f5b8183b2b35ecb5f3",
+      "kind": "scheduled",
+      "nameId": "00000000000000000000000000000001",
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "fileName": "authored.plist",
+        "id": "c22b6907de3769f735397b5b92c17d6fe4de16ed54ff1d8f8d06790f5a098fd8",
+        "label": "synthetic.definition"
+      },
+      "recordId": "c22b6907de3769f735397b5b92c17d6fe4de16ed54ff1d8f8d06790f5a098fd8"
+    },
+    {
+      "binding": "40f955078c0281b02cb6175f70caa3075bfe654b75cc28c76dabcabe1a04c824",
+      "current": true,
+      "key": "657d85104cc334d4a069ab8c4f731075854d584f7ddd51e2a23e66a070360842",
+      "kind": "route",
+      "nameId": null,
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "funnel": null,
+        "host": "",
+        "id": "c3d4755453545873b68aa49394c890b009d5be18d3697d144be90da8ac3371f4",
+        "listenerMode": "tcp",
+        "mount": "",
+        "port": 9000,
+        "reason": "unsupported-tcp-handler",
+        "scope": "node",
+        "scopeId": "node",
+        "sourceId": "tailscale",
+        "supported": false,
+        "target": "/reconfigured",
+        "targetType": "tcp"
+      },
+      "recordId": "c3d4755453545873b68aa49394c890b009d5be18d3697d144be90da8ac3371f4"
+    },
+    {
+      "binding": "347cae582018afd5e2b8c0b7f6778e3b5e8a44d08db4b5c813b06eda777b52c8",
+      "current": true,
+      "key": "3083683fc4971a9f3bd40b9c12d8a01035d6f87f7c3cef6915e8224cbd83eb0a",
+      "kind": "process",
+      "nameId": "00000000000000000000000000000004",
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "cwd": "/fixture/project",
+        "executablePath": "/fixture/tools/server",
+        "id": "a9ae9cd17239864cfdcba09b379a590d66cef7d44dd1219d537a8d9e95b5f534"
+      },
+      "recordId": "a9ae9cd17239864cfdcba09b379a590d66cef7d44dd1219d537a8d9e95b5f534"
+    },
+    {
+      "binding": null,
+      "current": true,
+      "key": null,
+      "kind": "scheduled",
+      "nameId": null,
+      "nameable": false,
+      "reason": "not-parsed",
+      "record": null,
+      "recordId": "f317969a61751c9bb361e42cb69dbd23e4a8003a8ee829629123c41e82227644"
+    },
+    {
+      "binding": null,
+      "current": true,
+      "key": null,
+      "kind": "scheduled",
+      "nameId": null,
+      "nameable": false,
+      "reason": "not-parsed",
+      "record": null,
+      "recordId": "e6249030c678be1870cf0310765878efc57fb9cd142bd30f3c5fb1ca1f91de55"
+    },
+    {
+      "binding": "bb4e89a6372a2738d980c4561cb2d9669e838b0cbd349f1ceb31b0bdfc8f4ed2",
+      "current": true,
+      "key": "49b1c8a806d9adf38e28bb8584c155a7ed09edbfb0c5fc5cc1009baeb134156e",
+      "kind": "route",
+      "nameId": null,
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "funnel": false,
+        "host": "fixture.ts.net",
+        "id": "959eb45c905fbfb118cc1bc54297593438702f5949483d234aab60022e85ca44",
+        "listenerMode": "http",
+        "mount": "/",
+        "port": 80,
+        "reason": null,
+        "scope": "node",
+        "scopeId": "node",
+        "sourceId": "tailscale",
+        "supported": true,
+        "target": "http://127.0.0.1:8080",
+        "targetType": "http-proxy"
+      },
+      "recordId": "959eb45c905fbfb118cc1bc54297593438702f5949483d234aab60022e85ca44"
+    },
+    {
+      "binding": "ce33fda47d1f3f4533b8c7df6ee02b417ba5b4e0954b8ed864df351bc34a16fc",
+      "current": true,
+      "key": "d50c5cfb8f6cd43e4b82aa206568327c2571802071d437067411d48a5d6ad4d9",
+      "kind": "route",
+      "nameId": null,
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "funnel": null,
+        "host": "service.ts.net",
+        "id": "99d6a9297b1f62475177edf449a1db823716043b44c44dfdc43cc71edc1e4b3b",
+        "listenerMode": "https",
+        "mount": "/",
+        "port": 443,
+        "reason": null,
+        "scope": "service",
+        "scopeId": "node/Services/svc:fixture",
+        "sourceId": "tailscale",
+        "supported": true,
+        "target": "http://[::1]:8081",
+        "targetType": "http-proxy"
+      },
+      "recordId": "99d6a9297b1f62475177edf449a1db823716043b44c44dfdc43cc71edc1e4b3b"
+    },
+    {
+      "binding": "4d6397358a2b46dc05047ac36099f9b797a152ad2e99287baa51a86a2939d785",
+      "current": true,
+      "key": "38d7f7f156f75297738b894a480cf907526f6cbd8747b83be6d00fcd7fd34ecc",
+      "kind": "process",
+      "nameId": null,
+      "nameable": true,
+      "reason": null,
+      "record": {
+        "cwd": "/fixture/other",
+        "executablePath": "/fixture/tools/second",
+        "id": "4fd1cd4d4c7138ab963409b89e9c83f79dab3bb492d96a2a8b401948c349fc42"
+      },
+      "recordId": "4fd1cd4d4c7138ab963409b89e9c83f79dab3bb492d96a2a8b401948c349fc42"
+    }
+  ],
+  "targetsTruncated": false
+}

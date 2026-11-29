@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Artifact review</title>
+<style>
+:root{color-scheme:light dark;--paper:#f3f5f4;--surface:#fff;--ink:#203a38;--muted:#536761;--line:#ced8d3;--accent:#116f64;--selected:#e3f0eb;--warn:#865611;--warnbg:#faf0d9;--protected:#596975;--focus:#096cbd;font-family:"Avenir Next",Avenir,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;background:var(--paper);color:var(--ink)}
+@media(prefers-color-scheme:dark){:root{--paper:#172421;--surface:#1e2e2a;--ink:#e5efea;--muted:#b1c3b9;--line:#40554c;--accent:#90d7bf;--selected:#2b493e;--warn:#f0ca88;--warnbg:#403622;--protected:#b6c6d1;--focus:#85c5ff}}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,select,input,textarea{border:1px solid var(--line);background:var(--surface);border-radius:5px}button{padding:.45rem .8rem;cursor:pointer}button:hover:not(:disabled){border-color:var(--accent);background:var(--selected)}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid var(--focus);outline-offset:3px}h1,h2,h3,p{margin:0}h1{font-size:1.9rem;letter-spacing:-.04em;font-weight:650}h2{font-size:1.25rem;letter-spacing:-.02em}h3{font-size:1rem;font-weight:650}small,.muted{color:var(--muted)}code,.path{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.84rem}header{padding:1.4rem 2rem 1.1rem;max-width:1600px;margin:auto}.heading{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}.readonly{font-size:.85rem;color:var(--muted)}.subtitle{margin:.25rem 0 1rem;color:var(--muted)}.totals{display:flex;flex-wrap:wrap;gap:.5rem 1.7rem}.total strong{font-size:1.15rem;margin-right:.35rem;font-variant-numeric:tabular-nums}.total span{color:var(--muted);font-size:.87rem}details{margin-top:.8rem}summary{cursor:pointer;width:fit-content;color:var(--accent);font-weight:550}details p{max-width:80ch;margin:.6rem 0}.coverage{font-size:.88rem}.coverage ul{padding-left:1.2rem}.coverage li{margin:.6rem 0;overflow-wrap:anywhere}.warning{color:var(--warn);background:var(--warnbg);padding:.65rem .85rem;border-radius:4px;margin:.7rem 0}.workspace{border-top:1px solid var(--line);max-width:1600px;margin:auto}.toolbar{display:grid;grid-template-columns:minmax(180px,1fr) auto auto;gap:1rem;padding:1rem 2rem;background:var(--paper)}label{display:grid;gap:.25rem;font-size:.82rem;font-weight:550}input,select{width:100%;padding:.6rem .7rem;min-height:42px}.split{display:grid;grid-template-columns:minmax(300px,38%) minmax(0,1fr);border-top:1px solid var(--line)}.list-pane{min-width:0}.list-info{display:flex;justify-content:space-between;align-items:center;padding:.75rem 1.3rem;gap:.6rem;font-size:.85rem;color:var(--muted)}#bundle-list{padding:0;margin:0;list-style:none}.bundle{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;padding:.9rem 1.3rem;background:transparent;display:block}.bundle[aria-pressed=true]{background:var(--selected);box-shadow:inset 4px 0 var(--accent)}.bundle-title{display:flex;gap:.75rem;justify-content:space-between;align-items:baseline;font-weight:600}.bundle-name{overflow-wrap:anywhere;min-width:0}.bundle-size{white-space:nowrap;font-size:.85rem;font-weight:500;font-variant-numeric:tabular-nums}.bundle-path{display:block;color:var(--muted);font-size:.77rem;margin:.3rem 0;white-space:pre-wrap;overflow-wrap:anywhere}.bundle-meta{display:flex;flex-wrap:wrap;gap:.35rem .7rem;font-size:.76rem;color:var(--muted)}.state{font-weight:600;color:var(--accent)}.state.changed{color:var(--warn)}.state.protected{color:var(--protected)}.pagination{padding:1rem;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);gap:.5rem;font-size:.85rem}.detail{background:var(--surface);border-left:1px solid var(--line);padding:1.6rem 2rem;min-width:0;align-self:start;position:sticky;top:0;max-height:100vh;overflow:auto}.detail-title{font-size:1.5rem;overflow-wrap:anywhere;letter-spacing:-.03em}.detail-path{display:block;margin:.55rem 0 1rem;padding:.7rem .8rem;background:var(--paper);border-radius:4px}.id-line{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.7rem 0}.id-line code{color:var(--muted)}.id-line button{font-size:.8rem}.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem 1.5rem;margin:1rem 0}.fact dt{font-size:.8rem;color:var(--muted)}.fact dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.section{border-top:1px solid var(--line);padding-top:1rem;margin-top:1.2rem}.section p{margin:.45rem 0;max-width:80ch;white-space:pre-wrap;overflow-wrap:anywhere}.evidence{font-size:.87rem;color:var(--muted)}.tag{font-size:.8rem;border:1px solid var(--line);border-radius:4px;padding:.15rem .45rem;display:inline-block;margin:.35rem .4rem .2rem 0}.member-list{list-style:none;margin:.65rem 0;padding:0}.member-list li{padding:.5rem 0;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem}.member-list small{white-space:nowrap}.empty{padding:2rem 1.3rem;color:var(--muted);max-width:65ch}.copy-status{font-size:.8rem;min-height:1.4em;color:var(--accent)}.copy-fallback{display:block;width:100%;min-height:100px;padding:.7rem;margin:.5rem 0}footer{padding:1rem 2rem;color:var(--muted);font-size:.8rem;max-width:1600px;margin:auto;overflow-wrap:anywhere}noscript{display:block;padding:2rem}#fatal{padding:2rem;color:var(--warn)}[hidden]{display:none!important}
+@media(min-width:1600px){.workspace{border-left:1px solid var(--line);border-right:1px solid var(--line)}}
+@media(max-width:760px){header{padding:1.1rem 1rem}.heading{align-items:flex-start}.readonly{max-width:110px;text-align:right}.toolbar{padding:1rem;grid-template-columns:1fr 1fr;gap:.7rem}.search-label{grid-column:1/-1}.split{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line);position:static;max-height:none;padding:1.4rem 1rem}.list-info{padding:.7rem 1rem}.bundle{padding:.85rem 1rem}.totals{gap:.4rem 1rem}.facts{gap:.7rem}.detail-title{font-size:1.3rem}footer{padding:1rem}.bundle-path{max-height:3.5em;overflow:hidden}}
+</style>
+</head>
+<body>
+<header>
+<div class="heading"><h1>Artifact review</h1><span class="readonly">Read-only snapshot</span></div>
+<p class="subtitle">Find what is here, why it matters, and what can be recreated.</p>
+<div class="totals" id="totals"></div>
+<div id="scan-warning"></div>
+<details id="coverage"><summary id="coverage-summary">Scan coverage</summary><div class="coverage" id="coverage-content"></div></details>
+<details><summary>How to review</summary><p>Select a bundle to inspect its purpose, evidence and recorded decision. Tell your agent the bundle ID and your choice: <strong>Keep</strong>, <strong>Preserve elsewhere</strong>, <strong>Cleanup candidate</strong> or <strong>Decide later</strong>. The agent records decisions through the CLI and regenerates this report.</p><p>This report makes no filesystem changes. A cleanup candidate is a review decision, not authorization to move or delete files. Protected bundles remain under their owner's workflow.</p></details>
+</header>
+<main class="workspace" id="workspace">
+<div class="toolbar">
+<label class="search-label" for="search">Search bundles<input id="search" type="search" placeholder="Path, purpose, project or ID" autocomplete="off"></label>
+<label for="scope">Show<select id="scope"><option value="review">Needs review</option><option value="all">All bundles</option><option value="decided">Decided</option><option value="assessed">With assessment</option><option value="protected">Protected / owner-managed</option></select></label>
+<label for="sort">Sort by<select id="sort"><option value="bytes">Largest first</option><option value="name">Name</option><option value="recent">Most recent</option></select></label>
+</div>
+<div class="split"><section class="list-pane" aria-label="Bundles"><div class="list-info"><span id="result-count" role="status" aria-live="polite"></span><span>Logical size</span></div><ul id="bundle-list"></ul><nav class="pagination" aria-label="Bundle pages"><button id="previous" type="button">Previous</button><span id="page-label"></span><button id="next" type="button">Next</button></nav></section><article id="detail" class="detail" aria-label="Selected bundle" tabindex="-1"></article></div>
+</main>
+<p id="fatal" hidden></p><footer id="footer"></footer>
+<noscript>Enable JavaScript to browse this offline inventory. The inventory JSON remains available beside this report.</noscript>
+<script id="inventory-data" type="application/json">__AGENT_ARTIFACTS_DATA__</script>
+<script>
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const node = (tag, text, cls) => { const el = document.createElement(tag); if(text !== undefined && text !== null) el.textContent = String(text); if(cls) el.className = cls; return el; };
+const str = v => v == null ? '' : String(v);
+const number = v => Number.isFinite(Number(v)) ? Number(v) : 0;
+const integer = v => number(v).toLocaleString();
+const bytes = v => { let n = number(v), unit = 0; const units = ['B','KiB','MiB','GiB','TiB']; while(n >= 1024 && unit < units.length-1){n /= 1024;unit++;} return `${n.toLocaleString(undefined,{maximumFractionDigits:unit ? 1 : 0})} ${units[unit]}`; };
+const date = v => { if(!v) return 'Unknown'; const d = new Date(v); return Number.isNaN(d.getTime()) ? str(v) : d.toLocaleString(); };
+const ageDays = v => { if(!v) return null; const t = Date.parse(v); if(!Number.isFinite(t)) return null; const diff = Date.now() - t; return diff <= 0 ? 0 : Math.floor(diff / 86400000); };
+const formatAge = v => { const d = ageDays(v); return d === null ? '' : d === 0 ? ' (< 1d ago)' : ` (${d}d ago)`; };
+const name = b => str(b.path).split('/').filter(Boolean).pop() || b.id || 'Unnamed bundle';
+const choices = {'ephemeral':'Ephemeral','task':'Task-scoped','keep':'Keep','preserve':'Preserve elsewhere','cleanup-candidate':'Ephemeral','defer':'Decide later'};
+const recreations = {'verified-deterministic':'Verified deterministic','programmatically-repeatable':'Programmatically repeatable','recoverable-copy':'Recoverable copy','unique-or-unknown':'Unique or unknown'};
+const evidence = {'project-source':'Project source / recipe','tool-event':'Tool event','assistant-report':'Assistant report','user-judgment':'User judgment','filename-inference':'Filename inference','no-evidence':'No evidence found'};
+const lifespans = {'ephemeral':'Ephemeral','task':'Task-scoped','review':'Review','protected':'Protected'};
+const lifecycleLabels = {'needs_review':'Needs review','purge_ready':'Purge queue','expiring_soon':'Expiring soon','active_task':'Active task','kept':'Keep','preserve':'Preserve elsewhere','deferred':'Decide later','protected':'Protected'};
+let data;
+try { data = JSON.parse($('inventory-data').textContent); if(!data || (data.schema !== 'agent-artifacts.inventory/v1' && data.schema !== 'agent-artifacts.inventory/v2') || !Array.isArray(data.bundles)) throw Error('Unsupported inventory schema.'); }
+catch(error){ $('workspace').hidden = true; $('fatal').hidden = false; $('fatal').textContent = 'This inventory could not be opened. Regenerate the report with agent-artifacts. ' + error.message; return; }
+const bundles = data.bundles;
+const revisitDue = d => Boolean(d && d.choice === 'defer' && d.revisit_at && Number.isFinite(Date.parse(d.revisit_at)) && Date.now() >= Date.parse(d.revisit_at));
+const current = (record,b) => Boolean(record && !record.stale && b.complete && record.digest && record.digest === b.metadata_digest);
+const currentDecision = b => { const d = b.decision; if(!d || d.stale || !d.digest || d.digest !== b.metadata_digest) return false; if(d.choice === 'keep') return true; if(d.choice === 'defer') return !revisitDue(d); return Boolean(b.complete); };
+const state = b => { if(b.protected) return 'protected'; if(b.review_state === 'changed' || b.decision?.stale || b.assessment?.stale) return 'changed'; if(b.lifecycle_state === 'needs_review' || revisitDue(b.decision)) return b.decision ? 'changed' : 'new'; if(currentDecision(b)) return 'decided'; if(b.decision || (b.assessment && !current(b.assessment,b))) return 'changed'; return 'new'; };
+const stateLabel = b => { const s = state(b); if(s === 'changed' && b.decision?.choice === 'defer' && !b.decision.stale && (b.lifecycle_state === 'needs_review' || revisitDue(b.decision))) return 'Revisit due'; return ({protected:'Protected',decided:choices[b.decision?.choice] || 'Decided',changed:'Review again',new:'Needs review'})[s]; };
+const scan = data.scan || {};
+const needsReviewCount = bundles.filter(b => { const s = state(b); return s === 'new' || s === 'changed'; }).length;
+const totalItems = [[integer(data.totals?.bundles ?? bundles.length),'bundles'],[bytes(data.totals?.bytes),'logical bytes'],[integer(data.totals?.files),'files'],[integer(needsReviewCount),'needs review'],[integer(data.totals?.protected_bundles ?? bundles.filter(b=>b.protected).length),'protected bundles'],[integer(bundles.filter(b=>b.assessment).length),'with assessment']];
+for(const [value,label] of totalItems){const el=node('div',null,'total');el.append(node('strong',value),node('span',label));$('totals').append(el);}
+if(!scan.complete) $('scan-warning').append(node('p','Partial scan. Totals describe observed files only; review the coverage and errors below.','warning'));
+const roots = Array.isArray(scan.roots) ? scan.roots : [];
+const issueSummary = entries => { const depth = entries.filter(e=>typeof e==='string' && e.startsWith('Depth limit at ')).length; const errors = entries.length-depth; return [depth ? `${integer(depth)} depth ${depth===1?'limit':'limits'}` : '', errors ? `${integer(errors)} ${errors===1?'error':'errors'}` : ''].filter(Boolean).join(', '); };
+const coverageIssues = issueSummary(roots.flatMap(r=>Array.isArray(r.errors)?r.errors:[]));
+$('coverage-summary').textContent = `Scan coverage: ${roots.length} roots${coverageIssues ? `, ${coverageIssues}` : ''}${scan.complete ? '' : ', partial'}`;
+const coverage = $('coverage-content');
+coverage.append(node('p',`Completed ${date(scan.completed_at)}. Duration: ${scan.duration_seconds == null ? 'unknown' : `${number(scan.duration_seconds).toLocaleString()} seconds`}. Only the listed roots were included.`));
+const rootList=node('ul');
+for(const root of roots){const li=node('li');li.append(node('div',root.path,'path'),node('div',`${root.mode || 'Unknown mode'} · ${root.status || 'Unknown status'} · ${integer(root.files)} files · ${integer(root.excluded_count)} exclusions`));if(root.errors?.length){const errors=node('details');errors.append(node('summary',issueSummary(root.errors)));for(const error of root.errors)errors.append(node('div',typeof error==='string'?error:JSON.stringify(error),'warning'));li.append(errors);}rootList.append(li);}coverage.append(rootList);
+for(const warning of scan.warnings || [])coverage.append(node('p',typeof warning==='string'?warning:JSON.stringify(warning),'warning'));
+$('footer').textContent = `Snapshot: ${date(scan.completed_at)}. Sizes are logical bytes, not reclaimable space.${data.state_dir ? ` State: ${data.state_dir}` : ''}`;
+let selected = null, page = 0, filtered = [], debounce;
+const PAGE_SIZE=50;
+function section(title){const el=node('section',null,'section');el.append(node('h3',title));$('detail').append(el);return el;}
+function fact(dl,label,value){const el=node('div',null,'fact');el.append(node('dt',label),node('dd',value));dl.append(el);}
+async function copyText(value,container){
+ const status=container.querySelector('.copy-status');const old=container.querySelector('textarea');if(old)old.remove();
+ try{if(!navigator.clipboard?.writeText)throw Error();await navigator.clipboard.writeText(value);status.textContent='Copied.';}
+ catch{status.textContent='Select and copy the text below.';const area=node('textarea',null,'copy-fallback');area.value=value;area.readOnly=true;area.setAttribute('aria-label','Text to copy');container.append(area);area.focus();area.select();}
+}
+function renderDetail(b){
+ const detail=$('detail');detail.replaceChildren();
+ if(!b){detail.append(node('h2','No bundle selected'),node('p','Choose another scope or search to find a bundle.','empty'));return;}
+ detail.append(node('span',stateLabel(b),`state ${state(b)}`),node('h2',name(b),'detail-title'),node('code',b.path || 'Path unavailable','detail-path'));
+ const ids=node('div',null,'id-line');ids.append(node('code',b.id));const copyId=node('button','Copy ID');copyId.type='button';const copyRequest=node('button','Copy review request');copyRequest.type='button';ids.append(copyId,copyRequest);detail.append(ids,node('p','','copy-status'));
+ copyId.addEventListener('click',()=>copyText(str(b.id),detail));copyRequest.addEventListener('click',()=>copyText(`Please review artifact bundle ${b.id} at ${b.path}. Explain its purpose, value, recreation options and supporting evidence before I choose a decision.`,detail));
+ const facts=node('dl',null,'facts');fact(facts,'Project',b.project || 'Unknown / not assigned');fact(facts,'Contents',`${integer(b.files)} files · ${bytes(b.bytes)}`);fact(facts,'Most recent modification',`${date(b.newest_mtime)}${formatAge(b.newest_mtime)}`);fact(facts,'Inventory',b.complete ? 'Complete within scan boundary' : 'Partial / incomplete');fact(facts,'Bundle kind',b.kind || 'Unknown');fact(facts,'Git classification',Object.entries(b.git || {}).map(([k,v])=>`${integer(v)} ${k.replaceAll('_',' ')}`).join(' · ') || 'Unknown');if(b.signals?.suggested_lifespan){fact(facts,'Suggested hint (unverified)',`${lifespans[b.signals.suggested_lifespan] || b.signals.suggested_lifespan}${b.signals.category ? ` · ${b.signals.category}` : ''} (unverified hint)`);}detail.append(facts);
+ if(b.signals){const sig=section('Heuristic signals (unverified)');if(Array.isArray(b.signals.suggestion_reasons) && b.signals.suggestion_reasons.length)sig.append(node('p',b.signals.suggestion_reasons.join(' · ')));sig.append(node('p','Unverified heuristic hint computed from metadata; not a recorded decision or purge authorization.','evidence'));}
+ if(b.protected){const protection=section('Protection');protection.append(node('p','Protected / owner-managed. Review through the owning workflow.'));for(const reason of b.protection_reasons || [])protection.append(node('p',reason,'evidence'));}
+ const assessment=section('Purpose and value');
+ if(!b.assessment){assessment.append(node('p','Unreviewed. Purpose and value have not been assessed.'),node('p','Recreation: unique or unknown. No evidence recorded.','evidence'));}
+ else{const a=b.assessment;assessment.append(node('span',current(a,b)?'Current assessment (metadata unchanged)':'Stale assessment: review evidence again',current(a,b)?'tag':'tag warning'));assessment.append(node('p',a.purpose || 'Purpose unknown.'),node('p',`Value: ${a.value || 'Unknown'}`));const recreation=section('Recreation and evidence');recreation.append(node('p',recreations[a.recreation] || 'Unique or unknown'),node('p',a.basis || 'No supporting basis recorded.'));recreation.append(node('p',`Evidence: ${evidence[a.evidence_kind] || 'Unknown'}\nSource: ${a.source || 'Not recorded'}\nAssessed: ${date(a.date)}`,'evidence'));}
+ const decision=section('Recorded decision');
+ if(b.decision){const d=b.decision;const due=d.choice==='defer' && !d.stale && d.digest===b.metadata_digest && (b.lifecycle_state==='needs_review' || revisitDue(d));decision.append(node('p',choices[d.choice] || d.choice || 'Unknown'),node('span',currentDecision(b)?'Current (metadata unchanged)':due?'Revisit due: review again':`Stale${d.stale_reason ? ` (${d.stale_reason})` : ''}: not applied to this snapshot`,currentDecision(b)?'tag':'tag warning'),node('p',d.reason || 'No reason recorded.'));const extra=[`Recorded: ${date(d.date)}`];if(d.expires_at)extra.push(`Expires: ${date(d.expires_at)}`);if(d.revisit_at)extra.push(`Revisit: ${date(d.revisit_at)}`);if(d.branch?.branch_name)extra.push(`Branch: ${d.branch.branch_name}`);decision.append(node('p',extra.join('\n'),'evidence'));}
+ else decision.append(node('p','No decision recorded.'));
+ decision.append(node('p','Metadata matching does not verify file contents.','evidence'));
+ const members=section('Member sample');const all=Array.isArray(b.members)?b.members:[];const total=b.members_total ?? b.files ?? all.length;const shown=all.slice(0,30);members.append(node('p',`${integer(shown.length)} shown of ${integer(total)} members. Paths are text only.`, 'evidence'));
+ if(!shown.length)members.append(node('p','No member details available.'));
+ const ul=node('ul',null,'member-list');for(const member of shown){const li=node('li');li.append(node('code',member.relative_path ?? member.path ?? 'Unknown path'),node('small',`${member.type || 'file'} · ${bytes(member.size)}`));ul.append(li);}members.append(ul);
+ if(b.types && Object.keys(b.types).length)members.append(node('p',Object.entries(b.types).map(([type,count])=>`${type || '(no extension)'}: ${integer(count)}`).join(' · '),'evidence'));
+}
+function renderList(){
+ const list=$('bundle-list');list.replaceChildren();const start=page*PAGE_SIZE;
+ $('result-count').textContent=`${integer(filtered.length)} matching ${filtered.length===1?'bundle':'bundles'}`;
+ for(const b of filtered.slice(start,start+PAGE_SIZE)){
+ const li=node('li'),button=node('button',null,'bundle');button.type='button';button.dataset.bundleId=b.id;button.setAttribute('aria-pressed',String(selected?.id===b.id));
+ const title=node('span',null,'bundle-title');title.append(node('span',name(b),'bundle-name'),node('span',bytes(b.bytes),'bundle-size'));button.append(title,node('span',b.path,'bundle-path'));
+ const meta=node('span',null,'bundle-meta');meta.append(node('span',stateLabel(b),`state ${state(b)}`),node('span',`${integer(b.files)} files`));if(b.project)meta.append(node('span',b.project));if(!b.complete)meta.append(node('span','Partial inventory','state changed'));button.append(meta);
+ button.addEventListener('click',()=>{selected=b;renderList();renderDetail(b);if(matchMedia('(max-width:760px)').matches){$('detail').focus();$('detail').scrollIntoView({block:'start'});}});li.append(button);list.append(li);
+ }
+ if(!filtered.length)list.append(node('li','No bundles match. Try All bundles or clear the search.','empty'));
+ $('page-label').textContent=filtered.length?`${start+1}–${Math.min(start+PAGE_SIZE,filtered.length)} of ${integer(filtered.length)}`:'0 results';$('previous').disabled=page===0;$('next').disabled=start+PAGE_SIZE>=filtered.length;
+}
+function filter(){
+ const query=$('search').value.trim().toLocaleLowerCase(),scope=$('scope').value;
+ filtered=bundles.filter(b=>{const s=state(b);if(scope==='review' && s!=='new' && s!=='changed')return false;if(scope==='decided' && s!=='decided')return false;if(scope==='protected' && s!=='protected')return false;if(scope==='assessed' && !b.assessment)return false;return !query || [b.path,b.id,b.project,b.assessment?.purpose,b.assessment?.value].map(str).join('\n').toLocaleLowerCase().includes(query);});
+ const sort=$('sort').value;filtered.sort((a,b)=>sort==='name'?name(a).localeCompare(name(b)) || str(a.path).localeCompare(str(b.path)):sort==='recent'?(Date.parse(b.newest_mtime)||0)-(Date.parse(a.newest_mtime)||0):number(b.bytes)-number(a.bytes));
+ page=0;if(!selected || !filtered.some(b=>b.id===selected.id))selected=filtered[0] || null;renderList();renderDetail(selected);
+}
+$('search').addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(filter,100);});$('scope').addEventListener('change',filter);$('sort').addEventListener('change',filter);$('previous').addEventListener('click',()=>{page--;renderList();});$('next').addEventListener('click',()=>{page++;renderList();});filter();
+})();
+</script>
+</body>
+</html>
