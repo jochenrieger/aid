@@ -24,7 +24,11 @@ const (
 )
 
 const SchemaVersion = "7"
-const CollectorVersion = "0.1.0"
+
+// CollectorVersion is the application version and its only source. buildinfo
+// reports it in `aid version`, /healthz and the page header. api/openapi.yaml
+// repeats it as the published contract and a schema test keeps the two equal.
+const CollectorVersion = "0.9.0"
 
 type Host struct {
 	ID               string  `json:"id"`

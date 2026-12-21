@@ -1,0 +1,125 @@
+name: Release
+
+# A pushed v* tag builds both bundles and publishes them as a GitHub Release.
+# A manual run is a dry run: it keeps the same files as workflow artifacts only.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  RELEASE_GO: "1.27.5"
+  GOTOOLCHAIN: local
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  bundle:
+    strategy:
+      matrix:
+        # aid release prepare runs the binaries it verifies, so each bundle is
+        # built on a Mac of its own architecture. When GitHub retires the Intel
+        # label, replace it with another native Intel runner. Without one, drop
+        # amd64 here, in the archive count below and in scripts/install.sh.
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: amd64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.RELEASE_GO }}
+
+      - name: Prepare, pack and unpack the native bundle
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          AID_GO="$(go env GOROOT)/bin/go"
+          export AID_GO
+          ./scripts/go.sh build -o bin/aid ./cmd/aid
+          work=$(mktemp -d "$HOME/aid-release.XXXXXXXX")
+          bin/aid release prepare --output "$work/bundle"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag=$GITHUB_REF_NAME
+          else
+            tag="v$(plutil -extract version raw -o - "$work/bundle/manifest.json")-dryrun"
+          fi
+          files="$work/releases/download/$tag"
+          mkdir -p "$files"
+          ./scripts/pack-release.sh "$work/bundle" "$tag" "$files"
+          test -f "$files/aid-${tag#v}-darwin-$ARCH.tar.gz"
+          (cd "$files" && shasum -a 256 ./*.tar.gz | sed 's|  \./|  |' > SHA256SUMS)
+          AID_RELEASES_BASE_URL="file://$work/releases" \
+            sh scripts/install.sh --allow-test-source --version "$tag" --download-only "$work/unpacked"
+          "$work/unpacked/bin/aid" version
+          for name in aid dashboard aid-control agent-artifacts; do
+            # The linker signs arm64 binaries ad hoc and leaves amd64 unsigned.
+            codesign --display --verbose=2 "$work/unpacked/bin/$name" || test "$ARCH" = amd64
+          done
+          mkdir dist
+          cp "$files"/*.tar.gz dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  checksums:
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS for both bundles
+        working-directory: dist
+        run: |
+          archives=(*.tar.gz)
+          test "${#archives[@]}" -eq 2
+          sha256sum -- "${archives[@]}" > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          options=()
+          # Any suffix, such as -rc.1 or -beta.1, marks a prerelease.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "AID $GITHUB_REF_NAME" \
+            --notes "Install instructions: https://github.com/$GITHUB_REPOSITORY#quick-start. The binaries are not Developer ID signed or notarized." \
+            "${options[@]}"

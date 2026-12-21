@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bindBuildInfo, formatBuildInfo, readBuildInfo } from "../static/build-info.js";
 
-const health = (extra = {}) => ({ status: "ok", version: "0.1.0", revision: "0123456789ab", modified: false, ...extra });
+const health = (extra = {}) => ({ status: "ok", version: "0.9.0", revision: "0123456789ab", modified: false, ...extra });
 const response = (value = health(), status = 200) => ({ status, text: async () => JSON.stringify(value) });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
@@ -28,18 +28,18 @@ function harness(fetcher = async () => response()) {
 
 test("build labels distinguish modified and unavailable provenance without claiming latest", () => {
   const clean = formatBuildInfo(health());
-  assert.equal(clean.label, "0.1.0 · 0123456789ab");
-  assert.match(clean.title, /modification status: unmodified/);
-  assert.equal(formatBuildInfo(health({ modified: true })).label, "0.1.0 · 0123456789ab (modified)");
-  assert.equal(formatBuildInfo(health({ modified: null })).label, "0.1.0 · 0123456789ab (modification unknown)");
-  assert.equal(formatBuildInfo(health({ revision: null, modified: null })).label, "0.1.0 (revision unavailable; modification unknown)");
+  assert.equal(clean.label, "0.9.0 · 0123456789ab");
+  assert.match(clean.title, /Built from unmodified source/);
+  assert.equal(formatBuildInfo(health({ modified: true })).label, "0.9.0 · 0123456789ab (modified)");
+  assert.equal(formatBuildInfo(health({ modified: null })).label, "0.9.0 · 0123456789ab (unknown whether modified)");
+  assert.equal(formatBuildInfo(health({ revision: null, modified: null })).label, "0.9.0 (Git revision unknown)");
   assert.doesNotMatch(clean.label + clean.title, /latest|branch|repository/i);
 });
 
 test("build presentation rejects malformed, coercible and extra public metadata", () => {
   for (const value of [null, [], {},
-    { status: "ok", version: "0.1.0" }, health({ status: "error" }),
-    health({ version: "/private/fixture" }), health({ version: "0.1.0\nprivate" }), health({ version: "1".repeat(65) }),
+    { status: "ok", version: "0.9.0" }, health({ status: "error" }),
+    health({ version: "/private/fixture" }), health({ version: "0.9.0\nprivate" }), health({ version: "1".repeat(65) }),
     health({ revision: "/private/fixture" }), health({ revision: "ABCDEF012345" }), health({ revision: "a".repeat(40) }),
     health({ revision: null }), health({ modified: "false" }), health({ modified: 0 }), health({ branch: "private" })
   ]) assert.throws(() => formatBuildInfo(value), /invalid-build-info/);
@@ -59,7 +59,7 @@ test("one bounded public request carries no token, cookies or redirect permissio
   assert.equal([...h.timers.values()][0].delay, 4000);
   await flush();
   assert.equal(h.updates.length, 1);
-  assert.equal(h.updates[0].label, "0.1.0 · 0123456789ab");
+  assert.equal(h.updates[0].label, "0.9.0 · 0123456789ab");
   assert.equal(h.timers.size, 0);
   h.expire();
   assert.equal(h.requests.length, 1, "there is no polling loop");
@@ -129,7 +129,7 @@ test("BFCache pageshow re-reads server build and subsequent pagehide cancels aga
     addEventListener: (type, fn) => listeners.set(type, fn)
   });
   await flush();
-  assert.equal(target.textContent, "0.1.0 · 0123456789ab");
+  assert.equal(target.textContent, "0.9.0 · 0123456789ab");
   listeners.get("pagehide")();
   assert.equal(target.textContent, "Unavailable");
   listeners.get("pageshow")({ persisted: false });
@@ -138,7 +138,7 @@ test("BFCache pageshow re-reads server build and subsequent pagehide cancels aga
   listeners.get("pageshow")({ persisted: true });
   await flush();
   assert.equal(calls, 2);
-  assert.equal(target.textContent, "0.1.0 · fedcba987654");
+  assert.equal(target.textContent, "0.9.0 · fedcba987654");
   listeners.get("pagehide")();
   assert.equal(target.textContent, "Unavailable", "pagehide handler remains active after BFCache restore");
 });

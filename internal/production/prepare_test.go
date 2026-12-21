@@ -623,7 +623,7 @@ func metadataFixtureProgram(t *testing.T) []byte {
 	return []byte(fmt.Sprintf(`package main
 import("fmt";"os";"path/filepath")
 func main(){if len(os.Args)!=2{os.Exit(9)};switch os.Args[1]{
-case "version":fmt.Println("0.1.0 · aaaaaaaaaaaa")
+case "version":fmt.Println("0.9.0 · aaaaaaaaaaaa")
 case "provenance":fmt.Println(%q)
 case "capabilities":fmt.Printf("{\"schema\":\"aid.capabilities/1\",\"binary\":%%q,\"revision\":\"aaaaaaaaaaaa\",\"definitionVersions\":[1,2],\"catalogueModes\":[\"none\",\"external\"],\"optionalTailscale\":true}\n",filepath.Base(os.Args[0]))
 default:os.Exit(8)}}`, string(proof)))
@@ -668,7 +668,7 @@ func TestNativeAnchoredArtifactsProbeAllowsOnlyStateFreeVersion(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"provenance"}, {"capabilities"}, {"scan"}, {"version", "extra"}, nil} {
 		r := runCommand(t.Context(), Command{Binary: filepath.Join(dir, "agent-artifacts"), Args: args, Env: []string{}, Dir: "/", Directory: directory, Executable: executable})
 		if slices.Equal(args, []string{"version"}) {
-			if !success(r) || strings.TrimSpace(r.Stdout) != "0.1.0 · aaaaaaaaaaaa" || r.Stderr != "" {
+			if !success(r) || strings.TrimSpace(r.Stdout) != "0.9.0 · aaaaaaaaaaaa" || r.Stderr != "" {
 				t.Fatal("native Artifacts version probe refused", r.Err)
 			}
 		} else if r.Err == nil || r.Stdout != "" || r.Stderr != "" {

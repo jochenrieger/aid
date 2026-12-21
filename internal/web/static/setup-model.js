@@ -1,11 +1,14 @@
 // Typed private setup answers. No filesystem, storage or control authority.
 import { PREFERENCE_REASONS, WorkDataError } from "./work-model.js";
-export const walkthroughSteps = ["Workspace", "Discovery", "Services", "Artifacts", "First project"];
+export const walkthroughSteps = [
+  { id: "folder", label: "Project folder", heading: "Where do you keep your projects?" },
+  { id: "summary", label: "What AID found", heading: "What AID found" }
+];
 
 export function resumeWalkthrough(root, savedStep) {
   if (root?.identity !== "matched") return 0;
-  const index = walkthroughSteps.indexOf(savedStep);
-  return index < 0 ? 1 : index;
+  // A step saved by an earlier version is past the folder choice.
+  return savedStep === "folder" ? 0 : 1;
 }
 
 export const object = value => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -138,6 +141,10 @@ export function validateSearchResult(value) {
   return value;
 }
 export const validRelativePath = value => string(value) && bytes(value) <= 1024 && !value.includes("\u0000") && value.split("/").length <= 16 && value.split("/").every(p => p && p !== "." && p !== "..");
+export function validateSurvey(value, path) {
+  if (!exact(value, ["path", "repositories", "partial"]) || value.path !== path || !Number.isSafeInteger(value.repositories) || value.repositories < 0 || typeof value.partial !== "boolean") refuse();
+  return value;
+}
 // Only the server knows the current UID's home. It expands the supported
 // shorthand; keep its canonical result visible for the attached operator review.
 const stagedDirectoryMatches = (requested, actual) => requested === actual || string(actual) && actual.startsWith("/")
@@ -238,3 +245,29 @@ export function setupOutcome(status, code) {
   if (refusedCodes.has(code) && ({400:["bad-request"],403:["unexpected-host", "unexpected-origin", "origin-required"],405:["method-not-allowed"],409:["revision-limit"],413:["body-limit"],415:["unsupported-media-type"]}[status]?.includes(code) || status === 422 && !["bad-request", "unexpected-host", "unexpected-origin", "origin-required", "method-not-allowed", "revision-limit", "body-limit", "unsupported-media-type"].includes(code))) return "refused";
   return "unknown";
 }
+
+// Plain words for the codes Work settings would otherwise show as they are. An unknown code keeps its own name.
+const said = (words, code) => Object.hasOwn(words, code) ? words[code] : code;
+export const sourceName = mode => said({ bundled: "found by AID", external: "from another program", none: "no project list" }, mode ?? "unknown");
+export const rootWords = { matched: "Checked: this is the folder you chose.", changed: "This folder was replaced since you chose it. Remove it and add it again.", missing: "AID cannot find this folder.", unchecked: "AID has not checked this folder yet." };
+export const bindingWords = {
+  "producer-replaced": "The source of the project list changed", "record-absent": "No longer in the project list", "project-id-changed": "The project ID changed",
+  "path-missing": "Folder not found", "identity-changed": "The folder was replaced", unchecked: "Not checked yet"
+};
+const SKIPS = {
+  "record-absent": "not in the project list", "record-ambiguous": "listed more than once", "already-bound": "already added", "candidate-unknown": "selection out of date",
+  "outside-root": "outside the workspace folder", unresolved: "not matched to a folder", "collection-unmapped": "collection not selected", "already-assigned": "already in a group"
+};
+const OMISSIONS = { symlink: "symbolic links", "not-directory": "files", "not-owned": "folders of other accounts", "mount-point": "other volumes", unreadable: "unreadable folders", missing: "folders that are gone" };
+const counted = (counts, words) => Object.entries(counts).map(([code, count]) => `${count} ${said(words, code)}`).join(", ");
+export const omittedWords = counts => counted(counts, OMISSIONS);
+// Why folders or projects were skipped, as one sentence, or "" when none was.
+export function skipReasons(skipped) {
+  const counts = {};
+  for (const { reason } of skipped) counts[reason] = (counts[reason] ?? 0) + 1;
+  return skipped.length ? `Skipped: ${counted(counts, SKIPS)}.` : "";
+}
+export const storeWords = reason => said({
+  disabled: "saving is turned off", "unsafe-file": "the file or its folder is not private to your account", unreadable: "it cannot be opened", oversize: "it is larger than AID reads",
+  malformed: "it has an unexpected format", "foreign-host": "it belongs to another installation", "newer-version": "it was written by a newer AID"
+}, reason);

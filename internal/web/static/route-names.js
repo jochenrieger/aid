@@ -82,31 +82,31 @@ export function routeCurrent(exposure, snapshot, context) {
 }
 
 const NO_NAME = {
-  "no-correlation": "None: no correlation evidence supplied",
-  "not-matched": "None: the route has no matched listener",
-  "not-current": "None: the match is not current evidence, and no earlier name is kept",
-  "no-candidates": "None: no listener candidate supplied",
-  "candidate-missing": "None: a supplied listener candidate is not in this snapshot",
-  "identity-unconfirmed": "None: a candidate has no confirmed process identity",
-  "multiple-processes": "None: the candidates belong to more than one process, and none is ranked",
-  "no-useful-name": "None: the process label names no app bundle, and the working directory is unknown, the root or a home directory"
+  "no-correlation": "None: no match information",
+  "not-matched": "None: no listener matches the route",
+  "not-current": "None: the match is not current, and an earlier name is not kept",
+  "no-candidates": "None: no matching listener",
+  "candidate-missing": "None: a matching listener is not in the latest reading",
+  "identity-unconfirmed": "None: the process of a matching listener is not confirmed",
+  "multiple-processes": "None: the matching listeners belong to more than one process",
+  "no-useful-name": "None: the process is no app, and its working directory is unknown, / or a home directory"
 };
 const DERIVATIONS = {
-  "app-bundle": "From the app bundle named in the process label of the one confirmed process behind every supplied candidate. No file was read.",
-  "working-directory": "From the last component of the working directory of the one confirmed process behind every supplied candidate."
+  "app-bundle": "From the name of the app behind all matching listeners. No file was read.",
+  "working-directory": "From the working directory of the process behind all matching listeners."
 };
 // saved is the key of the user's saved name: the page's data-named attribute
 // and its stylesheet read it. Where the name is kept is the service's matter
 // and no property of the naming.
 const SOURCES = {
-  saved: { indicator: "Named by you", provenance: "Friendly name given by you. It is not an observation." },
-  "app-bundle": { indicator: "Name from the matched process's app bundle", provenance: "Derived default" },
-  "working-directory": { indicator: "Name from the matched process's working directory", provenance: "Derived default" },
-  configured: { indicator: "", provenance: "Configured route address; no name is derived" }
+  saved: { indicator: "Named by you", provenance: "A name you gave. AID did not read it from the system." },
+  "app-bundle": { indicator: "Name from the matching app", provenance: "Automatic name" },
+  "working-directory": { indicator: "Name from the matching process's directory", provenance: "Automatic name" },
+  configured: { indicator: "", provenance: "Address of the route; no automatic name" }
 };
 const DATED = {
-  indicator: "Named by you · names the route as last observed",
-  provenance: "Friendly name given by you. It names the route as last observed; the current configuration is unknown."
+  indicator: "Named by you · for the route as last seen",
+  provenance: "A name you gave to the route as last seen. The current setting is unknown."
 };
 
 // What a route is called on the page. alias is the saved name the page could
@@ -156,10 +156,10 @@ function shortDirectory(process) {
 // Evidence drawer keep the full label and path.
 export function processSummary(candidate, current) {
   const process = candidate.process;
-  if (process?.identityAuthoritative !== true) return { value: "Identity unconfirmed", meta: "No process attribution" };
+  if (process?.identityAuthoritative !== true) return { value: "Process not confirmed", meta: "Process unknown" };
   return {
     value: `${shortLabel(process)} · PID ${process.pid}`,
-    meta: `${current ? "" : "Last observed · "}Directory ${shortDirectory(process)}`
+    meta: `${current ? "" : "Last seen · "}Directory ${shortDirectory(process)}`
   };
 }
 
@@ -185,7 +185,7 @@ export function routeIdentity(proof) {
 
 // Why the service offers no name for a route, by its reason.
 export const ROUTE_TARGET_REASONS = Object.freeze({
-  unrepresentable: "its configured identity is outside the naming bounds",
+  unrepresentable: "its address or target is too long to be named",
   "unsupported-source": "it is not a Tailscale Serve route",
-  ambiguous: "more than one record is reported for this route"
+  ambiguous: "more than one entry is reported for this route"
 });

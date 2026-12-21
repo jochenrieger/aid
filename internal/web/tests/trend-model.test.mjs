@@ -63,16 +63,16 @@ const missing = (entries, overrides = {}) => missingSelectionDetail(trendIndex(v
 const none = detail => ({ text: null, detail, anchor: null });
 
 // The sentences of plan 014, written out here so that a change of wording fails a test.
-const GAP_LINE = "Not compared since an observation gap";
-const addedDetail = (noun, time) => `The collector recorded this ${noun} as newly observed in its observation at ${absolute(time)}.`;
-const changedDetail = (time, values) => `The collector recorded a change in its observation at ${absolute(time)}: ${values}.`;
-const ruleTwoDetail = (noun, name, time) => `No change was recorded for this ${noun} since the baseline of ${name} at ${absolute(time)}, so it was in every accepted observation the view covers since then. Comparison starts at the baseline; it may have been present earlier.`;
-const ruleThreeDetail = (noun, name) => `${name} is behind an observation gap and no baseline has followed it in the retained view. Nothing is claimed about this ${noun} until a baseline is recorded. Retained changes lists the gap entries.`;
-const ruleFourDetail = noun => `No retained entry for this ${noun} in the current view.`;
-const removalDetail = noun => `The newest retained entry for this ${noun} is a removal, which the current snapshot does not match. The view and the snapshot are out of step.`;
-const withheldSource = name => `This page is not comparing ${name} right now, so it cannot tell whether the retained view is current. Changes this session says why.`;
-const WITHHELD_RECENT = "The retained view was received before, or less than three seconds after, a change this page saw. It is read again after the next refresh.";
-const missingDetail = noun => `This ${noun} is not in the current snapshot; retained history is not read for it.`;
+const GAP_LINE = "Not compared since a gap in the readings";
+const addedDetail = (noun, time) => `This ${noun} appeared in AID's reading at ${absolute(time)}.`;
+const changedDetail = (time, values) => `AID recorded a change in its reading at ${absolute(time)}: ${values}.`;
+const ruleTwoDetail = (noun, name, time) => `No change was recorded for this ${noun} since AID started comparing at ${absolute(time)} (${name}). It was in every reading since then and may have been there earlier.`;
+const ruleThreeDetail = (noun, name) => `There was a gap in the readings (${name}) and AID has not started comparing again. Until then, nothing is known about changes to this ${noun}. Saved changes lists the gaps.`;
+const ruleFourDetail = noun => `No saved entry for this ${noun}.`;
+const removalDetail = noun => `The newest saved entry says this ${noun} was gone, but it is listed now. The saved history and this page are out of step.`;
+const withheldSource = name => `This page is not comparing readings right now (${name}), so it cannot tell whether the saved history is current. Changes this session says why.`;
+const WITHHELD_RECENT = "The saved history may be older than a change this page just saw. It is read again with the next update.";
+const missingDetail = noun => `This ${noun} is not in the latest reading, so its saved history is not shown.`;
 
 test("the synthetic entries of these tests are valid wire entries", () => {
   const before = container("running"), after = container("exited", [MAPPING]);
@@ -91,9 +91,9 @@ test("the wording is frozen, free of the em dash and carries the sentences the p
     assert.ok(wording.length > 0 && !wording.includes(String.fromCharCode(0x2014)));
   }
   assert.equal(TREND_WORDING.preconditions,
-    "Retained history is not read right now: the retained view is unavailable, waiting for the collector, not refreshed, still loading or older than the snapshot. Retained changes shows its state.");
-  assert.equal(TREND_WORDING.prefix, "Retained history: ");
-  assert.equal(TREND_WORDING.groupPrefix, "Retained history of this process's listeners: ");
+    "Saved history cannot be used right now: it is unavailable, still loading or older than the rest of the page. Saved changes shows its state.");
+  assert.equal(TREND_WORDING.prefix, "Saved history: ");
+  assert.equal(TREND_WORDING.groupPrefix, "Saved history of this process's listeners: ");
 });
 
 test("the index holds the newest resource entry per entity and the barrier, baseline and tracking start per source", () => {
@@ -128,11 +128,11 @@ test("no view, or a view without entries, gives empty maps", () => {
 test("an observation gap and the five barrier markers are barriers; the boot markers are not", () => {
   for (const reason of ["collector-restarted", "rules-changed", "ledger-repaired", "ledger-backpressure", "coverage-churn"]) {
     assert.deepEqual(hint([marker(1, "native", reason, 0)]),
-      { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 1, kind: "marker" } }, reason);
+      { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 1, kind: "marker" } }, reason);
   }
   for (const reason of ["not-fresh", "uncertain", "change-limit"]) {
     assert.deepEqual(hint([gap(1, "native", reason, 0)]),
-      { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 1, kind: "observation-gap" } }, reason);
+      { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 1, kind: "observation-gap" } }, reason);
   }
   for (const reason of ["boot-changed", "boot-recorded"]) {
     assert.deepEqual(hint([marker(1, "native", reason, 0)]), none(ruleFourDetail("listener")), reason);
@@ -142,8 +142,8 @@ test("an observation gap and the five barrier markers are barriers; the boot mar
 test("rule 1: an add is newly observed, with the previous observation when the entry carries one", () => {
   const found = hint([baseline(1, "native", 0), added(2, A, 480, { previousObservedAt: at(450) })]);
   assert.deepEqual(found, {
-    text: "Newly observed 2m ago",
-    detail: `${addedDetail("listener", at(480))} It was not in the previous observation of Native listeners at ${absolute(at(450))}.`,
+    text: "Appeared 2m ago",
+    detail: `${addedDetail("listener", at(480))} It was not in the reading before (Listening processes, ${absolute(at(450))}).`,
     anchor: { sequence: 2, kind: "observed-added" }
   });
   // Without an earlier observation time the second sentence is left out.
@@ -151,9 +151,9 @@ test("rule 1: an add is newly observed, with the previous observation when the e
 });
 test("rule 1: the age follows the page's granularity and moves with the browser clock", () => {
   for (const [seconds, figure] of [[600, "0s"], [588, "12s"], [480, "2m"], [600 - 5 * 3600, "5h"], [600 - 2 * 86400, "2d"]]) {
-    assert.equal(hint([added(1, A, seconds)]).text, `Newly observed ${figure} ago`);
+    assert.equal(hint([added(1, A, seconds)]).text, `Appeared ${figure} ago`);
   }
-  assert.equal(hint([added(1, A, 480)], { now: NOW + 60000 }).text, "Newly observed 3m ago");
+  assert.equal(hint([added(1, A, 480)], { now: NOW + 60000 }).text, "Appeared 3m ago");
 });
 test("rule 1: a project state change names the new state, and none when it is unknown", () => {
   assert.deepEqual(hint([baseline(1, "ddev", 0), projectState(2, 480, "paused", "running")], PROJECT), {
@@ -184,7 +184,7 @@ test("rule 1: a configured route's change is a change of its settings", () => {
 test("rule 1: a container's port mappings change", () => {
   assert.deepEqual(hint([baseline(1, "containers", 0), containerPorts(2, 480, container("running"), container("running", [MAPPING]))], CONTAINER), {
     text: "Port mappings changed 2m ago",
-    detail: changedDetail(at(480), "Reported state: running · 0 port mappings → Reported state: running · 1 port mapping: 8080/TCP · Container port only"),
+    detail: changedDetail(at(480), "Reported state: running · 0 port mappings → Reported state: running · 1 port mapping: 8080/TCP · Not published"),
     anchor: { sequence: 2, kind: "port-mappings-changed" }
   });
 });
@@ -200,16 +200,16 @@ test("rule 1: any other kind or domain is a change, and the caller's noun never 
 test("rule 1: a removal as the newest entry gives no hint and says the view and the snapshot are out of step", () => {
   assert.deepEqual(hint([baseline(1, "native", 0), added(2, A, 100), removed(3, A, 480)]), none(removalDetail("listener")));
   assert.deepEqual(hint([baseline(1, "containers", 0), { ...containerState(2, 480, container("running"), null), kind: "observed-removed" }], CONTAINER),
-    none("The newest retained entry for this container is a removal, which the current snapshot does not match. The view and the snapshot are out of step."));
+    none("The newest saved entry says this container was gone, but it is listed now. The saved history and this page are out of step."));
 });
 test("rule 1: a removal and a later add of one id is newly observed", () => {
   const found = hint([baseline(1, "native", 0), removed(2, A, 300), added(3, A, 480)]);
-  assert.equal(found.text, "Newly observed 2m ago");
+  assert.equal(found.text, "Appeared 2m ago");
   assert.deepEqual(found.anchor, { sequence: 3, kind: "observed-added" });
 });
 test("rule 1: the state entry gives the line when a container's state and port entries come from one observation", () => {
   const before = container("running"), after = container("exited", [MAPPING]);
-  const values = "Reported state: running · 0 port mappings → Reported state: exited · 1 port mapping: 8080/TCP · Container port only";
+  const values = "Reported state: running · 0 port mappings → Reported state: exited · 1 port mapping: 8080/TCP · Not published";
   // The newest entry stays the anchor, and the detail shows state and ports on both sides.
   assert.deepEqual(hint([baseline(1, "containers", 0), containerState(2, 480, before, after), containerPorts(3, 480, before, after)], CONTAINER), {
     text: "Reported state changed to exited 2m ago", detail: changedDetail(at(480), values), anchor: { sequence: 3, kind: "port-mappings-changed" }
@@ -225,14 +225,14 @@ test("rule 1: the state entry gives the line when a container's state and port e
   assert.equal(hint([...pair, containerState(4, 540, after, container("running", [MAPPING]))], CONTAINER).text, "Reported state changed to running 1m ago");
 });
 test("rule 1: a null entry time or one ahead of the browser's clock gives no hint", () => {
-  assert.deepEqual(hint([baseline(1, "native", 0), added(2, A, null)]), none("The entry's observation time is unavailable."));
-  assert.deepEqual(hint([baseline(1, "native", 0), added(2, A, 601)]), none("The entry's observation time is ahead of this browser's clock."));
-  assert.equal(hint([baseline(1, "native", 0), added(2, A, 600)]).text, "Newly observed 0s ago");
+  assert.deepEqual(hint([baseline(1, "native", 0), added(2, A, null)]), none("The time of the entry is not available."));
+  assert.deepEqual(hint([baseline(1, "native", 0), added(2, A, 601)]), none("The time of the entry is ahead of this browser's clock."));
+  assert.equal(hint([baseline(1, "native", 0), added(2, A, 600)]).text, "Appeared 0s ago");
 });
 
 test("rule 2: an entity without an entry since the baseline has no recorded change for at least the span", () => {
   assert.deepEqual(hint([baseline(1, "native", 0)], { sourceObservationTime: at(300) }), {
-    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Native listeners", at(0)), anchor: { sequence: 1, kind: "baseline-established" }
+    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Listening processes", at(0)), anchor: { sequence: 1, kind: "baseline-established" }
   });
   assert.deepEqual(hint([baseline(1, "ddev", 0)], { ...PROJECT, sourceObservationTime: at(300) }), {
     text: "No recorded change for at least 5m", detail: ruleTwoDetail("project", "DDEV", at(0)), anchor: { sequence: 1, kind: "baseline-established" }
@@ -245,18 +245,18 @@ test("rule 2: an entity without an entry since the baseline has no recorded chan
 });
 test("rule 2: a null time, a span under one second and a negative span", () => {
   const entries = [baseline(1, "native", 100)];
-  assert.deepEqual(hint(entries, { sourceObservationTime: null }), none("The observation time of Native listeners is unavailable."));
-  assert.deepEqual(hint([baseline(1, "native", null)]), none("The observation time of Native listeners is unavailable."));
-  const latest = { text: "Compared since the latest observation only", detail: ruleTwoDetail("listener", "Native listeners", at(100)), anchor: { sequence: 1, kind: "baseline-established" } };
+  assert.deepEqual(hint(entries, { sourceObservationTime: null }), none("The time of the last reading is not available (Listening processes)."));
+  assert.deepEqual(hint([baseline(1, "native", null)]), none("The time of the last reading is not available (Listening processes)."));
+  const latest = { text: "Compared since the latest reading only", detail: ruleTwoDetail("listener", "Listening processes", at(100)), anchor: { sequence: 1, kind: "baseline-established" } };
   assert.deepEqual(hint(entries, { sourceObservationTime: at(100) }), latest);
   assert.deepEqual(hint(entries, { sourceObservationTime: "2026-10-02T12:01:40.999Z" }), latest);
   assert.equal(hint(entries, { sourceObservationTime: at(101) }).text, "No recorded change for at least 1s");
   assert.deepEqual(hint(entries, { sourceObservationTime: at(99) }),
-    none("The snapshot's observation of Native listeners is older than the baseline in the retained view. The view and the snapshot are out of step."));
+    none("The reading on this page is older than the saved history (Listening processes). The two are out of step."));
 });
 test("rule 3: every row of a source behind a barrier without a baseline is not compared", () => {
   const entries = [baseline(1, "native", 0), added(2, A, 100), gap(3, "native", "not-fresh", 200)];
-  const line = { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 3, kind: "observation-gap" } };
+  const line = { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 3, kind: "observation-gap" } };
   assert.deepEqual(hint(entries), line);
   assert.deepEqual(hint(entries, { entityId: B }), line);
   // Needs no time.
@@ -265,28 +265,28 @@ test("rule 3: every row of a source behind a barrier without a baseline is not c
   assert.deepEqual(hint(entries, PROJECT), none(ruleFourDetail("project")));
 });
 test("rule 4: a view that holds nothing for the entity or its source gives no hint", () => {
-  assert.deepEqual(hint([]), none("No retained entry for this listener in the current view."));
+  assert.deepEqual(hint([]), none("No saved entry for this listener."));
   assert.deepEqual(hint([baseline(1, "ddev", 0), projectState(2, 480, "paused", "running")]), none(ruleFourDetail("listener")));
-  assert.deepEqual(hint([baseline(1, "native", 0)], ROUTE), none("No retained entry for this route in the current view."));
-  assert.deepEqual(hint([baseline(1, "native", 0)], CONTAINER), none("No retained entry for this container in the current view."));
+  assert.deepEqual(hint([baseline(1, "native", 0)], ROUTE), none("No saved entry for this route."));
+  assert.deepEqual(hint([baseline(1, "native", 0)], CONTAINER), none("No saved entry for this container."));
 });
 
 test("an add older than a barrier gives the gap line, and rule 2 once a baseline follows", () => {
   const entries = [baseline(1, "native", 0), added(2, A, 100), gap(3, "native", "not-fresh", 200)];
-  assert.deepEqual(hint(entries), { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 3, kind: "observation-gap" } });
+  assert.deepEqual(hint(entries), { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 3, kind: "observation-gap" } });
   assert.deepEqual(hint([...entries, baseline(4, "native", 300)]), {
-    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Native listeners", at(300)), anchor: { sequence: 4, kind: "baseline-established" }
+    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Listening processes", at(300)), anchor: { sequence: 4, kind: "baseline-established" }
   });
 });
 test("an entry followed by a baseline with no barrier between them in the view gives rule 2 from that baseline", () => {
   assert.deepEqual(hint([added(2, A, 100), baseline(4, "native", 300)]), {
-    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Native listeners", at(300)), anchor: { sequence: 4, kind: "baseline-established" }
+    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Listening processes", at(300)), anchor: { sequence: 4, kind: "baseline-established" }
   });
 });
 test("a restart marker, a baseline and then boot-changed markers keep rule 2 and add no gap line", () => {
   const entries = [...markers(1, "collector-restarted", 0), baseline(5, "native", 60), ...markers(6, "boot-changed", 60)];
   assert.deepEqual(hint(entries), {
-    text: "No recorded change for at least 9m", detail: ruleTwoDetail("listener", "Native listeners", at(60)), anchor: { sequence: 5, kind: "baseline-established" }
+    text: "No recorded change for at least 9m", detail: ruleTwoDetail("listener", "Listening processes", at(60)), anchor: { sequence: 5, kind: "baseline-established" }
   });
   // A source without a baseline rests on its restart marker, not on the boot marker after it.
   assert.deepEqual(hint(entries, PROJECT), { text: GAP_LINE, detail: ruleThreeDetail("project", "DDEV"), anchor: { sequence: 3, kind: "marker" } });
@@ -300,34 +300,34 @@ test("a churn marker pair is a barrier until a baseline follows", () => {
 });
 test("a change-limit gap ends what an older entry can say", () => {
   const entries = [baseline(1, "native", 0), added(2, A, 100), gap(3, "native", "change-limit", 200)];
-  assert.deepEqual(hint(entries), { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 3, kind: "observation-gap" } });
+  assert.deepEqual(hint(entries), { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 3, kind: "observation-gap" } });
   assert.equal(hint([...entries, baseline(4, "native", 300)]).text, "No recorded change for at least 5m");
 });
 test("coalesced entries a tab still holds before a new restart marker claim nothing across it", () => {
   // The collector coalesced sequences 2 and 5 away; this tab merged them in earlier and keeps them.
   const entries = [baseline(1, "native", 0), added(2, A, 100), added(5, B, 200), ...markers(10, "collector-restarted", 300)];
-  const line = { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 10, kind: "marker" } };
+  const line = { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 10, kind: "marker" } };
   assert.deepEqual(hint(entries), line);
   assert.deepEqual(hint(entries, { entityId: B }), line);
   assert.deepEqual(hint([...entries, baseline(14, "native", 360)]), {
-    text: "No recorded change for at least 4m", detail: ruleTwoDetail("listener", "Native listeners", at(360)), anchor: { sequence: 14, kind: "baseline-established" }
+    text: "No recorded change for at least 4m", detail: ruleTwoDetail("listener", "Listening processes", at(360)), anchor: { sequence: 14, kind: "baseline-established" }
   });
 });
 test("a view cut between a barrier and its baseline, and a view cut above the baseline", () => {
   // The barrier left the view; its baseline is the first held entry.
   const fromBaseline = [baseline(7, "native", 0), added(8, B, 480)];
   assert.deepEqual(hint(fromBaseline), {
-    text: "No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Native listeners", at(0)), anchor: { sequence: 7, kind: "baseline-established" }
+    text: "No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Listening processes", at(0)), anchor: { sequence: 7, kind: "baseline-established" }
   });
-  assert.equal(hint(fromBaseline, { entityId: B }).text, "Newly observed 2m ago");
+  assert.equal(hint(fromBaseline, { entityId: B }).text, "Appeared 2m ago");
   // The baseline left the view too: an entry still gives its line, and a row without one has nothing to rest on.
   const aboveBaseline = [added(8, B, 480)];
-  assert.deepEqual(hint(aboveBaseline, { entityId: B }), { text: "Newly observed 2m ago", detail: addedDetail("listener", at(480)), anchor: { sequence: 8, kind: "observed-added" } });
+  assert.deepEqual(hint(aboveBaseline, { entityId: B }), { text: "Appeared 2m ago", detail: addedDetail("listener", at(480)), anchor: { sequence: 8, kind: "observed-added" } });
   assert.deepEqual(hint(aboveBaseline), none(ruleFourDetail("listener")));
 });
 test("order is sequence order, never time order", () => {
   // A wall-clock step put the add's time before the baseline's; the add is still the newer entry.
-  assert.equal(hint([baseline(1, "native", 500), added(2, A, 100)]).text, "Newly observed 8m ago");
+  assert.equal(hint([baseline(1, "native", 500), added(2, A, 100)]).text, "Appeared 8m ago");
   // A gap with an earlier time than the entry it follows is still the barrier.
   assert.equal(hint([added(1, A, 500), gap(2, "native", "not-fresh", 100)]).text, GAP_LINE);
   // Of two entries of one entity the higher sequence gives the line.
@@ -413,13 +413,13 @@ test("withhold (b): evicted session entries count as old enough unless the oldes
   assert.deepEqual(hint(entries, { session: evicted(598), entityId: B }), none(WITHHELD_RECENT));
   // Outside: an evicted entry is at most as new as the oldest held one, so it is old enough.
   assert.equal(hint(entries, { session: evicted(590) }).text, "No recorded change for at least 10m");
-  assert.equal(hint(entries, { session: evicted(590), entityId: B }).text, "Newly observed 2m ago");
+  assert.equal(hint(entries, { session: evicted(590), entityId: B }).text, "Appeared 2m ago");
   // Without an eviction the same entry withholds nothing: it is neither a baseline nor a resource entry.
   assert.equal(hint(entries, { session: session([seen(1, "coverage-changed", "ddev", null, 598)]) }).text, "No recorded change for at least 10m");
 });
 test("withhold (a): a session source that is not comparing withholds rule 1 and rule 2, never rule 3 or rule 4", () => {
   const tracking = [baseline(1, "native", 0)];
-  const sentence = "This page is not comparing Native listeners right now, so it cannot tell whether the retained view is current. Changes this session says why.";
+  const sentence = "This page is not comparing readings right now (Listening processes), so it cannot tell whether the saved history is current. Changes this session says why.";
   // A session source in a gap with a view in tracking.
   assert.deepEqual(hint(tracking, { session: session([], { native: "gap" }) }), none(sentence));
   assert.deepEqual(hint(tracking, { session: session([], { native: "waiting" }) }), none(sentence));
@@ -428,7 +428,7 @@ test("withhold (a): a session source that is not comparing withholds rule 1 and 
   assert.equal(hint(tracking, { session: session([], { native: "baseline" }) }).text, "No recorded change for at least 10m");
   // The same session with a view behind a barrier without a baseline: the rule 3 line, not withheld.
   assert.deepEqual(hint([...tracking, gap(2, "native", "not-fresh", 100)], { session: session([], { native: "gap" }) }),
-    { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), anchor: { sequence: 2, kind: "observation-gap" } });
+    { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), anchor: { sequence: 2, kind: "observation-gap" } });
   assert.deepEqual(hint([], { session: session([], { native: "gap" }) }), none(ruleFourDetail("listener")));
   // (a) comes before (b), and before the removal and time sentences.
   const both = session([seen(1, "observed-added", "native", A, 599)], { native: "gap" });
@@ -456,10 +456,10 @@ test("withhold (b) covers a removal and the time sentences", () => {
 
 test("a selection that left the snapshot quotes a removal newer than the barrier and the baseline and nothing else", () => {
   assert.equal(missing([baseline(1, "native", 0), removed(2, A, 480)]),
-    `The collector recorded this listener as no longer observed in its observation at ${absolute(at(480))}.`);
+    `AID no longer saw this listener in its reading at ${absolute(at(480))}.`);
   assert.equal(missing([gap(1, "native", "not-fresh", 0), baseline(2, "native", 10), removed(3, A, 480)]),
-    `The collector recorded this listener as no longer observed in its observation at ${absolute(at(480))}.`);
-  const unread = "This listener is not in the current snapshot; retained history is not read for it.";
+    `AID no longer saw this listener in its reading at ${absolute(at(480))}.`);
+  const unread = "This listener is not in the latest reading, so its saved history is not shown.";
   // A barrier or a baseline newer than the removal, a removal without a time, another newest entry and no entry at all.
   assert.equal(missing([baseline(1, "native", 0), removed(2, A, 480), gap(3, "native", "not-fresh", 500)]), unread);
   assert.equal(missing([removed(2, A, 480), baseline(3, "native", 500)]), unread, "a baseline newer than the removal means the source left tracking in between");
@@ -476,44 +476,44 @@ test("a selection that left the snapshot quotes a removal newer than the barrier
 const group = (entries, rows, overrides = {}) => groupHint(rows.map(([entityId, port, family]) => ({ port, family, hint: hint(entries, { entityId, ...overrides }) })));
 test("a group whose listeners all have the same text shows that text", () => {
   const entries = [baseline(1, "native", 0), added(2, A, 480), added(3, B, 480)];
-  assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: null });
+  assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Appeared 2m ago", detail: addedDetail("listener", at(480)), port: null });
   // A group of one listener shows its hint as it is.
-  assert.deepEqual(group(entries, [[A, 8080, "IPv4"]]), { text: "Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: null });
+  assert.deepEqual(group(entries, [[A, 8080, "IPv4"]]), { text: "Appeared 2m ago", detail: addedDetail("listener", at(480)), port: null });
   // Equal texts with differing details: the detail of the listener with the highest anchor sequence, and still no port.
   const near = [baseline(1, "native", 0), added(2, A, 470), added(3, B, 480)];
-  assert.deepEqual(group(near, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: null });
+  assert.deepEqual(group(near, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Appeared 2m ago", detail: addedDetail("listener", at(480)), port: null });
   // Every listener of a source behind a barrier carries the gap line.
   assert.deepEqual(group([gap(1, "native", "not-fresh", 0)], [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]),
-    { text: GAP_LINE, detail: ruleThreeDetail("listener", "Native listeners"), port: null });
+    { text: GAP_LINE, detail: ruleThreeDetail("listener", "Listening processes"), port: null });
 });
 test("an all rule 2 tie shows the shared line without a port", () => {
   assert.deepEqual(group([baseline(1, "native", 0)], [[A, 7070, "IPv4"], [B, 8080, "IPv4"], [C, 9090, "IPv6"]]),
-    { text: "No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Native listeners", at(0)), port: null });
+    { text: "No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Listening processes", at(0)), port: null });
 });
 test("a group with differing texts shows the hint with the highest anchor sequence behind its port", () => {
   const entries = [baseline(1, "native", 0), added(2, A, 480)];
-  assert.deepEqual(group(entries, [[B, 9090, "IPv4"], [A, 8080, "IPv4"]]), { text: "Port 8080: Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
-  assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Port 8080: Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
+  assert.deepEqual(group(entries, [[B, 9090, "IPv4"], [A, 8080, "IPv4"]]), { text: "Port 8080: Appeared 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
+  assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), { text: "Port 8080: Appeared 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
 });
 test("a group with one listener without a hint shows another listener's hint behind its port", () => {
   const entries = [baseline(1, "native", 0), removed(2, B, 480)];
   assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]),
-    { text: "Port 8080: No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Native listeners", at(0)), port: 8080 });
+    { text: "Port 8080: No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Listening processes", at(0)), port: 8080 });
 });
 test("two listeners on one port carry the family in the prefix", () => {
   const entries = [baseline(1, "native", 0), added(2, B, 480)];
   assert.deepEqual(group(entries, [[A, 8080, "IPv4"], [B, 8080, "IPv6"]]),
-    { text: "Port 8080 (IPv6): Newly observed 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
+    { text: "Port 8080 (IPv6): Appeared 2m ago", detail: addedDetail("listener", at(480)), port: 8080 });
   // The listener that shares the port needs no hint of its own.
   assert.equal(group([baseline(1, "native", 0), removed(2, B, 480)], [[A, 8080, "IPv4"], [B, 8080, "IPv6"]]).text, "Port 8080 (IPv4): No recorded change for at least 10m");
   // A port only one listener has stays without the family.
-  assert.equal(group([baseline(1, "native", 0), added(2, C, 480)], [[A, 8080, "IPv4"], [B, 8080, "IPv6"], [C, 9090, "IPv4"]]).text, "Port 9090: Newly observed 2m ago");
+  assert.equal(group([baseline(1, "native", 0), added(2, C, 480)], [[A, 8080, "IPv4"], [B, 8080, "IPv6"], [C, 9090, "IPv4"]]).text, "Port 9090: Appeared 2m ago");
 });
 test("three listeners with one withheld and two sharing a baseline: the tie goes to the first in the row's order", () => {
   const recent = session([seen(1, "baseline-established", "native", null, 0), seen(2, "observed-added", "native", A, 599)]);
   const rows = [[A, 7070, "IPv4"], [B, 8080, "IPv4"], [C, 9090, "IPv4"]];
   assert.deepEqual(group([baseline(1, "native", 0)], rows, { session: recent }),
-    { text: "Port 8080: No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Native listeners", at(0)), port: 8080 });
+    { text: "Port 8080: No recorded change for at least 10m", detail: ruleTwoDetail("listener", "Listening processes", at(0)), port: 8080 });
 });
 test("a group whose listeners have no hint shows none", () => {
   assert.equal(group([baseline(1, "native", 0), removed(2, A, 480), removed(3, B, 480)], [[A, 8080, "IPv4"], [B, 9090, "IPv4"]]), null);
@@ -534,12 +534,12 @@ test("the contract sample gives its lines over the real wire shape", () => {
   assert.equal(trendShown({ view: sample, failed: false, receivedAt: receipt, snapshotReceivedAt: receipt }), false);
   const whole = trendIndex(sample);
   assert.deepEqual(ask(whole, "native", ids["2"], "listener"), {
-    text: "Newly observed 5m ago",
-    detail: `The collector recorded this listener as newly observed in its observation at ${absolute(observed)}. It was not in the previous observation of Native listeners at ${absolute(earlier)}.`,
+    text: "Appeared 5m ago",
+    detail: `This listener appeared in AID's reading at ${absolute(observed)}. It was not in the reading before (Listening processes, ${absolute(earlier)}).`,
     anchor: { sequence: 8, kind: "observed-added" }
   });
   assert.deepEqual(ask(whole, "native", A, "listener"), {
-    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Native listeners", earlier), anchor: { sequence: 7, kind: "baseline-established" }
+    text: "No recorded change for at least 5m", detail: ruleTwoDetail("listener", "Listening processes", earlier), anchor: { sequence: 7, kind: "baseline-established" }
   });
   // The project's entry lies behind the DDEV gap, and every container behind the churn marker.
   assert.deepEqual(ask(whole, "ddev", ids["3"], "project"), { text: GAP_LINE, detail: ruleThreeDetail("project", "DDEV"), anchor: { sequence: 15, kind: "observation-gap" } });
@@ -566,7 +566,7 @@ test("the contract sample gives its lines over the real wire shape", () => {
   });
   assert.deepEqual(ask(before, "containers", ids.c, "container"), none(removalDetail("container")));
   assert.equal(missingSelectionDetail(before, { source: "containers", entityId: ids.c, noun: "container" }),
-    `The collector recorded this container as no longer observed in its observation at ${absolute(observed)}.`);
+    `AID no longer saw this container in its reading at ${absolute(observed)}.`);
 });
 
 test("the state-and-port pairing applies to containers only", () => {

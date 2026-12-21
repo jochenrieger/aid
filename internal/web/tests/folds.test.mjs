@@ -204,7 +204,7 @@ test("a folded heading names the worst source only when it is not the section's 
 });
 
 test("the folded summary starts with the source name when one is given", () => {
-  assert.equal(foldSummary({ source: "Caller runtime", availability: "Unavailable", freshness: "Stale" }), "Caller runtime: Unavailable · Stale");
+  assert.equal(foldSummary({ source: "Status", availability: "Unavailable", freshness: "Stale" }), "Status: Unavailable · Stale");
   assert.equal(foldSummary({ source: "GUI overrides", availability: "Partial", freshness: "Fresh", extras: ["3 stopped"] }), "GUI overrides: Partial · Fresh · 3 stopped");
   for (const source of [undefined, null, ""]) assert.equal(foldSummary({ source, availability: "Partial", freshness: "Stale" }), "Partial · Stale");
 });

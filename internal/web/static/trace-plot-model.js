@@ -5,12 +5,12 @@
 import { AVAILABILITY, SOURCE_NAMES, correlationPresentation, coverageLabel, effectiveFreshness, exposurePresentation, freshnessLabel, projectState, safe, sourceTone, sourceTones, timestamp, unknown } from "./model.js";
 import { trace } from "./overview-model.js";
 
-const EXPOSURES = { public: "Public (Funnel)", tailnet: "Tailnet", unknown: "Exposure unknown" };
-const EXPOSURE_TEXT = ": configured Funnel exposure. Reachability is not tested.";
+const EXPOSURES = { public: "Public (Funnel)", tailnet: "Tailnet", unknown: "Access unknown" };
+const EXPOSURE_TEXT = ": open to the Internet through Tailscale Funnel, as configured. AID does not test whether it can be reached.";
 const ASSOCIATION_METHOD = "canonical-cwd-ancestry";
-const PROJECT_HOP = "Process directory within the canonical project directory, as the collector resolved it · ownership not proven";
+const PROJECT_HOP = "The working directory of the process is inside the project directory · this does not prove it belongs to the project";
 // The drawer reads the same sentence.
-export const LIMITS = "Every supplied listener candidate is retained. Address compatibility does not prove reachability or project ownership.";
+export const LIMITS = "All matching listeners are shown. A matching address does not prove that the route works or that the process belongs to a project.";
 
 const sourceOf = (snapshot, id) => snapshot.sources.find(source => source.id === id);
 // An evidence entry stands for a source's current observation only with that
@@ -23,11 +23,11 @@ export function candidateTexts(candidate, current, context) {
   return {
     listener: {
       value: candidate.address,
-      meta: `${safe(candidate.raw.family)} · ${current ? "Observed" : "Last observed"} ${timestamp(candidate.raw.observedAt, context.now)}`
+      meta: `${safe(candidate.raw.family)} · ${current ? "Seen" : "Last seen"} ${timestamp(candidate.raw.observedAt, context.now)}`
     },
     process: {
-      value: confirmed ? `${unknown(candidate.process.displayLabel, candidate.process.displayLabelReason)} · PID ${candidate.process.pid}` : "Identity unconfirmed",
-      meta: confirmed ? `CWD ${unknown(candidate.process.cwd, candidate.process.cwdReason)}` : "No process attribution"
+      value: confirmed ? `${unknown(candidate.process.displayLabel, candidate.process.displayLabelReason)} · PID ${candidate.process.pid}` : "Process not confirmed",
+      meta: confirmed ? `Directory ${unknown(candidate.process.cwd, candidate.process.cwdReason)}` : "Process unknown"
     }
   };
 }
@@ -61,8 +61,8 @@ export function projectsFor(snapshot, correlation, processId, context) {
       const project = projects.get(id);
       if (!project || !correlation.projectIds.includes(id)) continue;
       nodes.push({
-        hop: `${PROJECT_HOP}${current ? "" : " · last known observation"}`,
-        value: safe(project.name), meta: `Root ${safe(project.root)} · ${prefix}${projectState(project)}`
+        hop: `${PROJECT_HOP}${current ? "" : " · last known"}`,
+        value: safe(project.name), meta: `Directory ${safe(project.root)} · ${prefix}${projectState(project)}`
       });
     }
   }
@@ -72,16 +72,16 @@ export function projectsFor(snapshot, correlation, processId, context) {
 // The hop repeats the collector's outcome and literal method and adds no verb.
 function listenerHop(correlation, current) {
   const method = safe(correlation.method);
-  if (correlation.outcome !== "matched") return `Retained candidate · method ${method} · no current match`;
-  return current ? `Compatible by method ${method}` : `Last known observation: compatible by method ${method}`;
+  if (correlation.outcome !== "matched") return `Earlier match · method ${method} · no current match`;
+  return current ? `Address matches · method ${method}` : `Last known: address matched · method ${method}`;
 }
 
 function processHop(candidate) {
-  if (candidate.process?.identityAuthoritative === true) return "Attributed by the native source";
-  if (candidate.raw.processId !== null) return "Process identity unconfirmed";
+  if (candidate.process?.identityAuthoritative === true) return "Process reported by macOS";
+  if (candidate.raw.processId !== null) return "Process not confirmed";
   // An empty reason says nothing, as unknown() treats it.
   const reason = candidate.raw.processReason;
-  return `No process attribution${reason ? ` (${safe(reason)})` : ""}`;
+  return `Process unknown${reason ? ` (${safe(reason)})` : ""}`;
 }
 
 // One evidence entry in the first form that applies: the plot's line with the
@@ -91,25 +91,25 @@ function processHop(candidate) {
 export function evidencePresentation(entry, snapshot, context) {
   const name = SOURCE_NAMES[entry.sourceId];
   if (entry.observedAt === null) {
-    return { text: `${name}: no observation recorded`, tone: "unknown", freshness: "Unknown: no observation recorded", freshnessTone: "unknown" };
+    return { text: `${name}: not read yet`, tone: "unknown", freshness: "Unknown: not read yet", freshnessTone: "unknown" };
   }
   const source = sourceOf(snapshot, entry.sourceId);
   if (!source || !sameObservation(entry, source) || entry.freshness !== source.freshness) {
     const tone = context.uncertain ? "unknown" : "attention";
     return {
-      text: `${name}: evidence of ${timestamp(entry.observedAt, context.now)} · not the source's current observation`, tone,
-      freshness: "Dated: not the source's current observation", freshnessTone: tone
+      text: `${name}: from ${timestamp(entry.observedAt, context.now)} · not the latest reading`, tone,
+      freshness: "Older: not the latest reading", freshnessTone: tone
     };
   }
   const word = source.availability !== "ok" ? AVAILABILITY[source.availability] : source.complete ? "" : coverageLabel(source);
   return {
-    text: `${name}: observed ${timestamp(entry.observedAt, context.now)} · ${freshnessLabel(source, context)}${word ? ` · ${word}` : ""}`, tone: sourceTone(source, context),
+    text: `${name}: read ${timestamp(entry.observedAt, context.now)} · ${freshnessLabel(source, context)}${word ? ` · ${word}` : ""}`, tone: sourceTone(source, context),
     freshness: freshnessLabel(source, context), freshnessTone: sourceTones(source, context).freshness
   };
 }
 // One item per evidence entry in the collector's order.
 function evidenceItems(snapshot, correlation, context) {
-  if (!correlation || correlation.evidence.length === 0) return [{ text: "No source evidence supplied", tone: "unknown" }];
+  if (!correlation || correlation.evidence.length === 0) return [{ text: "No source information", tone: "unknown" }];
   return correlation.evidence.map(entry => evidencePresentation(entry, snapshot, context));
 }
 // The marks of the plot's evidence lines, one per line of tracePlot().evidence.
@@ -127,11 +127,11 @@ export function tracePlot(snapshot, route, context, result = trace(snapshot, rou
   const ids = correlation?.listenerIds ?? [];
   const listeners = new Map(result.candidates.map(row => [row.id, row]));
   const lanes = ids.map((id, index) => {
-    const role = ids.length > 1 ? `Observed listener, candidate ${index + 1} of ${ids.length}` : "Observed listener";
+    const role = ids.length > 1 ? `Matching listener ${index + 1} of ${ids.length}` : "Matching listener";
     const hop = listenerHop(correlation, result.current);
     const candidate = listeners.get(id);
     if (!candidate) {
-      return { role, listenerHop: hop, listener: { value: "Listener record not in this snapshot", meta: "" }, processHop: null, process: null, projects: [] };
+      return { role, listenerHop: hop, listener: { value: "This listener is not in the latest reading", meta: "" }, processHop: null, process: null, projects: [] };
     }
     const texts = candidateTexts(candidate, result.current, context);
     return {
@@ -143,7 +143,7 @@ export function tracePlot(snapshot, route, context, result = trace(snapshot, rou
   // The gap node shows the recorded explanation as its detail or as a second
   // line; the outcome line carries it only when no gap node does.
   const gap = ids.length ? null : {
-    hop: "No listener candidate supplied", label: result.label, detail: result.gapDetail,
+    hop: "No matching listener", label: result.label, detail: result.gapDetail,
     explanation: explanation !== null && explanation !== result.gapDetail ? explanation : null
   };
   return {
@@ -151,7 +151,7 @@ export function tracePlot(snapshot, route, context, result = trace(snapshot, rou
       value: fields.host, meta: `${fields.listenerMode} · Port ${fields.port} · Mount ${fields.mount} · ${EXPOSURES[exposure]}`,
       exposure, exposureText: exposure === "public" ? EXPOSURE_TEXT : null
     },
-    targetHop: `From the Serve configuration · ${timestamp(route.raw.observedAt, context.now)} · ${freshnessLabel(sourceOf(snapshot, "tailscale"), context)}${correlation?.outcome === "unsupported" ? " · not correlated" : ""}`,
+    targetHop: `From the Tailscale Serve settings · ${timestamp(route.raw.observedAt, context.now)} · ${freshnessLabel(sourceOf(snapshot, "tailscale"), context)}${correlation?.outcome === "unsupported" ? " · not matched" : ""}`,
     target: { value: fields.target, meta: `Target type ${fields.targetType} · ${fields.support}` },
     lanes, gap,
     outcome: { label: result.label, evidenceState: result.evidenceState, explanation: gap ? null : explanation },

@@ -391,7 +391,7 @@ func TestSourceCleanCheckoutAndBuildLabelsAreRequired(t *testing.T) {
 					}
 				}
 				if scenario == "modified binary" && c.Args[0] == "version" {
-					return Result{Stdout: "0.1.0 · " + revA[:12] + " (modified)"}
+					return Result{Stdout: "0.9.0 · " + revA[:12] + " (modified)"}
 				}
 				if scenario == "build failure" && strings.HasSuffix(c.Binary, "scripts/go.sh") {
 					return Result{Code: 1, Stderr: privateSentinel}

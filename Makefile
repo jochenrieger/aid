@@ -53,7 +53,7 @@ test-race:
 	./scripts/go.sh test -race ./...
 
 test-web:
-	node --test 'internal/web/tests/*.test.mjs' scripts/dev.test.mjs
+	node --test 'internal/web/tests/*.test.mjs' 'scripts/*.test.mjs'
 
 test-browser:
 	npm run test:browser

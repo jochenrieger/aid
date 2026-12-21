@@ -302,7 +302,9 @@ var syncDirectory = func(directory string) error {
 // Replace is the compaction writer. It writes the complete new content to
 // history.jsonl.tmp with the exclusive-create and fsync helper, renames it
 // over the ledger, syncs the directory and reopens the append descriptor. A
-// failure before the rename leaves the old ledger as it was.
+// failure before the rename leaves the old ledger as it was. A ledger that was
+// removed or replaced while open is never written again: the user deletes its
+// history that way, and the retained entries must not come back.
 func (f *LedgerFile) Replace(content []byte) error {
 	if len(content) < LedgerHeaderSize || len(content) > LedgerSizeLimit {
 		return ErrLedgerOversize
@@ -317,7 +319,8 @@ func (f *LedgerFile) Replace(content []byte) error {
 	if err := writeNew(f.temp, content); err != nil {
 		return ErrLedgerWriteFailed
 	}
-	if os.Rename(f.temp, f.name) != nil {
+	// Checked last, so that a removal during the write above counts as well.
+	if !f.named() || os.Rename(f.temp, f.name) != nil {
 		os.Remove(f.temp)
 		return ErrLedgerWriteFailed
 	}
@@ -335,11 +338,25 @@ func (f *LedgerFile) Replace(content []byte) error {
 	return nil
 }
 
+// named reports that the ledger's name still leads to the open file.
+func (f *LedgerFile) named() bool {
+	held, err := f.file.Stat()
+	if err != nil {
+		return false
+	}
+	present, err := os.Lstat(f.name)
+	return err == nil && os.SameFile(held, present)
+}
+
 // WriteHeader rewrites the header line in place with one synced write of
 // exactly LedgerHeaderSize bytes. It uses its own descriptor because the
 // append descriptor cannot write at an offset.
 func (f *LedgerFile) WriteHeader(header []byte) error {
 	if f.file == nil || len(header) != LedgerHeaderSize || header[LedgerHeaderSize-1] != '\n' || f.size < LedgerHeaderSize {
+		return ErrLedgerWriteFailed
+	}
+	// A file that replaced the ledger under its name is not the ledger.
+	if !f.named() {
 		return ErrLedgerWriteFailed
 	}
 	file, err := openLedgerFile(f.name, os.O_WRONLY)

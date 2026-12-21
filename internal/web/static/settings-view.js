@@ -182,7 +182,7 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
 
     artRootsList.replaceChildren();
     if (artDraft.roots.length === 0) {
-      const empty = create("li", "No scan roots configured. Add at least one root before saving.", "settings-empty-row");
+      const empty = create("li", "No scan folders yet. Add at least one before saving.", "settings-empty-row");
       artRootsList.append(empty);
     } else {
       artDraft.roots.forEach((root, index) => {
@@ -194,7 +194,7 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
         const rmBtn = create("button", "Remove", "settings-chip-remove");
         rmBtn.type = "button";
         rmBtn.disabled = !canEdit || artDraft.roots.length <= 1;
-        rmBtn.setAttribute("aria-label", `Remove root ${root.path}`);
+        rmBtn.setAttribute("aria-label", `Remove folder ${root.path}`);
         rmBtn.addEventListener("click", () => {
           if (!artifactsEditable() || artDraft.roots.length <= 1) return;
           const nextRoots = artDraft.roots.filter((_, i) => i !== index);
@@ -216,12 +216,12 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
     setHidden(artSyncBtn, missingWS.length === 0);
     artSyncBtn.disabled = !canEdit || missingWS.length === 0;
     if (missingWS.length > 0) {
-      text(artSyncBtn, missingWS.length === 1 ? "Sync 1 Workspace root" : `Sync ${missingWS.length} Workspace roots`);
+      text(artSyncBtn, missingWS.length === 1 ? "Add 1 workspace folder" : `Add ${missingWS.length} workspace folders`);
     }
 
     artExcludesList.replaceChildren();
     if (artDraft.exclude.length === 0) {
-      const empty = create("li", "No custom exclusions (built-in safety exclusions remain active).", "settings-empty-row");
+      const empty = create("li", "No exclusions of your own. The built-in safety exclusions always apply.", "settings-empty-row");
       artExcludesList.append(empty);
     } else {
       artDraft.exclude.forEach((pat, index) => {
@@ -254,19 +254,19 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
     const dirty = !sameArtifactsConfig(artDraft, committedArtifactsConfig()) || Boolean(artEnvelope && (!artEnvelope.exists || artEnvelope.legacySource));
     artSaveBtn.disabled = !canEdit || !dirty || artDraft.roots.length === 0;
     artSaveBtn.setAttribute("aria-busy", String(artSaving));
-    text(artSaveBtn, artSaving ? "Saving…" : (artEnvelope?.legacySource ? "Save & migrate" : "Save Artifacts settings"));
+    text(artSaveBtn, artSaving ? "Saving…" : (artEnvelope?.legacySource ? "Save to the new settings file" : "Save Artifacts settings"));
   }
 
   function addRootFromInputs() {
     if (!artifactsEditable()) return;
     const rawPath = artRootPathInput.value.trim();
     if (!rawPath) {
-      artStatusText = "Enter an absolute path or ~/folder to add a scan root.";
+      artStatusText = "Enter an absolute path or ~/folder to add a scan folder.";
       renderArtifacts();
       return;
     }
     if (artDraft.roots.some(r => r.path === rawPath)) {
-      artStatusText = "That root is already in the list.";
+      artStatusText = "That folder is already in the list.";
       renderArtifacts();
       return;
     }
@@ -287,12 +287,12 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
     const pat = artExcludeInput.value.trim();
     if (!pat) return;
     if (pat === "." || pat === ".." || pat.includes("/") || pat.includes("\\")) {
-      artStatusText = "Exclusions match a single folder or file name (or glob like *.bak) with no path separators.";
+      artStatusText = "Enter a single folder or file name, or a pattern such as *.bak. Paths are not accepted.";
       renderArtifacts();
       return;
     }
     if (artDraft.exclude.includes(pat)) {
-      artStatusText = "That exclusion pattern is already listed.";
+      artStatusText = "That exclusion is already in the list.";
       renderArtifacts();
       return;
     }
@@ -382,7 +382,7 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
       return;
     }
     if (res.outcome === "uncertain") {
-      statusText = "Settings write could not confirm disk durability. Reloading…";
+      statusText = "AID could not confirm that the settings were saved to disk. Reloading…";
       renderServices();
       await loadServices();
       return;
@@ -390,7 +390,7 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
     if (res.outcome === "unavailable") {
       statusText = "Services settings could not be saved right now.";
     } else if (res.outcome === "refused") {
-      statusText = "Those settings were refused by the server.";
+      statusText = "AID refused those settings.";
     } else if (res.outcome !== "cancelled") {
       statusText = "Could not confirm whether settings were saved.";
     }
@@ -425,19 +425,19 @@ export function mountSettings(ui, { client, getState, onOpenWorkSetup, onOpenNam
       return;
     }
     if (res.outcome === "uncertain") {
-      artStatusText = "Artifacts settings were written, but disk durability could not be confirmed. Reloaded latest state.";
+      artStatusText = "AID could not confirm that the Artifacts settings were saved to disk. The current settings are shown.";
       renderArtifacts();
       await loadArtifacts({ preserveDraft: false, keepStatus: true });
       return;
     }
     if (res.outcome === "scan-running") {
-      artStatusText = "Cannot save Artifacts settings while a scan or triage operation is running.";
+      artStatusText = "Artifacts settings cannot be saved while a scan or another Artifacts action is running.";
     } else if (res.outcome === "invalid") {
-      artStatusText = "Refused: check that roots are non-symlink, non-credential directories not overlapping state, and exclusions are valid names or globs.";
+      artStatusText = "Not saved. Scan folders must be real folders (no symbolic links), must not hold credentials and must not overlap AID's own folders. Exclusions must be names or patterns such as *.bak.";
     } else if (res.outcome === "unavailable") {
       artStatusText = "Artifacts settings could not be saved right now.";
     } else if (res.outcome === "refused") {
-      artStatusText = "Those Artifacts settings were refused by the server.";
+      artStatusText = "AID refused those Artifacts settings.";
     } else if (res.outcome !== "cancelled") {
       artStatusText = "Could not confirm whether Artifacts settings were saved.";
     }

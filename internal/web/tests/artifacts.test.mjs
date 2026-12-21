@@ -45,7 +45,8 @@ test('incomplete bundles with matching non-stale keep or defer stay decided and 
   assert.deepEqual(filterBundles([incompleteKeep, incompleteDefer], '', 'review').map(b => b.id), []);
   assert.deepEqual(filterBundles([incompleteKeep, incompleteDefer], '', 'decided').map(b => b.id).sort(), ['inc-defer', 'inc-keep']);
   assert.deepEqual(filterBundles([incompleteKeep, incompleteDefer], '', 'keep').map(b => b.id), ['inc-keep']);
-  assert.deepEqual(scopeCounts([incompleteKeep, incompleteDefer]), { review: 0, purge: 0, task: 0, keep: 1, protected: 0, all: 2 });
+  assert.deepEqual(filterBundles([incompleteKeep, incompleteDefer], '', 'task').map(b => b.id), ['inc-defer'], 'a deferred bundle is found beside the tasks');
+  assert.deepEqual(scopeCounts([incompleteKeep, incompleteDefer]), { review: 0, purge: 0, task: 1, keep: 1, protected: 0, all: 2 });
 
   // Digest mismatch or stale flag on incomplete keep/defer still marks it changed / Needs review.
   assert.equal(currentRecord(incompleteKeep.decision, { ...incompleteKeep, metadata_digest: 'other' }), false);
@@ -66,7 +67,7 @@ test('assessment scope includes stale assessments; search covers value; sorts do
   const data = [bundle(), bundle({ id: 'two', path: '/synthetic/two', bytes: 30, assessment: { value: 'reference', stale: true } })];
   assert.deepEqual(filterBundles(data, 'reference', 'assessed').map(b => b.id), ['two']);
   assert.deepEqual(filterBundles(data, '', 'all').map(b => b.id), ['two', 'one']); assert.equal(data[0].id, 'one');
-  assert.equal(issueSummary(['Depth limit at /synthetic', 'Permission error']), '1 depth limit, 1 error');
+  assert.equal(issueSummary(['Depth limit at /synthetic', 'Permission error']), '1 subfolder below the depth limit, 1 error');
 });
 test('envelope rejects incompatible schema and duplicate identities', () => {
   assert.equal(validateArtifacts(envelope()).status, 'ok');
@@ -106,15 +107,15 @@ test('status explains bounded failures and distinguishes a later saved inventory
   const view = envelope({ scan: { state: 'failed', error: 'scan-timeout', finishedAt: '2026-10-01T10:00:00Z' } });
   view.inventory.scan.completed_at = '2026-10-02T10:00:00Z';
   const message = artifactStatus(view);
-  assert.match(message, /Last AID scan failed at/);
+  assert.match(message, /The last scan failed at/);
   assert.match(message, /reached its time limit/);
-  assert.match(message, /newer saved inventory/);
+  assert.match(message, /Newer results from/);
   assert.doesNotMatch(message, /scan-timeout/);
   const missing = { status: 'missing', inventory: null, canScan: false };
   assert.match(artifactStatus(envelope({ ...missing, scanBlocker: 'config-missing' })), /Review the suggested folders/);
   assert.match(artifactStatus(envelope({ ...missing, scanBlocker: 'git-unavailable' })), /scanner needs Git/);
   assert.match(artifactStatus(envelope(missing)), /Check Artifacts settings/);
-  assert.match(artifactStatus(envelope({ status: 'unavailable', reason: 'inventory-unsafe' })), /file access requirements/);
+  assert.match(artifactStatus(envelope({ status: 'unavailable', reason: 'inventory-unsafe' })), /did not pass the safety check/);
   assert.doesNotMatch(artifactStatus(envelope({ status: 'unavailable', reason: 'unexpected-private-value' })), /unexpected-private-value/);
   assert.equal(bundleCount(1), '1 bundle');
   assert.equal(bundleCount(2048), `${(2048).toLocaleString()} bundles`);
@@ -161,7 +162,7 @@ test('returning to Artifacts retries a running scan after an inventory timeout',
   h.answer(() => new Promise(() => {}));
   h.visible(true);
   [...h.timers.values()].find(timer => timer.ms === 10000).fn();
-  assert.match(h.client.artifactsError, /Checking scan status/);
+  assert.match(h.client.artifactsError, /Checking the scan status/);
   h.answer(async () => response({ state: 'running' }));
   [...h.timers.values()].find(timer => timer.ms === 1500).fn(); await flush();
   assert.equal(h.requests.at(-1).url, '/api/v1/artifacts/scan-status');
@@ -194,27 +195,27 @@ test('scope counts agree with the scope filter for every scope', () => {
 test('the rail chip states the saved inventory and is never green', () => {
   const complete = envelope(); complete.inventory.scan = { ...complete.inventory.scan, complete: true, completed_at: '2026-10-02T10:00:00Z' };
   const partial = envelope(); partial.inventory.scan = { ...partial.inventory.scan, complete: false, completed_at: '2026-10-02T10:00:00Z' };
-  const scanned = `Inventory scanned ${scanTime('2026-10-02T10:00:00Z')}`;
+  const scanned = `Scanned ${scanTime('2026-10-02T10:00:00Z')}`;
   const options = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' };
   assert.equal(scanTime('2026-10-02T10:00:00Z', new Date('2026-10-07T10:00:00Z')), new Date('2026-10-02T10:00:00Z').toLocaleString(undefined, options));
   assert.equal(scanTime('2025-03-02T10:00:00Z', new Date('2026-10-07T10:00:00Z')), new Date('2025-03-02T10:00:00Z').toLocaleString(undefined, { year: 'numeric', ...options }), 'another year is named');
   assert.equal(scanTime(null), 'at an unknown time'); assert.equal(scanTime('not a time'), 'at an unknown time');
   assert.deepEqual(inventoryReceipt(complete), { text: scanned, tone: 'present' });
   assert.deepEqual(inventoryReceipt(partial), { text: `${scanned} · partial`, tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(complete, 'Inventory request timed out. Refresh to try again.'), { text: scanned, tone: 'attention' }, 'a failed refresh confirms nothing');
+  assert.deepEqual(inventoryReceipt(complete, 'Loading the scan results timed out. Refresh to try again.'), { text: scanned, tone: 'attention' }, 'a failed refresh confirms nothing');
   assert.deepEqual(inventoryReceipt({ ...complete, scan: { state: 'failed', error: 'scan-timeout' } }), { text: scanned, tone: 'attention' });
-  assert.deepEqual(inventoryReceipt({ ...complete, scan: { state: 'running' } }), { text: 'Scanning roots…', tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(envelope({ status: 'missing', inventory: null })), { text: 'No inventory yet', tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(envelope({ status: 'unavailable', inventory: null, reason: 'unexpected-private-value' })), { text: 'Inventory unavailable', tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(null, '', true), { text: 'Reading inventory…', tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(null), { text: 'Inventory not read', tone: 'attention' });
-  assert.deepEqual(inventoryReceipt(null, 'Inventory request timed out. Refresh to try again.'), { text: 'Inventory not read', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt({ ...complete, scan: { state: 'running' } }), { text: 'Scanning folders…', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt(envelope({ status: 'missing', inventory: null })), { text: 'Not scanned yet', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt(envelope({ status: 'unavailable', inventory: null, reason: 'unexpected-private-value' })), { text: 'Scan results unavailable', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt(null, '', true), { text: 'Loading scan results…', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt(null), { text: 'Scan results not loaded', tone: 'attention' });
+  assert.deepEqual(inventoryReceipt(null, 'Loading the scan results timed out. Refresh to try again.'), { text: 'Scan results not loaded', tone: 'attention' });
   for (const view of [complete, partial, null, envelope({ status: 'missing', inventory: null })]) assert.notEqual(inventoryReceipt(view).tone, 'ok');
 });
 test('a search outside the artifacts area knows what it can use of the inventory state', () => {
   const view = envelope(); view.inventory.scan = { ...view.inventory.scan, complete: false, completed_at: '2026-10-02T10:00:00Z' };
   assert.deepEqual(searchableInventory({ view, error: '', pending: false }), { state: 'ready', bundles: view.inventory.bundles, scan: `scanned ${scanTime('2026-10-02T10:00:00Z')} · partial` });
-  assert.equal(searchableInventory({ view, error: 'Inventory request timed out. Refresh to try again.', pending: false }).state, 'ready', 'a held inventory stays searchable and names its scan');
+  assert.equal(searchableInventory({ view, error: 'Loading the scan results timed out. Refresh to try again.', pending: false }).state, 'ready', 'a held inventory stays searchable and names its scan');
   assert.deepEqual(searchableInventory({ view: envelope({ status: 'missing', inventory: null }), error: '', pending: false }), { state: 'none' });
   assert.deepEqual(searchableInventory({ view: envelope({ status: 'unavailable', inventory: null }), error: '', pending: false }), { state: 'none' });
   assert.deepEqual(searchableInventory({ view: null, error: '', pending: true }), { state: 'pending' });
@@ -224,8 +225,8 @@ test('a search outside the artifacts area knows what it can use of the inventory
 });
 test('the services search counts the bundles of every scope its query matches', () => {
   const ready = { state: 'ready', scan: 'scanned Oct 2, 10:00 AM', bundles: [bundle(), bundle({ id: 'two', path: '/synthetic/two', protected: true }), bundle({ id: 'three', path: '/other/three' })] };
-  assert.deepEqual(bundleMatches(ready, 'synthetic'), { count: 2, text: '2 artifact bundles match this search. Inventory scanned Oct 2, 10:00 AM.' });
-  assert.deepEqual(bundleMatches(ready, ' THREE '), { count: 1, text: '1 artifact bundle matches this search. Inventory scanned Oct 2, 10:00 AM.' });
+  assert.deepEqual(bundleMatches(ready, 'synthetic'), { count: 2, text: '2 artifact bundles match this search. The folders were scanned Oct 2, 10:00 AM.' });
+  assert.deepEqual(bundleMatches(ready, ' THREE '), { count: 1, text: '1 artifact bundle matches this search. The folders were scanned Oct 2, 10:00 AM.' });
   assert.equal(bundleMatches(ready, 'no-match'), null);
   assert.equal(bundleMatches(ready, '  '), null);
   for (const state of ['pending', 'unread', 'none']) assert.equal(bundleMatches({ state }, 'synthetic'), null, state);
@@ -293,8 +294,8 @@ test('signal hints are labeled unverified and age is computed at read time', () 
   assert.equal(formatAge('2026-11-10T10:00:00Z', now), '12d ago');
   assert.equal(formatAge('2026-11-22T11:00:00Z', now), '< 1d ago');
   assert.equal(formatAge(null, now), 'Unknown');
-  assert.equal(formatSignalHint({ suggested_lifespan: 'ephemeral', category: 'screenshots' }), 'Ephemeral · screenshots (unverified hint)');
-  assert.equal(formatSignalHint({ suggested_lifespan: 'review', category: 'mixed' }), 'Review · mixed (unverified hint)');
+  assert.equal(formatSignalHint({ suggested_lifespan: 'ephemeral', category: 'screenshots' }), 'Ephemeral · screenshots (guess)');
+  assert.equal(formatSignalHint({ suggested_lifespan: 'review', category: 'mixed' }), 'Needs review · mixed (guess)');
   assert.equal(formatSignalHint(null), null);
 });
 test('validateArtifacts validates v2 lifecycle_state, stale_reason, ttl, revisit, branch and v1 compatibility', () => {

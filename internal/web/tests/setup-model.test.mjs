@@ -1,18 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SETUP_OPERATIONS, confirmsOperation, externalReady, resumeWalkthrough, id, optionalText, setupOutcome, validText, validateOperationAnswer, validateOrganization, validateSearchEntry, validateSearchResult, validateSetup, workspaceRoots } from "../static/setup-model.js";
-import { sourceOutcome } from "../static/setup-source-model.js";
+import { SETUP_OPERATIONS, omittedWords, skipReasons, sourceName, storeWords, confirmsOperation, externalReady, resumeWalkthrough, id, optionalText, setupOutcome, validText, validateOperationAnswer, validateOrganization, validateSearchEntry, validateSearchResult, validateSetup, validateSurvey, workspaceRoots } from "../static/setup-model.js";
 const ID = prefix => `${prefix}_${"A".repeat(22)}`;
 const setup = () => ({ schema: "aid.setup/1", available: true, persistent: true, reason: null, revision: 0, setup: { workspace: { title: null, root: null }, provider: { desired: null, applied: { mode: "external", catalogueDirectory: "/synthetic/catalogue", workspaceRoot: null }, state: "none-staged" }, bindings: [], progress: { lastStep: "workspace" } } });
 const organization = () => ({ schema: "aid.work-organization/1", available: true, persistent: true, reason: null, revision: 0, organization: { namespaces: [], assignments: [], legacyMigration: "not-applicable" }, bindings: [] });
 test("walkthrough resumes only after the registered folder matches", () => {
-  for (const root of [null, { identity: "changed" }]) assert.equal(resumeWalkthrough(root, "First project"), 0);
+  for (const root of [null, { identity: "changed" }]) assert.equal(resumeWalkthrough(root, "summary"), 0);
   const matched = { identity: "matched" };
   assert.equal(resumeWalkthrough(matched, null), 1);
-  assert.equal(resumeWalkthrough(matched, "outdated"), 1);
-  assert.equal(resumeWalkthrough(matched, "Workspace"), 0);
-  assert.equal(resumeWalkthrough(matched, "Artifacts"), 3);
+  assert.equal(resumeWalkthrough(matched, "folder"), 0);
+  for (const earlier of ["summary", "Workspace", "Artifacts", "outdated"]) assert.equal(resumeWalkthrough(matched, earlier), 1);
+});
+test("a folder count answers exactly the folder that was asked for", () => {
+  const count = { path: "/Users/example/dev", repositories: 3, partial: false };
+  assert.equal(validateSurvey(count, count.path), count);
+  for (const edit of [{ path: "/Users/example/src" }, { repositories: -1 }, { repositories: 1.5 }, { partial: null }, { extra: 1 }]) assert.throws(() => validateSurvey({ ...count, ...edit }, count.path));
 });
 test("complete U3 revision-zero and unavailable answers preserve actual running provider", () => {
   assert.deepEqual(validateSetup(setup()), setup()); assert.deepEqual(validateOrganization(organization()), organization());
@@ -217,15 +220,13 @@ test("every SETUP_OPERATIONS key is handled by confirmsOperation and every setup
   assert.equal(confirmsOperation("removeExplicitFolder", { ifRevision: 0, rootId, relativePath: "notes" }, s), false);
   const readGo = rel => readFileSync(new URL(rel, import.meta.url), "utf8");
   const setupModelGo = readGo("../../setupstore/model.go");
-  const setupSourceGo = readGo("../../setupstore/source.go");
   const workorgDecodeGo = readGo("../../workorg/decode.go");
   const setupApiGo = readGo("../../api/setup.go");
   const workorgApiGo = readGo("../../api/workorg.go");
   const parseErrors = (src, prefix) => new Map([...src.matchAll(/\b(Err[A-Z]\w+)\s*=\s*(?:errors\.New|newError)\("([^"]+)"\)/g)].map(m => [`${prefix}.${m[1]}`, m[2]]));
   const setupStoreErrs = parseErrors(setupModelGo, "setupstore");
-  const setupSourceErrs = parseErrors(setupSourceGo, "setupstore");
   const workorgErrs = parseErrors(workorgDecodeGo, "workorg");
-  const allErrs = new Map([...setupStoreErrs, ...setupSourceErrs, ...workorgErrs]);
+  const allErrs = new Map([...setupStoreErrs, ...workorgErrs]);
   const extractList = (src, name) => {
     const m = src.match(new RegExp(`var\\s+${name}\\s*=\\s*\\[\\]string\\{([\\s\\S]*?)\\}`));
     assert.ok(m, `${name} found in Go API source`);
@@ -240,11 +241,7 @@ test("every SETUP_OPERATIONS key is handled by confirmsOperation and every setup
   for (const sym of server422) {
     const code = allErrs.get(sym);
     assert.ok(code, `error string defined for ${sym}`);
-    if (setupSourceErrs.has(sym)) {
-      assert.equal(sourceOutcome(422, code), "refused", `source 422 ${sym} (${code}) must map to refused`);
-    } else {
-      assert.equal(setupOutcome(422, code), "refused", `setup/workorg 422 ${sym} (${code}) must map to refused`);
-    }
+    assert.equal(setupOutcome(422, code), "refused", `setup/workorg 422 ${sym} (${code}) must map to refused`);
   }
 });
 
@@ -259,4 +256,11 @@ test("workspace suggestions are optional, unique and bounded", () => {
     value.setup.workspace.suggestedRoots = roots;
     assert.throws(() => validateSetup(value));
   }
+});
+
+test("codes of skipped and omitted folders are counted in plain words, and an unknown code keeps its name", () => {
+  assert.equal(skipReasons([]), "");
+  assert.equal(skipReasons([{ reason: "record-absent" }, { reason: "already-bound" }, { reason: "record-absent" }, { reason: "a-later-code" }]), "Skipped: 2 not in the project list, 1 already added, 1 a-later-code.");
+  assert.equal(omittedWords({ symlink: 2 }), "2 symbolic links");
+  assert.deepEqual([sourceName("bundled"), sourceName(undefined), storeWords("oversize"), storeWords("constructor")], ["found by AID", "unknown", "it is larger than AID reads", "constructor"]);
 });

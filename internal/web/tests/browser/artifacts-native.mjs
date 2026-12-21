@@ -50,7 +50,7 @@ try {
     same(await page.locator('#remember-token').isChecked(), false, 'ephemeral login does not remember credentials');
     await page.locator('#artifacts-tab').click();
     await page.locator('#artifacts-view:not([hidden])').waitFor();
-    const scan = page.getByRole('button', { name: config.phase === 'scan' ? 'Scan folders' : 'Scan roots', exact: true });
+    const scan = page.getByRole('button', { name: 'Scan folders', exact: true });
     const initial = await read();
     same(initial.canScan, false, 'missing prerequisites disable the scan');
     if (config.phase === 'scan') {
@@ -65,7 +65,7 @@ try {
       same(initial.status, 'ok', 'saved native inventory readable without collector');
       check(await scan.isDisabled(), 'missing collector disables Scan');
       same(initial.scanBlocker, 'collector-unavailable', 'missing scanner is distinct from missing settings');
-      await page.getByText(/could not use its bundled scanner/).waitFor();
+      await page.getByText(/could not use its scanner/).waitFor();
       check(initial.inventory.bundles.some(b => b.members.some(m => m.path === config.candidate || m.relative_path === 'evidence.sql')), 'saved actual candidate remains in native inventory');
     }
     // Reads and navigation never start the scanner.
@@ -80,7 +80,7 @@ try {
       await page.locator('#filter').fill('');
       await page.locator('#work-tab').click();
       await page.locator('#artifacts-tab').click();
-      await page.getByRole('button', { name: 'Refresh inventory', exact: true }).click();
+      await page.getByRole('button', { name: 'Refresh results', exact: true }).click();
       return read();
     };
     const before = await browse();
@@ -96,7 +96,7 @@ try {
       await settings.getByRole('heading', { name: 'Artifacts scanning' }).waitFor();
       await settings.getByText(config.root, { exact: true }).waitFor();
       for (const dir of await settings.locator('.settings-root-path').allTextContents()) {
-        if (dir !== config.root) await settings.getByRole('button', { name: `Remove root ${dir}`, exact: true }).click();
+        if (dir !== config.root) await settings.getByRole('button', { name: `Remove folder ${dir}`, exact: true }).click();
       }
       for (const checkbox of await settings.locator('#settings-artifacts-harnesses input').all()) await checkbox.uncheck();
       same(writes, [], 'review and draft changes do not save or scan');

@@ -31,17 +31,17 @@ import { createWorkPreferences } from "./work-preferences.js";
 import { mountSetup } from "./setup-view.js";
 import { createWorkStore } from "./work-store.js";
 import { createCovers } from "./work-covers.js";
-import { announcement, createLocalSlot, localLaunch, outcomeNote, patchLocalSlot, pollDelay, presentLocal, publicSite, replacesPrimary, unavailableWords } from "./work-local.js";
+import { announcement, createLocalSlot, localLaunch, outcomeNote, patchLocalSlot, pollDelay, presentLocal, publicSite, replacesPrimary, serversOnly, unavailableWords } from "./work-local.js";
 
 const el = (tag, value, cls) => { const node = document.createElement(tag); if (value != null) node.textContent = String(value); if (cls) node.className = cls; return node; };
 const URL_KEYS = ["q", "scope", "kind", "lifecycle", "involvement", "area", "entry", "group", "filter"];
 // The controls of an open details sheet that can hold focus, in document order.
 const FOCUSABLE = "a[href], button, summary, input, select, textarea";
-const CLEARED = "Saved browser copy cleared. Favourites and layout are kept. Reload reads the catalogue again.";
+const CLEARED = "Saved browser copy cleared. Favourites and layout are kept. Choose Reload to read the project list again.";
 
 // environment: { renderer, storage, locks, createURL, revokeURL, addStorageListener, removeStorageListener }.
 // onState tells the page what the rail's chip states; onNotice hands it a line for the login sheet.
-export function mountWork(root, client, { onState = () => {}, onNotice = () => {}, onOpenArtifactsProject = () => {}, onOpenSetupSettings, environment = {} } = {}) {
+export function mountWork(root, client, { onState = () => {}, onNotice = () => {}, onOpenArtifactsProject = () => {}, onOpenSetupSettings, onOpenArea = () => {}, observed = () => null, artifactsState = () => null, environment = {} } = {}) {
   const env = {
     renderer: () => window.Directory,
     storage: () => window.localStorage,
@@ -103,22 +103,23 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     && liveAssociation.generation === associationGeneration;
   const controlsAssociated = () => associated() && local.sourceContext === liveAssociation.sourceContext;
   const refreshAvailable = () => currentResponse?.provider?.mode === "bundled" && currentResponse.provider.refreshAvailable;
-  const refreshRetained = () => directory ? "Showing the saved catalogue with its original dates." : "No saved catalogue is held.";
+  const refreshRetained = () => directory ? "Showing the saved project list with its original dates." : "There is no saved project list.";
   const workShown = () => session && shown && !env.hidden() && !setup.isOpen;
   // This visit owns its POST, follow-up GETs and both timers. Leaving never
   // resumes collection watching. There is no receipt tying an attempt to us.
-  function stopRefresh(words = "") {
+  function stopRefresh(words = "", completed = false) {
     const owned = refresh;
     refresh = null;
     if (owned) {
       env.clearTimer(owned.timer); env.clearTimer(owned.deadline);
       owned.request.abort();
+      setup.refreshEnded(completed);
     }
     refreshNotice = words;
   }
   function refreshControls() {
     const available = refreshAvailable(), busy = Boolean(refresh);
-    const label = busy ? (refresh.accepted ? "Refresh queued" : "Requesting refresh") : available ? "Refresh" : "Reload";
+    const label = busy ? (refresh.accepted ? "Update requested" : "Requesting update") : available ? "Refresh" : "Reload";
     if (launcherOptions) launcherOptions.refreshLabel = label;
     const emptyAction = (!directory || directory.projects.length === 0) && (available || busy);
     for (const button of stage.querySelectorAll(`.dir-connection > button, .dir-empty button${emptyAction ? "" : "[data-work-refresh]"}`)) {
@@ -152,15 +153,15 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     // An already-known failure cannot identify the new request's outcome.
     const initializing = result?.problem === "missing" && result.reason === "projection-missing";
     if (!result || provider?.mode !== "bundled" || !provider.refreshAvailable) {
-      stopRefresh(`Refresh outcome was not confirmed because the saved projection could not be followed. ${refreshRetained()} Reload reads it again.`);
+      stopRefresh(`The update could not be confirmed, because the project list could not be read. ${refreshRetained()} Choose Reload to check.`);
     } else if ((next.generation && next.generation !== baseline.generation) || (next.attempt && next.attempt !== baseline.attempt)) {
       stopRefresh(result?.directory?.last_attempt?.success === false
-        ? "A new failed catalogue attempt was observed. Showing last-good metadata with its original dates. No receipt identifies it as this request."
-        : "A new catalogue generation or attempt was observed. No receipt identifies it as this request; this is not a health check.");
+        ? "An update of the project list failed. Showing the last good list with its original dates. AID cannot tell whether this was your request or its regular update."
+        : "AID looked for projects again. It cannot tell whether this was your request or its regular update.", result?.directory?.last_attempt?.success !== false);
     } else if (newFailure) {
-      stopRefresh(`A bundled catalogue failure was reported. ${refreshRetained()} No receipt identifies it as this request.`);
+      stopRefresh(`An update of the project list failed. ${refreshRetained()} AID cannot tell whether this was your request or its regular update.`);
     } else if (result.problem && !initializing) {
-      stopRefresh(`Refresh outcome was not confirmed because the saved projection could not be followed. ${refreshRetained()} Reload reads it again.`);
+      stopRefresh(`The update could not be confirmed, because the project list could not be read. ${refreshRetained()} Choose Reload to check.`);
     }
   }
   async function refreshCatalogue(inSetup = false) {
@@ -169,10 +170,10 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     if (!refreshAvailable()) { void reload(true); return; }
     const owned = { request: new AbortController(), timer: null, deadline: null, start: env.now(), baseline: observation(currentResponse?.directory), providerReason: currentResponse.provider.reason, reads: 0 };
     refresh = owned;
-    refreshNotice = "Requesting a catalogue refresh. Completion is not confirmed.";
+    refreshNotice = "Requesting an update of the project list.";
     owned.deadline = env.setTimer(() => {
       if (refresh !== owned) return;
-      stopRefresh(`Refresh outcome was not confirmed within 60 seconds. ${refreshRetained()} Reload reads it again.`);
+      stopRefresh(`The update was not confirmed within 60 seconds. ${refreshRetained()} Choose Reload to check.`);
       display(); report();
     }, 60000);
     refreshControls(); report();
@@ -181,18 +182,18 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     if (result.outcome !== "accepted") {
       currentResponse = null;
       stopRefresh(result.outcome === "unavailable" || result.outcome === "refused"
-        ? `Catalogue refresh was refused or is unavailable. ${refreshRetained()} Reload reads it again.`
-        : `Catalogue refresh acceptance was not confirmed. ${refreshRetained()} Reload reads it again.`);
+        ? `AID refused the update, or it is not available. ${refreshRetained()} Choose Reload to check.`
+        : `AID did not confirm the update request. ${refreshRetained()} Choose Reload to check.`);
       display(); report(); return;
     }
     owned.accepted = true;
-    refreshNotice = "Catalogue refresh queued. Completion is not confirmed. Following the saved projection for up to 60 seconds while Work stays visible.";
+    refreshNotice = "AID accepted the update request. This page checks for the result for up to 60 seconds while Work is open.";
     refreshControls(); report();
     const follow = async () => {
       if (refresh !== owned || !visible()) return;
       const left = 60000 - (env.now() - owned.start);
       if (left <= 0 || owned.reads >= 18) {
-        stopRefresh(`Refresh outcome was not confirmed. ${refreshRetained()} Reload reads it again.`);
+        stopRefresh(`The update was not confirmed. ${refreshRetained()} Choose Reload to check.`);
         display(); report(); return;
       }
       owned.reads += 1;
@@ -210,20 +211,35 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     }
     covers.pause();
     const waiting = Boolean(refresh);
-    stopRefresh(waiting ? "Refresh outcome was not confirmed. Reload reads the saved catalogue again." : "");
+    stopRefresh(waiting ? "The update was not confirmed. Choose Reload to read the project list again." : "");
     currentResponse = null;
     refreshControls(); report();
   }
+  // The walkthrough ends on the projects it found. A new account has no
+  // favourites yet, so its opening tab would be empty. Showing Projects here is
+  // not the user's choice of an opening tab, so that preference is not saved.
+  let keepOpeningTab = false;
+  function showFoundProjects() {
+    if (!view || setup.isOpen || !directory?.projects.length || directory.projects.some(entry => prefs.value.pins.includes(entry.id))) return;
+    const tab = [...stage.querySelectorAll(".dir-groups button")].find(button => button.firstElementChild?.textContent === "Projects");
+    keepOpeningTab = true;
+    try { tab?.click(); } finally { keepOpeningTab = false; }
+  }
   const setup = mountSetup(setupRoot, client, {
     openSettings: onOpenSetupSettings,
+    openArea: onOpenArea, showProjects: showFoundProjects, observation: observed, artifacts: artifactsState,
     openProject: entry => view?.openEntry(entry),
     directory: () => read === "ok" ? directory : null,
     presentation: () => presentation?.directory === directory ? presentation.value : null,
     sourceContext: () => directoryProof?.directory === directory ? directoryProof.value : null,
     refreshCatalogue: async ({ reloadOnly = false } = {}) => {
       if (!reloadOnly && refresh) return;
+      // A read that is already under way would swallow the user's request for a new one.
+      for (let wait = 0; !reloadOnly && pending && wait < 100; wait++) await new Promise(resolve => env.setTimer(resolve, 100));
       const result = await reload(true);
       if (!reloadOnly && result?.provider?.mode === "bundled" && result.provider.refreshAvailable) await refreshCatalogue(true);
+      // "running" means the collection goes on and refreshEnded follows.
+      return refresh ? "running" : result && !result.problem ? "read" : "failed";
     },
     changed: () => display(),
     opened: open => {
@@ -343,7 +359,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
           const repoValues = [];
           const dts = dialog.querySelectorAll(".dir-detail-facts dt");
           for (const dt of dts) {
-            if (dt.textContent === "Repository" || dt.textContent === "Checkout") {
+            if (dt.textContent === "Repository" || dt.textContent === "Folder") {
               const dd = dt.nextElementSibling;
               if (dd?.textContent) repoValues.push(dd.textContent);
             }
@@ -411,7 +427,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     const gone = held.controls.map((control, index) => held.originals[index] || replacesPrimary(list, control.action));
     held.controls.forEach((control, index) => { if (control.node.hidden !== gone[index]) control.node.hidden = gone[index]; });
     if (held.container) held.container.hidden = held.original || (gone.length > 0 && gone.every(Boolean));
-    held.website?.(list.length > 0 && !gone[0] && publicSite(held.controls[0]?.action));
+    held.website?.(serversOnly(list).length > 0 && !gone[0] && publicSite(held.controls[0]?.action));
   }
   function patchLocal() {
     pruneLocal();
@@ -544,12 +560,12 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     onState(session ? workReceipt(state()) : null);
   }
   const readProblem = code => currentResponse?.provider?.mode === "bundled" && ["missing", "unconfigured"].includes(code)
-    ? "No saved catalogue is available. Refresh requests collection when the bundled provider is available."
+    ? "There is no project list yet. Choose Refresh to look for projects now."
     : workProblem(code);
   const unavailable = () => cleared ? { heading: "Saved browser copy cleared", body: CLEARED, label: "Reload" }
     : read === "unconfigured" ? { heading: "Work is not set up", body: readProblem("unconfigured"), label: null }
-      : pending ? { heading: "Reading the catalogue", body: "The saved catalogue projection is being read.", label: null }
-        : { heading: "No catalogue available", body: `${read && read !== "ok" ? readProblem(read) : "The catalogue has not been read."} No saved browser copy is held.`, label: "Reload" };
+      : pending ? { heading: "Reading the project list", body: "AID is reading the saved project list.", label: null }
+        : { heading: "No project list available", body: `${read && read !== "ok" ? readProblem(read) : "The project list has not been read."} This browser has no saved copy.`, label: "Reload" };
 
   // Presentation only, as in Services: the launcher's toolbar gains its band once it is stuck under the top edge.
   // The host puts the shell's one-pixel sentinel before the renderer's toolbar and watches it. One sentinel and one
@@ -602,7 +618,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       onReorder: ids => { pinNotice = ""; return prefs.reorder(ids); },
       onPinError,
       onView: next => prefs.view(next),
-      onGroup: group => prefs.group(group)
+      onGroup: group => { if (!keepOpeningTab) prefs.group(group); }
     };
     launcherOptions.refreshLabel = refreshAvailable() ? "Refresh" : "Reload";
     view = env.renderer().mount(stage, launcherOptions);
@@ -718,7 +734,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
           stopRefresh(); currentResponse = null;
           directory = saved; read = null;
           covers.keep(coverKeys(directory));
-          connection = { state: "offline", message: "Saved browser copy updated in another tab. Reload reads the catalogue here." };
+          connection = { state: "offline", message: "The saved browser copy was updated in another tab. Choose Reload to update this one." };
         }
       } else if (directory && !memoryOnly) resetCopy();
       display(); report();
@@ -736,7 +752,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       currentResponse = null; directory = null; read = null; cleared = false; unread = false; pending = false; memoryOnly = false; notice = ""; pinNotice = ""; pendingEntry = null;
       // The cache of the preferences is read and nothing is mounted: the launcher follows the first read of them.
       prefs.begin();
-      connection = { state: "offline", message: "Showing the saved browser copy with its original dates. The catalogue is being read." };
+      connection = { state: "offline", message: "Showing the saved browser copy with its original dates. AID is reading the project list." };
       try {
         generation = store.generation();
         directory = store.snapshot();
@@ -840,6 +856,8 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       patchArtifactBadges();
     },
     closeDetails() { view?.closeDetails(); },
+    setupObserved() { setup.observed(); },
+    setupSettingsClosed() { setup.settingsClosed(); },
     closeSetupDialog() { setup.closeDialog(); },
     openSetup(guided = false) {
       if (!session || setup.pending) return;

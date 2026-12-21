@@ -180,41 +180,39 @@ func (g Guide) Run(ctx context.Context) error {
 func (g Guide) apply(ctx context.Context) error {
 	op, ok := g.Operator.(SetupOperator)
 	if !ok {
-		fmt.Fprintln(g.Out, "This operator has no attached catalogue setup support; run the current aid setup --apply to continue.")
+		fmt.Fprintln(g.Out, "This version cannot apply a project list choice; run the current aid setup --apply to continue.")
 		return nil
 	}
-	fmt.Fprintln(g.Out, "\nCatalogue setup: keep this terminal open.")
-	fmt.Fprintln(g.Out, "In Work settings, choose your workspace folder and pick a bundled catalogue, an external catalogue or none, then confirm the revision here.")
-	fmt.Fprintln(g.Out, "After reloading and logging in, you can select projects and optionally review shared metadata in Work settings.")
-	fmt.Fprintln(g.Out, "Metadata has its own confirmation; external catalogues offer a patch for their owner.")
-	fmt.Fprintln(g.Out, "Saving shared metadata is separate from requesting a catalogue refresh.")
+	fmt.Fprintln(g.Out, "\nSource of the project list: keep this terminal open.")
+	fmt.Fprintln(g.Out, "In Work settings, choose your workspace folder and where the project list comes from, then confirm your choice here.")
+	fmt.Fprintln(g.Out, "After reloading and logging in, you can select projects in Work settings.")
 	for {
-		continueSetup, err := g.confirm(ctx, "Read your saved catalogue choice now? [y/N] ")
+		continueSetup, err := g.confirm(ctx, "Read your saved choice now? [y/N] ")
 		if err != nil {
 			return err
 		}
 		if !continueSetup {
-			return stop("catalogue setup declined. No further changes; earlier confirmed installation or apply operations remain. Run aid setup --apply again to resume.")
+			return stop("declined. No further changes; earlier confirmed installation or apply operations remain. Run aid setup --apply again to resume.")
 		}
 		choice, err := op.ObserveSetup(ctx)
 		if err != nil {
-			fmt.Fprintln(g.Out, "No saved catalogue choice could be read:", prerequisites.HumanText(err.Error()))
-			fmt.Fprintln(g.Out, "Choose and save a catalogue in Work settings first, or run aid service status if a previous apply only partially finished. Retrying reads the current state.")
+			fmt.Fprintln(g.Out, "Your saved choice could not be read:", prerequisites.HumanText(err.Error()))
+			fmt.Fprintln(g.Out, "Choose a source in Work settings and save it first. If an earlier attempt finished only partly, run aid service status.")
 			continue
 		}
-		fmt.Fprintf(g.Out, "Setup revision %d: catalogue mode %s.\n", choice.Revision, prerequisites.HumanText(choice.Mode))
+		fmt.Fprintf(g.Out, "Your choice (revision %d): %s.\n", choice.Revision, sourceWords(choice.Mode))
 		if choice.Producer != "" {
-			fmt.Fprintln(g.Out, "Producer:", prerequisites.HumanText(choice.Producer))
+			fmt.Fprintln(g.Out, "List ID:", prerequisites.HumanText(choice.Producer))
 		}
 		if choice.WorkspaceRoot != "" {
-			fmt.Fprintln(g.Out, "Registered workspace root:", prerequisites.HumanText(choice.WorkspaceRoot))
+			fmt.Fprintln(g.Out, "Workspace folder:", prerequisites.HumanText(choice.WorkspaceRoot))
 		}
 		if choice.Catalogue != "" {
-			fmt.Fprintln(g.Out, "Catalogue directory:", prerequisites.HumanText(choice.Catalogue))
+			fmt.Fprintln(g.Out, "Folder of the project list:", prerequisites.HumanText(choice.Catalogue))
 		}
 		fmt.Fprintln(g.Out, "Applying updates both AID job definitions and restarts AID while keeping your PATH and Tailscale settings.")
-		fmt.Fprintln(g.Out, "Bundled mode prepares its private catalogue folder and starts the built-in catalogue worker; external and none start no worker, and none creates no catalogue folder.")
-		fmt.Fprintln(g.Out, "Running project servers are not restarted, though open project runs or a busy catalogue worker can block the update.")
+		fmt.Fprintln(g.Out, "With \"found by AID\", AID creates a private folder for the list and looks for projects itself. With the other choices it does neither.")
+		fmt.Fprintln(g.Out, "Running project servers are not restarted, though running servers or a project search in progress can block the update.")
 		fmt.Fprintln(g.Out, "The two jobs update one at a time; if only one job updates, each keeps its current setting until you recover and retry.")
 		confirmed, err := g.confirm(ctx, fmt.Sprintf("Apply exactly setup revision %d now? [y/N] ", choice.Revision))
 		if err != nil {
@@ -225,13 +223,13 @@ func (g Guide) apply(ctx context.Context) error {
 		}
 		if err := op.ApplySetup(ctx, choice.Revision); err != nil {
 			fmt.Fprintln(g.Out, "Apply did not complete:", prerequisites.HumanText(err.Error()))
-			fmt.Fprintln(g.Out, "Run aid service status to inspect both jobs. Work actions stay unavailable while the two jobs use different catalogues.")
+			fmt.Fprintln(g.Out, "Run aid service status to inspect both jobs. Start and Stop in Work stay unavailable while the two jobs use different project lists.")
 			fmt.Fprintln(g.Out, "To clear an unresolved run, use aid-control reconcile ID --state-dir STATE [--work-catalogue DIR] with DIR from the control job definition. Do not delete receipt or lock files by hand. Retrying rereads and confirms the current revision.")
 			continue
 		}
-		fmt.Fprintln(g.Out, "Both AID jobs are now running with your confirmed catalogue choice.")
-		fmt.Fprintf(g.Out, "Reload %s (or run `aid open`), then verify the active catalogue in Work settings. If the first catalogue refresh reports an error, the worker is still active and Work settings will show the details.\n", g.pageURL())
-		verified, err := g.confirm(ctx, "Have you reloaded, logged in and verified the active catalogue? [y/N] ")
+		fmt.Fprintln(g.Out, "Both AID jobs now use your choice.")
+		fmt.Fprintf(g.Out, "Reload %s (or run `aid open`), then check the source in Work settings. If the first update reports an error, the project search stays active and Work settings show the details.\n", g.pageURL())
+		verified, err := g.confirm(ctx, "Have you reloaded, logged in and checked the source? [y/N] ")
 		if err != nil {
 			return err
 		}
@@ -559,4 +557,17 @@ func unblockReader[T any](ctx context.Context, input io.Reader, answered <-chan 
 		_ = pr.CloseWithError(ctx.Err())
 		<-answered
 	}
+}
+
+// sourceWords names the source of the project list as Work settings does.
+func sourceWords(mode string) string {
+	switch mode {
+	case "bundled":
+		return "found by AID"
+	case "external":
+		return "from another program"
+	case "none":
+		return "no project list"
+	}
+	return prerequisites.HumanText(mode)
 }

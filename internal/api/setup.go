@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
 
 	"github.com/jochenrieger/aid/internal/names"
 	"github.com/jochenrieger/aid/internal/setupstore"
@@ -16,6 +15,7 @@ import (
 const (
 	setupPath                     = "/api/v1/setup"
 	setupRootValidatePath         = "/api/v1/setup/root/validate"
+	setupRootSurveyPath           = "/api/v1/setup/root/survey"
 	setupRootRegisterPath         = "/api/v1/setup/root/register"
 	setupRootAddPath              = "/api/v1/setup/root/add"
 	setupRootRemovePath           = "/api/v1/setup/root/remove"
@@ -33,8 +33,6 @@ const (
 	setupForgetPath               = "/api/v1/setup/checkouts/forget"
 	setupWorkspaceSavePath        = "/api/v1/setup/workspace/save"
 	setupProviderStagePath        = "/api/v1/setup/provider/stage"
-	setupSourcePreviewPath        = "/api/v1/setup/source/preview"
-	setupSourceApplyPath          = "/api/v1/setup/source/apply"
 )
 
 // SetupSchema names the setup envelope.
@@ -52,14 +50,13 @@ const (
 
 // setupRoutes are the POST-only setup operations with their body limits.
 var setupRoutes = map[string]int64{
-	setupRootValidatePath: SetupBodyLimit, setupRootRegisterPath: SetupBodyLimit,
+	setupRootValidatePath: SetupBodyLimit, setupRootSurveyPath: SetupBodyLimit, setupRootRegisterPath: SetupBodyLimit,
 	setupRootAddPath: SetupBodyLimit, setupRootRemovePath: SetupBodyLimit,
 	setupDirectoryListPath: SetupBodyLimit, setupDirectoryResolvePath: SetupBodyLimit, setupDirectorySearchPath: SetupBodyLimit,
 	setupFoldersAddPath: SetupBodyLimit, setupFoldersRemovePath: SetupBodyLimit,
 	setupCheckoutsRegisterPath: SetupRegisterBodyLimit, setupCheckoutsRegisterAllPath: SetupBodyLimit, setupRecordsRegisterPath: SetupRecordsBodyLimit,
 	setupMainPath: SetupBodyLimit, setupReassociatePath: SetupBodyLimit, setupRetirePath: SetupBodyLimit, setupForgetPath: SetupBodyLimit,
 	setupWorkspaceSavePath: SetupBodyLimit, setupProviderStagePath: SetupBodyLimit,
-	setupSourcePreviewPath: SetupSourcePreviewBodyLimit, setupSourceApplyPath: SetupSourceApplyBodyLimit,
 	workOrganizationSavePath: WorkOrganizationBodyLimit, workOrganizationCreatePath: WorkOrganizationBodyLimit, workOrganizationMigratePath: WorkOrganizationBodyLimit,
 }
 
@@ -76,26 +73,19 @@ type Setup struct {
 	Store              *setupstore.Store
 	Organization       *workorg.Store
 	OnWorkspaceChanged func(context.Context)
-	// Admission and cancellation are separate from the store's mutation lock.
-	sourceMu     sync.Mutex
-	sourceClosed bool
-	sourceCalls  map[*sourceCall]struct{}
-	sourceWG     sync.WaitGroup
 }
 
 // setupErrorCodes is the closed set of codes the setup routes answer with
 // besides the general ones of every route.
 var setupErrorCodes = []string{"bad-request", "origin-required", "body-limit", "unsupported-media-type",
 	setupstore.ErrConflict.Error(), setupstore.ErrRevisionLimit.Error(),
-	setupstore.ErrUnavailable.Error(), setupstore.ErrWriteFailed.Error(), setupstore.ErrWriteUncertain.Error(), names.ErrResponseLimit.Error(),
+	setupstore.ErrUnavailable.Error(), setupstore.ErrSurveyBusy.Error(), setupstore.ErrWriteFailed.Error(), setupstore.ErrWriteUncertain.Error(), names.ErrResponseLimit.Error(),
 	setupstore.ErrRootRefused.Error(), setupstore.ErrConfirmMismatch.Error(), setupstore.ErrRootExists.Error(), setupstore.ErrRootUnknown.Error(),
 	setupstore.ErrRootChanged.Error(), setupstore.ErrCandidateUnknown.Error(), setupstore.ErrCursorUnknown.Error(), setupstore.ErrPathInvalid.Error(),
 	setupstore.ErrCandidateRefused.Error(), setupstore.ErrBindingLimit.Error(), setupstore.ErrBindingUnknown.Error(), setupstore.ErrBindingRetired.Error(),
 	setupstore.ErrBindingNotRetired.Error(), setupstore.ErrBindingReferenced.Error(), setupstore.ErrAlreadyBound.Error(), setupstore.ErrRecordAbsent.Error(),
 	setupstore.ErrTitleInvalid.Error(), setupstore.ErrProviderInvalid.Error(), setupstore.ErrRootRequired.Error(), setupstore.ErrCatalogueRefused.Error(),
-	setupstore.ErrRootLimit.Error(), setupstore.ErrRootOverlap.Error(), setupstore.ErrFolderExists.Error(), setupstore.ErrFolderUnknown.Error(), setupstore.ErrFolderLimit.Error(),
-	setupstore.ErrSourceFields.Error(), setupstore.ErrSourceUnpatchable.Error(), setupstore.ErrSourceUnavailable.Error(), setupstore.ErrSourceUnsafe.Error(),
-	setupstore.ErrSourceOwner.Error(), setupstore.ErrExternalOwner.Error(), setupstore.ErrPreviewDrift.Error(), setupstore.ErrPreviewExpired.Error(), setupstore.ErrPreviewCapacity.Error()}
+	setupstore.ErrRootLimit.Error(), setupstore.ErrRootOverlap.Error(), setupstore.ErrFolderExists.Error(), setupstore.ErrFolderUnknown.Error(), setupstore.ErrFolderLimit.Error()}
 
 type setupRoot struct {
 	RootID   string `json:"rootId"`
@@ -224,13 +214,11 @@ func setupStatus(err error) int {
 	case errors.Is(err, errBadRequest):
 		return http.StatusBadRequest
 	case errors.Is(err, setupstore.ErrConflict), errors.Is(err, setupstore.ErrRevisionLimit),
-		errors.Is(err, workorg.ErrConflict), errors.Is(err, workorg.ErrRevisionLimit), errors.Is(err, setupstore.ErrPreviewDrift):
+		errors.Is(err, workorg.ErrConflict), errors.Is(err, workorg.ErrRevisionLimit):
 		return http.StatusConflict
-	case errors.Is(err, setupstore.ErrPreviewExpired):
-		return http.StatusGone
 	case errors.Is(err, setupstore.ErrUnavailable), errors.Is(err, setupstore.ErrWriteFailed), errors.Is(err, setupstore.ErrWriteUncertain),
 		errors.Is(err, workorg.ErrUnavailable), errors.Is(err, workorg.ErrWriteFailed), errors.Is(err, workorg.ErrWriteUncertain),
-		errors.Is(err, setupstore.ErrSourceUnavailable), errors.Is(err, setupstore.ErrPreviewCapacity):
+		errors.Is(err, setupstore.ErrSurveyBusy):
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusUnprocessableEntity
@@ -321,10 +309,6 @@ func (h *Handler) editSetup(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, http.StatusServiceUnavailable, setupstore.ErrUnavailable.Error())
 		return
 	}
-	if r.URL.Path == setupSourcePreviewPath || r.URL.Path == setupSourceApplyPath {
-		h.editSetupSource(w, r, service, members)
-		return
-	}
 	answer, err := h.setupOperation(r.Context(), service, r.URL.Path, members)
 	if err != nil {
 		h.setupFailure(w, err)
@@ -390,6 +374,16 @@ func (h *Handler) setupOperation(ctx context.Context, service *Setup, path strin
 			return rootVerdict{CanonicalPath: canonical, Verdict: "refused", Reason: &refusal}, nil
 		}
 		return rootVerdict{CanonicalPath: canonical, Verdict: "ok"}, nil
+	case setupRootSurveyPath:
+		input, ok := names.StrictString(m["path"])
+		if !names.HasMembers(m, "path") || !ok {
+			return nil, nil
+		}
+		survey, err := store.SurveySuggestion(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		return survey, nil
 	case setupRootRegisterPath:
 		input, inputOK := names.StrictString(m["path"])
 		confirm, confirmOK := names.StrictString(m["confirmCanonicalPath"])

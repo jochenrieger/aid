@@ -602,3 +602,34 @@ func TestLedgerPartialAppendKeepsLastKnownSize(t *testing.T) {
 		t.Fatalf("partial append advanced the ledger or retained its writer: size %d, error %v", file.Size(), err)
 	}
 }
+
+// A ledger that was removed or replaced while open is not written again.
+func TestLedgerReplaceRefusesARemovedOrReplacedFile(t *testing.T) {
+	content := append(ledgerHeaderLine("new"), []byte("kept\n")...)
+	for _, replaced := range []bool{false, true} {
+		dir := ledgerDirectory(t)
+		file := openTestLedger(t, dir)
+		name := filepath.Join(dir, LedgerName)
+		if err := file.Replace(append(ledgerHeaderLine("old"), []byte("secret\n")...)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(name); err != nil {
+			t.Fatal(err)
+		}
+		if replaced {
+			if err := os.WriteFile(name, []byte("another file"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := file.Replace(content); !errors.Is(err, ErrLedgerWriteFailed) {
+			t.Fatal("a removed ledger was written again", replaced, err)
+		}
+		data, err := os.ReadFile(name)
+		if replaced && string(data) != "another file" || !replaced && !os.IsNotExist(err) {
+			t.Fatal("the name was touched", replaced, string(data), err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, LedgerTempName)); !os.IsNotExist(err) {
+			t.Fatal("the temp file stayed", err)
+		}
+	}
+}

@@ -205,8 +205,8 @@ type onboardingReport struct {
 	Revision uint64 `json:"revision"`
 }
 
-// Only Home is authored. All directory identity, traversal and source writes
-// still use the unchanged native policy and native directory reader.
+// Only Home is authored. All directory identity and traversal still use the
+// unchanged native policy and native directory reader.
 type onboardingPlatform struct {
 	setupstore.Platform
 	home string

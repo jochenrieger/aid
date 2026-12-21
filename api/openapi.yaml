@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AID cached local API",
-    "version": "0.1.0",
-    "description": "Provisional v1. IPv4 loopback only. Host must equal the actual bound authority. Supplied Origin must be the same HTTP origin. Bearer token is never accepted from a URL. API reads do not collect: artifact reads lazily load a bounded private metadata inventory, never source files or report HTML. Work reads load the catalogue producer's saved projection and the covers it names from one configured directory; they collect nothing and write nothing. The three names edits change saved names alone. The preferences save (/api/v1/work/preferences/save) replaces Work's favourites, their order, the list form and the opening tab in AID's private state alone; it stores no catalogue record, thumbnail, token or path, and the catalogue producer remains the only collector and writer of catalogue data. The work refresh POST queues the existing confirmed bundled worker asynchronously with one pending attempt; it never starts a provider and refuses external, none, fixture or unavailable modes. The artifact scan POST explicitly starts the native Go agent-artifacts collector asynchronously (all configured roots or one verified repository within a discover root). The artifact decide POST writes validated lifespan decisions atomically under the private agent-artifacts state lock without touching candidate files. Every POST needs the same-origin Origin header. Private responses are no-store. The local server route (/api/v1/work/local) reads the status of declared or legacy enrolled local servers from AID's separate control supervisor and forwards one strictly typed start or stop action to it; the API executes nothing itself and never starts a supervisor. Setup settings and organization POSTs write only AID's private setup.json and work-organization.json under one shared mutation lock. The separately authenticated fixed source preview/apply routes read bounded registered metadata and apply only explicitly previewed candidate PROJECT.yml and workspace fleet.yml changes. No setup route invokes launchd, the operator or a collector. Directory checks read only registered identities and bounded children of the registered root. Source apply never refreshes, increments private revision, retries or rolls back. External ownership permits preview handoff only."
+    "version": "0.9.0",
+    "description": "Provisional v1. IPv4 loopback only. Host must equal the actual bound authority. Supplied Origin must be the same HTTP origin. Bearer token is never accepted from a URL. API reads do not collect: artifact reads lazily load a bounded private metadata inventory, never source files or report HTML. Work reads load the catalogue producer's saved projection and the covers it names from one configured directory; they collect nothing and write nothing. The three names edits change saved names alone. The preferences save (/api/v1/work/preferences/save) replaces Work's favourites, their order, the list form and the opening tab in AID's private state alone; it stores no catalogue record, thumbnail, token or path, and the catalogue producer remains the only collector and writer of catalogue data. The work refresh POST queues the existing confirmed bundled worker asynchronously with one pending attempt; it never starts a provider and refuses external, none, fixture or unavailable modes. The artifact scan POST explicitly starts the native Go agent-artifacts collector asynchronously (all configured roots or one verified repository within a discover root). The artifact decide POST writes validated lifespan decisions atomically under the private agent-artifacts state lock without touching candidate files. Every POST needs the same-origin Origin header. Private responses are no-store. The local server route (/api/v1/work/local) reads the status of declared or legacy enrolled local servers from AID's separate control supervisor and forwards one strictly typed start or stop action to it; the API executes nothing itself and never starts a supervisor. Setup settings and organization POSTs write only AID's private setup.json and work-organization.json under one shared mutation lock. No setup route invokes launchd, the operator or a collector. Directory checks read only registered identities and bounded children of the registered root."
   },
   "servers": [
     {
@@ -3041,6 +3041,33 @@
         ]
       }
     },
+    "/api/v1/setup/root/survey": {
+      "post": {
+        "operationId": "surveySetupSuggestion",
+        "description": "Counts the Git repositories and linked worktrees below one folder that suggestedRoots offers now. Any other path is refused. The count uses the folder search's limits and a three-second deadline, follows no link, reads no file and writes nothing. At most two counts run at a time; another one answers survey-busy and can be asked for again. Closing the request cancels it.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetupRootValidateRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "The count; a lower bound when partial is true",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetupRootSurvey" } } }
+          },
+          "400": { "description": "bad-request", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "403": { "description": "Unexpected host or origin, or origin-required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "405": { "description": "Method refused, with Allow: POST", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "413": { "description": "body-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "415": { "description": "unsupported-media-type", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "root-unknown: not a current suggestion; or root-changed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetupError" } } } },
+          "500": { "description": "encoding-failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "survey-busy, setup-unavailable or response-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        },
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "name": "Origin", "in": "header", "required": true, "schema": { "type": "string" } }]
+      }
+    },
     "/api/v1/setup/root/register": {
       "post": {
         "operationId": "registerSetupRoot",
@@ -5401,433 +5428,6 @@
         "summary": "Read the running catalogue selection proof"
       }
     },
-    "/api/v1/setup/source/preview": {
-      "post": {
-        "operationId": "previewSetupSource",
-        "description": "Authenticated fixed-target source preview. Same-origin Origin and bearer are checked before any body read. No query, including a bare question mark. Strict JSON at every level: no duplicate, unknown, missing or wrongly typed members. Request limit 65536 bytes; complete JSON response limit 2097152 bytes including newline. Source-only operations do not change private setup revision or refresh the catalogue. Plans only the confirmed candidate PROJECT.yml and workspace fleet.yml through held native authority. At least one project/fleet must be non-null. External confirmed providers allow handoff preview only. Bundled requires the actual matching confirmed selection and live owned worker; desired settings grant no authority. IDs are memory-only, bounded to 32 and expire after ten minutes or restart. Patches contain minimal edited hunks, never raw declarations or absolute paths.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetupSourcePreviewRequest"
-              },
-              "examples": {
-                "projectAndFleet": {
-                  "value": {
-                    "rootId": "rt_AAAAAAAAAAAAAAAAAAAAAA",
-                    "candidateId": "cd_AAAAAAAAAAAAAAAAAAAAAA",
-                    "project": {
-                      "schema": "cag-project/2",
-                      "name": "Example",
-                      "kind": "personal",
-                      "org": "jr",
-                      "hosting": "local",
-                      "phase": "build",
-                      "cadence": "weekly",
-                      "importance": "normal",
-                      "entry": "README.md"
-                    },
-                    "fleet": {
-                      "classification": "project",
-                      "development_state": "active",
-                      "note": "Explicitly registered example",
-                      "work_context": null
-                    }
-                  }
-                },
-                "fleetOnly": {
-                  "value": {
-                    "rootId": "rt_AAAAAAAAAAAAAAAAAAAAAA",
-                    "candidateId": "cd_AAAAAAAAAAAAAAAAAAAAAA",
-                    "project": null,
-                    "fleet": {
-                      "classification": "project",
-                      "development_state": "active",
-                      "note": "Explicitly registered example",
-                      "work_context": null
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Bounded source plan",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourcePreviewResponse"
-                },
-                "examples": {
-                  "bundled": {
-                    "value": {
-                      "previewId": "pv_AAAAAAAAAAAAAAAAAAAAAA",
-                      "expiresAt": "2026-10-16T12:10:00Z",
-                      "applyAllowed": true,
-                      "files": [
-                        {
-                          "target": "PROJECT.yml",
-                          "relativePath": "example/PROJECT.yml",
-                          "digestBefore": null,
-                          "patch": "--- /dev/null\n+++ b/example/PROJECT.yml\n@@ -0,0 +1,1 @@\n+schema: cag-project/2\n"
-                        }
-                      ],
-                      "refusals": []
-                    }
-                  },
-                  "externalHandoff": {
-                    "value": {
-                      "previewId": "pv_AAAAAAAAAAAAAAAAAAAAAA",
-                      "expiresAt": "2026-10-16T12:10:00Z",
-                      "applyAllowed": false,
-                      "files": [
-                        {
-                          "target": "PROJECT.yml",
-                          "relativePath": "example/PROJECT.yml",
-                          "digestBefore": null,
-                          "patch": "--- /dev/null\n+++ b/example/PROJECT.yml\n@@ -0,0 +1,1 @@\n+schema: cag-project/2\n"
-                        }
-                      ],
-                      "refusals": []
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "bad-request: query or strict JSON shape/type/identifier violation at any level",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Bearer token required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Unexpected host or origin, or origin-required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Method refused, with Allow: POST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "preview-drift: captured source or entry/ownership evidence changed during planning; no preview issued and no source bytes published",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "body-limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "unsupported-media-type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "fields-invalid, source-unpatchable, source-unsafe, source-owner, external-owner, root-unknown, root-changed or candidate-unknown",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "source-unavailable, setup-unavailable, preview-capacity or response-limit; no successful preview implied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Origin",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
-    "/api/v1/setup/source/apply": {
-      "post": {
-        "operationId": "applySetupSource",
-        "description": "Authenticated fixed-target source apply. Same-origin Origin and bearer are checked before any body read. No query, including a bare question mark. Strict JSON at every level: no duplicate, unknown, missing or wrongly typed members. Request limit 16384 bytes; complete JSON response limit 16384 bytes including newline. Source-only operations do not change private setup revision or refresh the catalogue. Consumes the server preview before checking or publishing. No caller patches or paths. Revalidates all evidence before writing PROJECT then fleet. Pre-publication drift returns 409 without publication. Per-file failure, partial publication and visible durability uncertainty remain a 200 result envelope with refreshed false. Never retry automatically; regenerate a preview from actual current state. No global transaction or rollback. A lost response does not undo publication; replay returns 410.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetupSourceApplyRequest"
-              },
-              "examples": {
-                "confirmedPreview": {
-                  "value": {
-                    "previewId": "pv_AAAAAAAAAAAAAAAAAAAAAA"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Actual consumed-attempt per-file results, including partial or uncertain publication",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceApplyResponse"
-                },
-                "examples": {
-                  "applied": {
-                    "value": {
-                      "results": [
-                        {
-                          "target": "PROJECT.yml",
-                          "outcome": "applied",
-                          "reason": null,
-                          "visible": true
-                        },
-                        {
-                          "target": "fleet.yml",
-                          "outcome": "applied",
-                          "reason": null,
-                          "visible": true
-                        }
-                      ],
-                      "refreshed": false
-                    }
-                  },
-                  "noop": {
-                    "value": {
-                      "results": [
-                        {
-                          "target": "PROJECT.yml",
-                          "outcome": "applied",
-                          "reason": null,
-                          "visible": false
-                        }
-                      ],
-                      "refreshed": false
-                    }
-                  },
-                  "partial": {
-                    "value": {
-                      "results": [
-                        {
-                          "target": "PROJECT.yml",
-                          "outcome": "applied",
-                          "reason": null,
-                          "visible": true
-                        },
-                        {
-                          "target": "fleet.yml",
-                          "outcome": "failed",
-                          "reason": "write-failed",
-                          "visible": false
-                        }
-                      ],
-                      "refreshed": false
-                    }
-                  },
-                  "uncertain": {
-                    "value": {
-                      "results": [
-                        {
-                          "target": "PROJECT.yml",
-                          "outcome": "failed",
-                          "reason": "durability-uncertain",
-                          "visible": true
-                        },
-                        {
-                          "target": "fleet.yml",
-                          "outcome": "refused",
-                          "reason": "earlier-file-failed",
-                          "visible": false
-                        }
-                      ],
-                      "refreshed": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "bad-request: query or strict JSON shape/type/identifier violation at any level",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Bearer token required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Unexpected host or origin, or origin-required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Method refused, with Allow: POST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "preview-drift: no bytes published by this attempt",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "body-limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "unsupported-media-type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "fields-invalid, source-unpatchable, source-unsafe, source-owner, external-owner, root-unknown, root-changed or candidate-unknown",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "source-unavailable, setup-unavailable, preview-capacity or response-limit; no successful preview implied",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "preview-expired: unknown, expired or consumed confirmation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupSourceError"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Origin",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
     "/api/v1/setup/checkouts/main": {
       "post": {
         "operationId": "selectSetupMainFolder",
@@ -6038,6 +5638,7 @@
     "/api/v1/auth/claim": {
       "post": {
         "summary": "Claim the origin-scoped session key once after /auth/bootstrap sets the HttpOnly session cookie",
+        "description": "With publicKey the browser is enrolled: its session lasts 30 days after the last use and at most 90 days, and survives a restart of the dashboard through /api/v1/auth/challenge and /api/v1/auth/resume. Without publicKey the session lasts at most 24 hours and ends with the process.",
         "parameters": [
           {
             "name": "Origin",
@@ -6060,6 +5661,10 @@
                 "properties": {
                   "claim": {
                     "type": "string"
+                  },
+                  "publicKey": {
+                    "type": "string",
+                    "description": "Unpadded base64url of the browser's uncompressed P-256 public key (65 bytes)"
                   }
                 },
                 "additionalProperties": false
@@ -6074,6 +5679,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthClaimResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or public key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6103,7 +5718,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "summary": "Revoke the active loopback session cookie",
+        "summary": "Revoke this browser's session, in memory and on disk",
         "security": [
           {
             "bearerAuth": []
@@ -6151,8 +5766,304 @@
               }
             }
           },
+          "503": {
+            "description": "session-revocation-not-saved: the sign-in may return after a restart; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Encoding failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/challenge": {
+      "post": {
+        "summary": "Start resuming a signed-in browser after a restart: issue a single-use challenge for its signing key",
+        "description": "Requires the HttpOnly session cookie of an enrolled session. The challenge belongs to that session, lives in this process only and expires after 30 seconds. proof is HMAC-SHA256 under the serverKey from the claim over 'aid-session-challenge-v1', the nonce and the challenge, joined by newlines. The browser signs only after checking it. It does not reveal a live relay.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nonce"
+                ],
+                "properties": {
+                  "nonce": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "32 fresh random bytes as unpadded base64url"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Challenge issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthChallengeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed nonce",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live enrolled session for this cookie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate-limited: too many attempts for this session; retry after one second",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Randomness unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/resume": {
+      "post": {
+        "summary": "Finish resuming: exchange a signed challenge for a new origin-scoped session key",
+        "description": "The signature is ECDSA P-256 with SHA-256 over 'aid-session-resume-v1', the exact authority (127.0.0.1:PORT) and the challenge, joined by newlines, as base64url of the 64-byte r||s form. The challenge is spent whether or not the signature is valid. Earlier session keys of the same browser stay valid until the process ends.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "challenge",
+                  "signature"
+                ],
+                "properties": {
+                  "challenge": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "New origin-scoped session key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthClaimResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unknown session, spent or expired challenge, or invalid signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate-limited: too many attempts for this session; retry after one second",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Randomness unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/revoke-all": {
+      "post": {
+        "summary": "Sign out every browser (used by aid open --revoke-all)",
+        "description": "Authenticated only by an HMAC-SHA256 proof of the permanent token, which is never sent. Browser sessions and bearer headers are refused. Also cancels sign-ins under way.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nonce",
+                  "timestamp",
+                  "proof"
+                ],
+                "properties": {
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "proof": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Every session revoked, in memory and on disk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthRevokeAllResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, stale, replayed or invalid proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or foreign Origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Encoding failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "session-revocation-not-saved: sessions ended in this process, but the saved file could not be replaced",
             "content": {
               "application/json": {
                 "schema": {
@@ -6185,7 +6096,7 @@
         ],
         "responses": {
           "303": {
-            "description": "Session cookie set; redirecting to /"
+            "description": "Session cookie set for 24 hours; redirecting to /. Enrolling a public key through /api/v1/auth/claim extends it to 90 days"
           },
           "400": {
             "description": "Malformed bootstrap request",
@@ -6258,18 +6169,61 @@
         "properties": {
           "sessionKey": {
             "type": "string"
+          },
+          "serverKey": {
+            "type": "string",
+            "description": "Present when publicKey was enrolled: the HMAC-SHA256 key that checks this server's challenge proofs"
+          }
+        }
+      },
+      "AuthChallengeResponse": {
+        "type": "object",
+        "required": [
+          "challenge",
+          "proof"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "proof": {
+            "type": "string",
+            "description": "Proof over the request's nonce that this server holds the permanent token"
+          }
+        }
+      },
+      "AuthRevokeAllResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "proof"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "proof": {
+            "type": "string",
+            "description": "HMAC-SHA256 proof that the answering server holds the permanent token"
           }
         }
       },
       "AuthLogoutResponse": {
         "type": "object",
         "required": [
-          "ok"
+          "ok",
+          "cookieRevoked"
         ],
         "additionalProperties": false,
         "properties": {
           "ok": {
             "type": "boolean"
+          },
+          "cookieRevoked": {
+            "type": "boolean",
+            "description": "True when the session of the cookie sent with this request ended, not only an older one of the same browser"
           }
         }
       },
@@ -7171,7 +7125,7 @@
           "version": {
             "type": "string",
             "enum": [
-              "0.1.0"
+              "0.9.0"
             ]
           },
           "revision": {
@@ -13657,7 +13611,8 @@
             "type": "string",
             "maxLength": 256,
             "x-max-utf8-bytes": 256,
-            "minLength": 1
+            "minLength": 1,
+            "description": "The declared ID of the server. The value .aid.yml, which no server can declare, marks a project manifest that offers no controls: its label is the file name, or a fixed phrase when the project folder itself could not be opened, its reason source_unavailable, its one note a fixed sentence that says why, and neither action is offered."
           },
           "label": {
             "type": "string",
@@ -13889,6 +13844,7 @@
           "revision-conflict",
           "revision-limit",
           "setup-unavailable",
+          "survey-busy",
           "setup-write-failed",
           "setup-write-uncertain",
           "response-limit",
@@ -13916,18 +13872,9 @@
           "root-overlap",
           "folder-exists",
           "folder-unknown",
-          "folder-limit",
-          "fields-invalid",
-          "source-unpatchable",
-          "source-unavailable",
-          "source-unsafe",
-          "source-owner",
-          "external-owner",
-          "preview-drift",
-          "preview-expired",
-          "preview-capacity"
+          "folder-limit"
         ],
-        "description": "The error codes of the setup routes besides the general ones. 400 bad-request. 403 origin-required. 413 body-limit. 415 unsupported-media-type. 409 revision-conflict, revision-limit. 422 the operation-specific codes listed per route; root-refused, catalogue-refused and candidate-refused carry a reason. 503 setup-unavailable, setup-write-failed (nothing changed), setup-write-uncertain (the new content is visible but its durability is not known; neither success nor an unchanged store may be claimed) and response-limit. Source routes: 409 preview-drift; 410 preview-expired (unknown, expired or consumed); 422 fields-invalid, source-unpatchable, source-unsafe, source-owner, external-owner and existing root/candidate refusals; 503 source-unavailable, setup-unavailable or preview-capacity."
+        "description": "The error codes of the setup routes besides the general ones. 400 bad-request. 403 origin-required. 413 body-limit. 415 unsupported-media-type. 409 revision-conflict, revision-limit. 422 the operation-specific codes listed per route; root-refused, catalogue-refused and candidate-refused carry a reason. 503 setup-unavailable, setup-write-failed (nothing changed), setup-write-uncertain (the new content is visible but its durability is not known; neither success nor an unchanged store may be claimed) and response-limit. The count of a suggested folder: 503 survey-busy while two others run."
       },
       "SetupError": {
         "type": "object",
@@ -14969,6 +14916,17 @@
           }
         }
       },
+      "SetupRootSurvey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "repositories", "partial"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "x-max-utf8-bytes": 1024 },
+          "repositories": { "type": "integer", "minimum": 0 },
+          "partial": { "type": "boolean" }
+        },
+        "description": "Git checkouts seen below one suggested folder. partial means a limit ended the count or a folder could not be read, so repositories is a lower bound."
+      },
       "SetupRootRegisterRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -15870,412 +15828,6 @@
           },
           "workerOwned": {
             "type": "boolean"
-          }
-        }
-      },
-      "SetupSourceProject": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "schema",
-          "name",
-          "kind",
-          "org",
-          "hosting",
-          "phase",
-          "cadence",
-          "importance",
-          "entry"
-        ],
-        "properties": {
-          "schema": {
-            "type": "string",
-            "enum": [
-              "cag-project/2"
-            ]
-          },
-          "name": {
-            "type": "string",
-            "minLength": 1
-          },
-          "kind": {
-            "enum": [
-              "client-website",
-              "client-app",
-              "internal-tool",
-              "internal-website",
-              "oss-extension",
-              "personal",
-              "campaign",
-              "infra"
-            ],
-            "type": "string"
-          },
-          "org": {
-            "enum": [
-              "connecta",
-              "jr"
-            ],
-            "type": "string"
-          },
-          "hosting": {
-            "enum": [
-              "github",
-              "gitlab",
-              "bitbucket",
-              "local"
-            ],
-            "type": "string"
-          },
-          "phase": {
-            "enum": [
-              "idea",
-              "setup",
-              "build",
-              "launch",
-              "maintain",
-              "sunset",
-              "archived"
-            ],
-            "type": "string"
-          },
-          "cadence": {
-            "enum": [
-              "daily",
-              "weekly",
-              "monthly",
-              "dormant-ok"
-            ],
-            "type": "string"
-          },
-          "importance": {
-            "enum": [
-              "high",
-              "normal",
-              "low"
-            ],
-            "type": "string"
-          },
-          "entry": {
-            "type": "string",
-            "description": "Repo-relative path an agent reads first when diving in."
-          }
-        }
-      },
-      "SetupSourceFleet": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "classification",
-          "development_state",
-          "note",
-          "work_context"
-        ],
-        "properties": {
-          "classification": {
-            "type": "string",
-            "enum": [
-              "project",
-              "reference"
-            ]
-          },
-          "development_state": {
-            "type": "string",
-            "enum": [
-              "active",
-              "maintenance",
-              "paused",
-              "retired"
-            ]
-          },
-          "note": {
-            "type": "string",
-            "minLength": 1
-          },
-          "work_context": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "customer",
-                  "agency_internal",
-                  "personal",
-                  "mixed",
-                  "unknown"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
-      "SetupSourcePreviewRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "rootId",
-          "candidateId",
-          "project",
-          "fleet"
-        ],
-        "properties": {
-          "rootId": {
-            "type": "string",
-            "pattern": "^rt_[A-Za-z0-9_-]{21}[AQgw]$"
-          },
-          "candidateId": {
-            "type": "string",
-            "pattern": "^cd_[A-Za-z0-9_-]{21}[AQgw]$"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetupSourceProject"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "fleet": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetupSourceFleet"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "allOf": [
-          {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "project": {
-                    "$ref": "#/components/schemas/SetupSourceProject"
-                  }
-                }
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "fleet": {
-                    "$ref": "#/components/schemas/SetupSourceFleet"
-                  }
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "SetupSourceApplyRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "previewId"
-        ],
-        "properties": {
-          "previewId": {
-            "type": "string",
-            "pattern": "^pv_[A-Za-z0-9_-]{21}[AQgw]$"
-          }
-        }
-      },
-      "SetupSourceTarget": {
-        "type": "string",
-        "enum": [
-          "PROJECT.yml",
-          "fleet.yml"
-        ]
-      },
-      "SetupSourceResultReason": {
-        "type": "string",
-        "enum": [
-          "write-failed",
-          "mode-failed",
-          "sync-failed",
-          "publish-failed",
-          "durability-uncertain",
-          "preview-drift",
-          "earlier-file-failed"
-        ]
-      },
-      "SetupSourcePreviewFile": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "target",
-          "relativePath",
-          "digestBefore",
-          "patch"
-        ],
-        "properties": {
-          "target": {
-            "$ref": "#/components/schemas/SetupSourceTarget"
-          },
-          "relativePath": {
-            "type": "string",
-            "maxLength": 1040
-          },
-          "digestBefore": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^[a-f0-9]{64}$"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "patch": {
-            "type": "string"
-          }
-        }
-      },
-      "SetupSourcePreviewResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "previewId",
-          "expiresAt",
-          "applyAllowed",
-          "files",
-          "refusals"
-        ],
-        "properties": {
-          "previewId": {
-            "type": "string",
-            "pattern": "^pv_[A-Za-z0-9_-]{21}[AQgw]$"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "applyAllowed": {
-            "type": "boolean"
-          },
-          "files": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 2,
-            "items": {
-              "$ref": "#/components/schemas/SetupSourcePreviewFile"
-            }
-          },
-          "refusals": {
-            "type": "array",
-            "maxItems": 0,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "target",
-                "reason"
-              ],
-              "properties": {
-                "target": {
-                  "$ref": "#/components/schemas/SetupSourceTarget"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              }
-            }
-          }
-        }
-      },
-      "SetupSourceResult": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "target",
-          "outcome",
-          "reason",
-          "visible"
-        ],
-        "properties": {
-          "target": {
-            "$ref": "#/components/schemas/SetupSourceTarget"
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "applied",
-              "refused",
-              "failed"
-            ]
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetupSourceResultReason"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "visible": {
-            "type": "boolean"
-          }
-        },
-        "description": "visible means this attempt published bytes, even if subsequently changed. A no-op is applied with null reason and visible false. Durability uncertainty is failed with durability-uncertain and visible true. No rollback or automatic replay."
-      },
-      "SetupSourceApplyResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "results",
-          "refreshed"
-        ],
-        "properties": {
-          "results": {
-            "type": "array",
-            "minItems": 1,
-            "maxItems": 2,
-            "items": {
-              "$ref": "#/components/schemas/SetupSourceResult"
-            }
-          },
-          "refreshed": {
-            "type": "boolean",
-            "enum": [
-              false
-            ]
-          }
-        }
-      },
-      "SetupSourceError": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "error"
-        ],
-        "properties": {
-          "error": {
-            "type": "string",
-            "enum": [
-              "setup-unavailable",
-              "response-limit",
-              "root-unknown",
-              "root-changed",
-              "candidate-unknown",
-              "fields-invalid",
-              "source-unpatchable",
-              "source-unavailable",
-              "source-unsafe",
-              "source-owner",
-              "external-owner",
-              "preview-drift",
-              "preview-expired",
-              "preview-capacity"
-            ]
           }
         }
       },

@@ -84,9 +84,6 @@ type Config struct {
 	Now     func() time.Time
 	// Deadline bounds one binding check; zero is CheckDeadline.
 	Deadline time.Duration
-	// Source is explicit application authority for metadata authoring. Absent
-	// dependencies deny authoring, including in ordinary fixture mode.
-	Source *SourceDependencies
 }
 
 func (c *Config) defaults() {
@@ -115,7 +112,7 @@ type Store struct {
 
 	candidates candidates
 	checker    checker
-	previews   map[string]*sourcePlan // guarded by mutation, never persisted
+	surveys    atomic.Int32 // counts of suggested folders in flight
 }
 
 func (s *Store) running() Running {
@@ -219,7 +216,7 @@ func (s *Store) view() View {
 func (s *Store) Close() {
 	s.mutation.Lock()
 	defer s.mutation.Unlock()
-	s.core.Close(func() { s.previews = nil })
+	s.core.Close(nil)
 }
 
 // Exclusive runs fn under the mutation lock shared with the Work
@@ -317,10 +314,32 @@ func (s *Store) ValidateRoot(input string) (canonical *string, refusal string) {
 	return &path, refusal
 }
 
+// MaxSuggestions bounds the suggested workspace folders of one answer.
+const MaxSuggestions = 6
+
+// suggestedNames are common project folders directly below the home folder.
+// Documents, Desktop and Downloads are left out on purpose: macOS asks the
+// user for permission when a program reads them.
+var suggestedNames = []string{"Developer", "dev", "Projects", "projects", "code", "src", "repos", "git", "workspace"}
+
 // SuggestedRoots checks only common workspace locations against the same policy
 // as ValidateRoot. Compare filesystem identities because two names on APFS
 // can identify the same directory.
 func (s *Store) SuggestedRoots(workspace Workspace) []string {
+	var paths []string
+	for _, suggestion := range s.suggestedRootProofs(workspace) {
+		paths = append(paths, suggestion.path)
+	}
+	return paths
+}
+
+// suggestedRoot is a suggestion with the proof its check accepted.
+type suggestedRoot struct {
+	path  string
+	proof Proof
+}
+
+func (s *Store) suggestedRootProofs(workspace Workspace) []suggestedRoot {
 	home, err := s.config.Platform.Home()
 	if err != nil || !filepath.IsAbs(home) {
 		return nil
@@ -330,8 +349,11 @@ func (s *Store) SuggestedRoots(workspace Workspace) []string {
 		return nil
 	}
 	seen := make(map[Evidence]bool)
-	var suggestions []string
-	for _, name := range []string{"Developer", "dev", "Projects", "projects", "code", "src"} {
+	var suggestions []suggestedRoot
+	for _, name := range suggestedNames {
+		if len(suggestions) == MaxSuggestions {
+			break
+		}
 		path, proof, refusal := CheckRoot(filepath.Join(home, name), s.config.Platform, s.config.Policy)
 		if refusal != "" || seen[proof.Evidence()] {
 			continue
@@ -343,7 +365,7 @@ func (s *Store) SuggestedRoots(workspace Workspace) []string {
 		}) {
 			continue
 		}
-		suggestions = append(suggestions, path)
+		suggestions = append(suggestions, suggestedRoot{path: path, proof: proof})
 	}
 	return suggestions
 }
@@ -1608,6 +1630,181 @@ var searchSkipNames = map[string]bool{
 	".vscode":      true,
 }
 
+// walkedFolder is one folder a bounded walk reached. depth is 1 directly below
+// the folder the walk started in.
+type walkedFolder struct {
+	child    Child
+	path     string
+	relParts []string
+	relPath  string
+	depth    int
+}
+
+// walkFolders visits the folders below one proven directory breadth first. It
+// never follows a link, never reads a file, honors the context and stays within
+// the search budgets. visit decides whether the walk enters a folder, and ends
+// it with more false. truncated reports that a limit left folders unvisited,
+// incomplete that a folder could not be read or lies outside what AID enters
+// (another owner or volume), so what is below it is unknown.
+func (s *Store) walkFolders(ctx context.Context, start string, evidence Evidence, skip func(name string) bool, visit func(walkedFolder) (descend, more bool)) (truncated, incomplete bool, err error) {
+	type queueItem struct {
+		path     string
+		relParts []string
+		expect   Evidence
+		depth    int
+	}
+	type contextLister interface {
+		ListContext(ctx context.Context, path string, expect Evidence, limit int) ([]Child, bool, error)
+	}
+	ctxLister, _ := s.config.Platform.(contextLister)
+	queue := []queueItem{{path: start, expect: evidence}}
+	uid := s.config.Platform.UID()
+	visited, inspected := 0, 0
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return truncated, incomplete, ErrUnavailable
+		}
+		item := queue[0]
+		queue = queue[1:]
+		if visited >= searchMaxVisited || inspected >= searchMaxInspected {
+			return true, incomplete, nil
+		}
+		visited++
+		limit := min(DirectoryEntries, searchMaxInspected-inspected)
+		var children []Child
+		var more bool
+		if ctxLister != nil {
+			children, more, err = ctxLister.ListContext(ctx, item.path, item.expect, limit)
+		} else {
+			children, more, err = s.config.Platform.List(item.path, item.expect, limit)
+		}
+		if err != nil {
+			if errors.Is(err, ErrUnavailable) && ctx.Err() != nil {
+				return truncated, incomplete, ErrUnavailable
+			}
+			if item.depth == 0 {
+				return truncated, incomplete, ErrRootChanged
+			}
+			incomplete = true
+			continue
+		}
+		truncated = truncated || more
+		sort.Slice(children, func(i, j int) bool { return children[i].Name < children[j].Name })
+		for _, child := range children {
+			if ctx.Err() != nil {
+				return truncated, incomplete, ErrUnavailable
+			}
+			if inspected >= searchMaxInspected {
+				return true, incomplete, nil
+			}
+			inspected++
+			if skip(child.Name) {
+				continue
+			}
+			if refusal := childRefusal(child, uid, item.expect.Device); refusal != "" {
+				incomplete = incomplete || child.Unreadable || refusal == OmitNotOwned || refusal == OmitMountPoint
+				continue
+			}
+			relParts := append(slices.Clone(item.relParts), child.Name)
+			relPath := strings.Join(relParts, "/")
+			if _, valid := RelativePath(relPath); !valid {
+				incomplete = true
+				continue
+			}
+			folder := walkedFolder{child: child, path: strings.TrimSuffix(item.path, "/") + "/" + child.Name, relParts: relParts, relPath: relPath, depth: item.depth + 1}
+			descend, proceed := visit(folder)
+			if !proceed {
+				return true, incomplete, nil
+			}
+			if !descend {
+				continue
+			}
+			if len(queue) >= searchMaxQueue || visited+len(queue) >= searchMaxVisited {
+				truncated = true
+				continue
+			}
+			queue = append(queue, queueItem{path: folder.path, relParts: relParts, depth: folder.depth,
+				expect: Evidence{Device: child.Device, Inode: child.Inode, Birth: birthText(child.Birth)}})
+		}
+	}
+	return truncated, incomplete, nil
+}
+
+// surveySkipNames are the folder names bundled discovery does not enter, so a
+// count made before a folder is chosen agrees with the projects listed after.
+var surveySkipNames = map[string]bool{".git": true, ".idea": true, ".vscode": true, ".cache": true, ".next": true, ".nuxt": true, ".output": true,
+	"node_modules": true, "vendor": true, "dist": true, "build": true, "var": true, ".venv": true, "coverage": true, "tmp": true, "temp": true}
+
+// surveyDeadline bounds one count of a suggested folder, and maxSurveys how
+// many run at the same time for all pages together.
+const (
+	surveyDeadline = 3 * time.Second
+	maxSurveys     = 2
+)
+
+// Survey is the number of Git checkouts (repositories and linked worktrees)
+// seen below one suggested folder. Partial means a limit ended the count or a
+// folder could not be read, so the number is a lower bound.
+type Survey struct {
+	Path         string `json:"path"`
+	Repositories int    `json:"repositories"`
+	Partial      bool   `json:"partial"`
+}
+
+// SurveySuggestion counts Git checkouts below a folder SuggestedRoots offers
+// now. Any other path is refused: this is no way to probe the filesystem. It
+// uses the folder search's walk and budgets, reads no file and writes nothing.
+// A cancelled request ends the count without an answer, and a count beyond
+// maxSurveys is refused at once.
+func (s *Store) SurveySuggestion(ctx context.Context, path string) (Survey, error) {
+	if s.surveys.Add(1) > maxSurveys {
+		s.surveys.Add(-1)
+		return Survey{}, ErrSurveyBusy
+	}
+	defer s.surveys.Add(-1)
+	view := s.View()
+	if view.Setup == nil || ctx.Err() != nil {
+		return Survey{}, ErrUnavailable
+	}
+	suggestions := s.suggestedRootProofs(view.Setup.Workspace)
+	index := slices.IndexFunc(suggestions, func(r suggestedRoot) bool { return r.path == path })
+	if index < 0 {
+		return Survey{}, ErrRootUnknown
+	}
+	// The folder must still be the one the suggestion's check accepted.
+	proof, git, _, err := s.config.Platform.InspectMarkers(path)
+	if err != nil || proof.Evidence() != suggestions[index].proof.Evidence() || proofRefusal(proof, s.config.Platform.UID()) != "" {
+		return Survey{}, ErrRootChanged
+	}
+	out := Survey{Path: path}
+	if git {
+		out.Repositories = 1
+		return out, nil
+	}
+	bounded, cancel := context.WithTimeout(ctx, surveyDeadline)
+	defer cancel()
+	deep := false
+	truncated, incomplete, err := s.walkFolders(bounded, path, proof.Evidence(), func(name string) bool { return surveySkipNames[name] }, func(f walkedFolder) (bool, bool) {
+		if f.child.Git {
+			out.Repositories++
+			return false, true
+		}
+		if f.depth >= searchMaxDepth {
+			deep = true
+			return false, true
+		}
+		return true, true
+	})
+	// Only the deadline leaves a usable lower bound. A cancelled request and a
+	// folder that changed do not, even when the deadline passed as well.
+	timedOut := errors.Is(err, ErrUnavailable) && ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded)
+	if err != nil && !timedOut {
+		return Survey{}, err
+	}
+	out.Partial = truncated || incomplete || deep || timedOut
+	return out, nil
+}
+
 // Search recursively walks a registered root via Platform.List (bounded depth,
 // directory/queue/inspection budget, and result count; honors request context;
 // never follows symlinks or reads files) and returns folders whose relative
@@ -1645,120 +1842,32 @@ func (s *Store) Search(ctx context.Context, rootID, query string) (SearchResult,
 		}
 	}
 
-	type queueItem struct {
-		path     string
-		relParts []string
-		expect   Evidence
-		depth    int
-	}
-	queue := []queueItem{{path: root.Path, expect: root.Evidence, depth: 0}}
-	uid := s.config.Platform.UID()
-	visited := 0
-	inspected := 0
-	truncated := false
 	results := []SearchEntry{}
-
-	type contextLister interface {
-		ListContext(ctx context.Context, path string, expect Evidence, limit int) ([]Child, bool, error)
-	}
-	ctxLister, _ := s.config.Platform.(contextLister)
-
-	for len(queue) > 0 {
-		if ctx.Err() != nil {
-			return SearchResult{}, ErrUnavailable
+	skip := func(name string) bool { return searchSkipNames[name] || strings.HasPrefix(name, ".") }
+	truncated, _, err := s.walkFolders(ctx, root.Path, root.Evidence, skip, func(f walkedFolder) (descend, more bool) {
+		if lowerQuery == "" || strings.Contains(strings.ToLower(f.relPath), lowerQuery) {
+			if len(results) >= searchMaxResults {
+				return false, false
+			}
+			rec := entryRecord(rows, ok, f.path)
+			registered := rec != nil && boundKeys[rec.RecordKey]
+			results = append(results, SearchEntry{
+				RootID:       root.RootID,
+				RelativePath: f.relPath,
+				Display:      Display(f.relPath),
+				Markers:      markers(f.child.Git, f.child.ProjectYML),
+				Explicit:     explicitSet[f.path],
+				Registered:   registered,
+				Record:       rec,
+			})
 		}
-		item := queue[0]
-		queue = queue[1:]
-		if visited >= searchMaxVisited || inspected >= searchMaxInspected {
-			truncated = true
-			break
-		}
-		visited++
-		remaining := searchMaxInspected - inspected
-		listLimit := DirectoryEntries
-		if remaining < listLimit {
-			listLimit = remaining
-		}
-		var children []Child
-		var more bool
-		var err error
-		if ctxLister != nil {
-			children, more, err = ctxLister.ListContext(ctx, item.path, item.expect, listLimit)
-		} else {
-			children, more, err = s.config.Platform.List(item.path, item.expect, listLimit)
-		}
-		if err != nil {
-			if errors.Is(err, ErrUnavailable) && ctx.Err() != nil {
-				return SearchResult{}, ErrUnavailable
-			}
-			if item.depth == 0 {
-				return SearchResult{}, ErrRootChanged
-			}
-			continue
-		}
-		if more {
-			truncated = true
-		}
-		sort.Slice(children, func(i, j int) bool { return children[i].Name < children[j].Name })
-		for _, child := range children {
-			if ctx.Err() != nil {
-				return SearchResult{}, ErrUnavailable
-			}
-			if inspected >= searchMaxInspected {
-				truncated = true
-				break
-			}
-			inspected++
-			if childRefusal(child, uid, item.expect.Device) != "" {
-				continue
-			}
-			if searchSkipNames[child.Name] || strings.HasPrefix(child.Name, ".") {
-				continue
-			}
-			relParts := append(slices.Clone(item.relParts), child.Name)
-			relPath := strings.Join(relParts, "/")
-			if _, valid := RelativePath(relPath); !valid {
-				continue
-			}
-			fullPath := strings.TrimSuffix(item.path, "/") + "/" + child.Name
-			childEvidence := Evidence{Device: child.Device, Inode: child.Inode, Birth: birthText(child.Birth)}
-			matched := lowerQuery == "" || strings.Contains(strings.ToLower(relPath), lowerQuery)
-			if matched {
-				if len(results) >= searchMaxResults {
-					truncated = true
-					break
-				}
-				rec := entryRecord(rows, ok, fullPath)
-				registered := rec != nil && boundKeys[rec.RecordKey]
-				results = append(results, SearchEntry{
-					RootID:       root.RootID,
-					RelativePath: relPath,
-					Display:      Display(relPath),
-					Markers:      markers(child.Git, child.ProjectYML),
-					Explicit:     explicitSet[fullPath],
-					Registered:   registered,
-					Record:       rec,
-				})
-			}
-			// Do not descend into a Git repository's internal subdirectories
-			// unless searching by query (monorepo/nested checkouts still reachable
-			// up to searchMaxDepth, while keeping top-level browse clean).
-			if item.depth+1 < searchMaxDepth && (!child.Git || lowerQuery != "") {
-				if len(queue) >= searchMaxQueue || visited+len(queue) >= searchMaxVisited {
-					truncated = true
-				} else {
-					queue = append(queue, queueItem{
-						path:     fullPath,
-						relParts: relParts,
-						expect:   childEvidence,
-						depth:    item.depth + 1,
-					})
-				}
-			}
-		}
-		if (len(results) >= searchMaxResults || inspected >= searchMaxInspected) && truncated {
-			break
-		}
+		// Do not descend into a Git repository's internal subdirectories
+		// unless searching by query (monorepo/nested checkouts still reachable
+		// up to searchMaxDepth, while keeping top-level browse clean).
+		return f.depth < searchMaxDepth && (!f.child.Git || lowerQuery != ""), true
+	})
+	if err != nil {
+		return SearchResult{}, err
 	}
 	sort.Slice(results, func(i, j int) bool { return results[i].RelativePath < results[j].RelativePath })
 	return SearchResult{

@@ -119,6 +119,9 @@ type Installed struct {
 	// source is set on a record derived from a project declaration. Such a
 	// record lives in memory only: it is never stored and never enrolled.
 	source *sourceSpec
+	// problem is the fixed note of a project manifest that offers no
+	// controls. Such a record is shown only; see manifestProblem.
+	problem string
 }
 
 var (

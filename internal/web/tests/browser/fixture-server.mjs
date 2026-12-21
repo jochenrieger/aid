@@ -69,5 +69,5 @@ export async function fixtureServer(t, root) {
 
   // Only this instance's synthetic credential is read, and it is never logged.
   const token = (await readFile(join(state, "auth.token"), "utf8")).trim();
-  return { base, token };
+  return { base, token, binary };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   validateSnapshot, validateHistory, DataError, safe, unknown, records, filtered, effectiveFreshness, freshnessLabel,
-  coverageLabel, correlationPresentation, sourceMessage, countLabel, projectState, projectDerived, projectActive, workingDirectory, targetDirectory, address, timestamp, age, duration,
+  coverageLabel, correlationPresentation, sourceMessage, countLabel, projectState, projectUndecided, projectDerived, projectActive, workingDirectory, targetDirectory, address, timestamp, age, duration,
   missingSelectionMessage, continuesProcessGroup, exposurePresentation, addressParts, hostPort, sourceTone, recordTone,
   containerState, containerHealth, containerPort, containerPortsMessage,
   DEFINITION_ISSUES, definitionPresentation, definitionPresence, definitionIssueLabels
@@ -140,49 +140,49 @@ test("definition presentation distinguishes unspecified declarations from unread
   const raw = definition();
   let fields = definitionPresentation(raw);
   for (const key of ["disabled", "interval", "calendar", "runAtLoad", "keepAlive"]) assert.equal(fields[key], "Not specified");
-  assert.equal(fields.summary, "No listed interval or calendar timer");
+  assert.equal(fields.summary, "No interval or calendar schedule");
   for (const extra of [{ definitionPresent: null }, { issues: ["definition-binary-unsupported"] }, { issues: ["definition-malformed"] }]) {
     fields = definitionPresentation({ ...raw, ...extra });
     for (const key of ["disabled", "interval", "calendar", "runAtLoad", "keepAlive"]) assert.match(fields[key], /^Unknown:/);
-    assert.equal(fields.summary, "Timer declarations unknown");
+    assert.equal(fields.summary, "Schedule unknown");
   }
   fields = definitionPresentation({ ...raw, issues: ["definition-disabled-invalid", "definition-start-interval-invalid"] });
-  assert.match(fields.disabled, /^Unknown: supplied declaration is invalid/);
+  assert.match(fields.disabled, /^Unknown: the setting is invalid/);
   assert.match(fields.interval, /^Unknown:/);
   assert.equal(fields.runAtLoad, "Not specified", "one invalid field does not invent problems in other fields");
   fields = definitionPresentation({ ...raw, disabled: true, runAtLoad: false, startInterval: 1,
     startCalendarInterval: [{ minute: null, hour: null, day: null, weekday: 7, month: null }],
     keepAlive: { kind: "conditional", value: null, conditions: ["SuccessfulExit", "NetworkState"], omitted: true } });
-  assert.equal(fields.disabled, "Yes, as declared");
-  assert.equal(fields.runAtLoad, "No, as declared");
-  assert.match(fields.interval, /Every 1 second, as declared/);
+  assert.equal(fields.disabled, "Yes, as set in the job file");
+  assert.equal(fields.runAtLoad, "No, as set in the job file");
+  assert.match(fields.interval, /^Every 1 second$/);
   assert.match(fields.calendar, /Minute any \(wildcard\).*Weekday 7/);
-  assert.match(fields.keepAlive, /Successful-exit condition.*unimplemented.*values are omitted.*Other condition kinds are omitted/);
+  assert.match(fields.keepAlive, /Last exit was successful.*not implemented by macOS.*values are not shown.*Other conditions are not shown/);
   for (const key of ["loaded", "runtimePID", "effectiveEnabled", "nextRun"]) assert.match(fields[key], /^Unknown:/);
-  assert.equal(definitionPresentation({ ...raw, startCalendarInterval: [] }).calendar, "No calendar entries declared");
-  assert.equal(definitionPresentation({ ...raw, keepAlive: { kind: "boolean", value: false, conditions: [], omitted: false } }).keepAlive, "No, as declared");
+  assert.equal(definitionPresentation({ ...raw, startCalendarInterval: [] }).calendar, "No calendar entries");
+  assert.equal(definitionPresentation({ ...raw, keepAlive: { kind: "boolean", value: false, conditions: [], omitted: false } }).keepAlive, "No, as set in the job file");
 });
 
 test("definition presence, empty coverage and missing selections never turn stale or partial observations into absence", () => {
   const data = snapshot(), source = data.sources[4], raw = data.launchdDefinitions[0];
   const record = records(data, "scheduled").find(record => record.id === raw.id);
-  assert.equal(definitionPresence(raw, source, context()), "Definition read");
-  assert.equal(definitionPresence({ ...raw, definitionPresent: null }, source, context()), "Presence unknown");
-  assert.match(missingSelectionMessage(record, source, context()), /Not included in this partial observation/);
+  assert.equal(definitionPresence(raw, source, context()), "Job file read");
+  assert.equal(definitionPresence({ ...raw, definitionPresent: null }, source, context()), "Unknown whether the file is there");
+  assert.match(missingSelectionMessage(record, source, context()), /Not in the latest reading, which was incomplete/);
   for (const availability of ["initializing", "partial", "unavailable", "unsupported", "out-of-scope"]) {
     source.availability = availability;
-    assert.doesNotMatch(sourceMessage(source, "live", "definitions", context()), /^No definitions/);
-    assert.match(missingSelectionMessage(record, source, context()), /presence is unknown/);
+    assert.doesNotMatch(sourceMessage(source, "live", "definitions", context()), /^No job files found/);
+    assert.match(missingSelectionMessage(record, source, context()), availability === "partial" ? /which was incomplete, so the job file may still be there/ : /cannot tell whether the job file is still there/);
   }
   Object.assign(source, { availability: "ok", complete: true });
-  assert.match(sourceMessage(source, "live", "definitions", context()), /No candidate files observed.*does not establish loaded jobs elsewhere/);
-  assert.match(missingSelectionMessage(record, source, context()), /current complete definitions observation/);
+  assert.match(sourceMessage(source, "live", "definitions", context()), /No job files found.*Jobs defined elsewhere are not listed here/);
+  assert.match(missingSelectionMessage(record, source, context()), /not in the current complete reading\. A job loaded from elsewhere may still exist/);
   for (const ctx of [context(START + source.ttlMillis + 1), context(START, true)]) {
-    assert.match(definitionPresence(raw, source, ctx), /current presence unknown/);
-    assert.match(missingSelectionMessage(record, source, ctx), /presence is unknown/);
+    assert.match(definitionPresence(raw, source, ctx), /unknown whether it is still there/);
+    assert.match(missingSelectionMessage(record, source, ctx), /cannot tell whether the job file is still there/);
   }
   source.availability = "unavailable";
-  assert.match(definitionPresence(raw, source, context()), /current presence unknown/, "availability qualifies retained fresh timestamps");
+  assert.match(definitionPresence(raw, source, context()), /unknown whether it is still there/, "availability qualifies retained fresh timestamps");
   assert.match(definitionIssueLabels(record), /definition-label-ambiguous/);
 });
 
@@ -308,23 +308,23 @@ test("container record and field bounds accept the maximum without concealing tr
 test("port and health presentation preserves unknown fields without claiming reachability", () => {
   const data = snapshot(), source = data.sources[3], container = data.containers[0];
   assert.match(containerPort(container.ports[0]), /^127\.0\.0\.1:18080 → 8080\/TCP · Published$/);
-  assert.match(containerPort(container.ports[1]), /^Unknown bind address:18081/);
-  assert.equal(containerPort(data.containers[1].ports[0]), "6379/TCP · Container port only");
+  assert.match(containerPort(container.ports[1]), /^Unknown address:18081/);
+  assert.equal(containerPort(data.containers[1].ports[0]), "6379/TCP · Not published");
   assert.equal(containerState(data.containers[2]), "Unknown");
   assert.equal(containerHealth(data.containers[2]), "Unknown");
   assert.equal(containerHealth(data.containers[1]), "None reported");
-  assert.match(containerPortsMessage(data.containers[2], source, context()), /coverage unknown/);
+  assert.match(containerPortsMessage(data.containers[2], source, context()), /Ports unknown/);
   Object.assign(source, { availability: "ok", complete: true });
   assert.equal(containerPortsMessage(data.containers[2], source, context()), "No port mappings reported");
   for (const ctx of [context(START + source.ttlMillis + 1), context(START, true)]) {
-    assert.match(containerPortsMessage(data.containers[2], source, ctx), /coverage unknown/);
+    assert.match(containerPortsMessage(data.containers[2], source, ctx), /Ports unknown/);
   }
   assert.equal(recordTone(records(data, "containers")[0], data, context()), "ok", "green is the reported running state, not a health verdict");
   container.reportedHealth = "unhealthy";
   assert.equal(recordTone(records(data, "containers")[0], data, context()), "ok", "reported health has its own indicator and leaves the state's tone alone");
-  assert.match(sourceMessage(source, "live", "containers", context()), /No containers reported/);
+  assert.match(sourceMessage(source, "live", "containers", context()), /reports no containers/);
   source.availability = "partial";
-  assert.match(sourceMessage(source, "live", "containers", context()), /Some observations may be missing/);
+  assert.match(sourceMessage(source, "live", "containers", context()), /Some entries may be missing/);
 });
 test("hostile controls and bidi formats become visible literals for display and filtering", () => {
   const hostile = "<img onerror='x'>\u0000\u000a\u0085\u202e\u200b\u2066\ufeff";
@@ -347,7 +347,7 @@ test("listener command leads; ps label is fallback only with confirmed identity"
   data.processes[0].identityAuthoritative = false;
   assert.equal(records(data, "services")[0].name, "Unknown");
   data.listeners[0].processId = null;
-  assert.equal(records(data, "services")[0].meta, "Ownership unknown");
+  assert.equal(records(data, "services")[0].meta, "Owner unknown");
   assert.equal(unknown(null, "not-observed"), "Unknown (not-observed)");
 });
 test("stable listener and route ordering uses identity, family, address and numeric ports", () => {
@@ -364,14 +364,14 @@ test("listener and identified process counts remain distinct; projects have thei
   const data = snapshot();
   data.listeners.push({ ...data.listeners[0], id: ID("6"), port: 4318 });
   let all = records(data, "services");
-  assert.equal(countLabel(data, "services", all, all, "", false), "2 observed listeners across 1 identified process · 1 observed DDEV project");
+  assert.equal(countLabel(data, "services", all, all, "", false), "2 listeners across 1 identified process · 1 DDEV project");
   const shown = filtered(all, "4318");
-  assert.match(countLabel(data, "services", all, shown, "4318", true), /^Last received: 1 of 2 observed listeners/);
+  assert.match(countLabel(data, "services", all, shown, "4318", true), /^Last received: 1 of 2 listeners/);
   data.processes[0].identityAuthoritative = false;
   all = records(data, "services");
   assert.match(countLabel(data, "services", all, all, "", false), /0 identified processes/);
   data.sources.forEach(s => { s.observationTime = null; });
-  assert.equal(countLabel(data, "services", all, [], "", false), "Counts unknown until sources are observed");
+  assert.equal(countLabel(data, "services", all, [], "", false), "Counts appear after the first reading");
 });
 test("source TTL expires despite repeated receipts, and partial coverage stays partial", () => {
   const data = snapshot();
@@ -382,9 +382,9 @@ test("source TTL expires despite repeated receipts, and partial coverage stays p
   source.availability = "partial";
   source.complete = false;
   assert.equal(effectiveFreshness(source, context()), "fresh");
-  assert.equal(coverageLabel(source), "Partial for synthetic-current-user");
+  assert.equal(coverageLabel(source), "Partial");
   source.complete = true;
-  assert.equal(coverageLabel(source), "Coverage unknown");
+  assert.equal(coverageLabel(source), "Completeness unknown");
   assert.match(freshnessLabel(source, context(START, true)), /^Unknown: not refreshed since/);
 });
 test("matches and misses demote whenever any input is uncertain, expired, partial or contradictory", () => {
@@ -393,7 +393,7 @@ test("matches and misses demote whenever any input is uncertain, expired, partia
     data.correlations[0].outcome = outcome;
     const correlation = data.correlations[0];
     assert.equal(correlationPresentation(correlation, data, context()).current, true);
-    assert.match(correlationPresentation(correlation, data, context(START, true)).label, /^Last known observation:/);
+    assert.match(correlationPresentation(correlation, data, context(START, true)).label, /^Last known:/);
     assert.equal(correlationPresentation(correlation, data, context(START + 15001)).current, false);
     data.sources[0].availability = "partial";
     assert.equal(correlationPresentation(correlation, data, context()).current, false);
@@ -406,14 +406,14 @@ test("unknown ownership, project states and source empties never fabricate succe
   const data = snapshot();
   const ddev = data.sources[2];
   ddev.availability = "unsupported";
-  assert.equal(sourceMessage(ddev, "live", "projects"), "DDEV is not observed on this system.");
-  assert.equal(sourceMessage(ddev, "fixture", "projects"), "DDEV: Unsupported");
+  assert.equal(sourceMessage(ddev, "live", "projects"), "AID does not read DDEV on this Mac.");
+  assert.equal(sourceMessage(ddev, "fixture", "projects"), "DDEV: Not supported");
   assert.equal(projectState(data.projects[0]), "Paused");
   data.projects[0].state = "other";
   data.projects[0].reportedState = "starting";
-  assert.equal(projectState(data.projects[0]), "Unrecognised state (starting)");
+  assert.equal(projectState(data.projects[0]), "Unknown state (starting)");
   // A derived unknown state names its reason: DDEV's word, or why it was not decided.
-  for (const [reason, label] of [["starting", "Starting"], ["unhealthy", "Unhealthy"], ["restarting", "Restarting"], ["project-directory-missing", "Directory missing"], ["config-missing", "Configuration missing"], ["engine-unavailable", "Unknown: engine not available"], ["identity-conflict", "Unknown: not decided (identity-conflict)"], ["constructor", "Unknown: not decided (constructor)"]]) {
+  for (const [reason, label] of [["starting", "Starting"], ["unhealthy", "Unhealthy"], ["restarting", "Restarting"], ["project-directory-missing", "Directory missing"], ["config-missing", "Configuration missing"], ["engine-unavailable", "Unknown: engine not available"], ["identity-conflict", "Unknown: could not be determined"], ["constructor", "Unknown: could not be determined"]]) {
     assert.equal(projectState({ state: "unknown", stateReason: reason, reportedState: "" }), label);
   }
   assert.equal(projectState({ state: "running", stateReason: "starting", reportedState: "running" }), "Running");
@@ -421,11 +421,11 @@ test("unknown ownership, project states and source empties never fabricate succe
   assert.equal(projectDerived({ coverage: "synthetic-fixture-only" }), false);
   const native = data.sources[0];
   native.observationTime = null;
-  assert.match(sourceMessage(native, "fixture", "listeners"), /Waiting for the first observation/);
+  assert.match(sourceMessage(native, "fixture", "listeners"), /Waiting for the first reading/);
   native.observationTime = stamp(0);
-  assert.match(sourceMessage(native, "fixture", "listeners"), /^No listeners observed/);
+  assert.match(sourceMessage(native, "fixture", "listeners"), /^No listening processes found/);
   native.availability = "unavailable";
-  assert.equal(sourceMessage(native, "fixture", "listeners"), "Native listeners is unavailable");
+  assert.equal(sourceMessage(native, "fixture", "listeners"), "Listening processes: Could not be read");
   assert.equal(timestamp(null, START), "Unknown");
   assert.match(timestamp(stamp(0), START), /0s ago/);
 });
@@ -460,14 +460,14 @@ test("Go-serialized live-shaped fixture validates with null boot, unconfirmed ow
   assert.deepEqual([data.schemaVersion, Object.hasOwn(data, "catalogue")], ["7", false]);
   const services = records(data, "services");
   assert.deepEqual(services.map(record => record.name), ["native fixture", "native second", "fixture-running", "fixture-starting", "fixture-unregistered", "fixture-gone", "fixture-paused", "fixture-stopped", "fixture-undecided"]);
-  assert.ok(services.filter(record => record.kind === "listener").every(record => record.meta === "Ownership unknown"));
-  assert.equal(countLabel(data, "services", services, services, "", false), "2 observed listeners across 0 identified processes · 7 observed DDEV projects");
+  assert.ok(services.filter(record => record.kind === "listener").every(record => record.meta === "Owner unknown"));
+  assert.equal(countLabel(data, "services", services, services, "", false), "2 listeners across 0 identified processes · 7 DDEV projects");
   // The observer's shape: derived states, a reason for every unknown one, no URLs.
   const projects = services.filter(record => record.kind === "project");
-  assert.deepEqual(projects.map(record => projectState(record.raw)), ["Running", "Starting", "Running", "Directory missing", "Paused", "Stopped", "Unknown: not decided (db-omission-undetermined)"]);
+  assert.deepEqual(projects.map(record => projectState(record.raw)), ["Running", "Starting", "Running", "Directory missing", "Paused", "Stopped", "Unknown: could not be determined"]);
   assert.ok(projects.every(record => projectDerived(record.raw) && record.raw.urls.length === 0 && (record.raw.state === "unknown") === (record.raw.stateReason !== null)));
   assert.equal(data.sources[2].availability, "partial");
-  assert.equal(coverageLabel(data.sources[2]), "Partial for registry-and-local-engine; derived-state; urls-not-derived");
+  assert.equal(coverageLabel(data.sources[2]), "Partial");
   const forwards = records(data, "forwards");
   assert.equal(forwards.length, 4);
   assert.equal(forwards.filter(record => !record.raw.supported).length, 2);
@@ -480,23 +480,23 @@ test("unconfirmed observation turnover retains uncertainty wording without claim
   const second = records(validateSnapshot(unconfirmedSnapshot(5000)), "services")[0];
   assert.notEqual(first.id, second.id);
   assert.equal(first.name, second.name);
-  assert.match(missingSelectionMessage(first), /^Ownership unconfirmed; this observation ID is not stable across scans\./);
+  assert.match(missingSelectionMessage(first), /^AID could not confirm which process owns this port/);
   assert.equal(missingSelectionMessage(first).includes("No longer"), false);
-  assert.match(missingSelectionMessage(records(snapshot(), "services")[0]), /^No longer in the current snapshot\./);
+  assert.match(missingSelectionMessage(records(snapshot(), "services")[0]), /^No longer in the latest reading\./);
 });
 test("successful empty inventories qualify stale and unknown observations separately from failures", () => {
   const data = emptySnapshot();
   for (const [index, type] of [[0, "listeners"], [1, "routes"], [2, "projects"]]) {
     const source = data.sources[index];
-    assert.equal(sourceMessage(source, data.mode, type, context()).startsWith("Last observation"), false);
+    assert.equal(sourceMessage(source, data.mode, type, context()).startsWith("Last reading"), false);
     const expired = sourceMessage(source, data.mode, type, context(START + source.ttlMillis + 1));
-    assert.match(expired, /^Last observation \(stale\): No /);
+    assert.match(expired, /^Last reading \(stale\): No /);
     source.freshness = "stale";
-    assert.match(sourceMessage(source, data.mode, type), /^Last observation \(stale\): No /);
+    assert.match(sourceMessage(source, data.mode, type), /^Last reading \(stale\): No /);
     source.freshness = "unknown";
-    assert.match(sourceMessage(source, data.mode, type, context()), /^Last observation \(unknown\): No /);
+    assert.match(sourceMessage(source, data.mode, type, context()), /^Last reading \(unknown\): (No |The container engine reports no )/);
     source.availability = "unavailable";
-    assert.equal(sourceMessage(source, data.mode, type, context()).startsWith("Last observation"), false);
+    assert.equal(sourceMessage(source, data.mode, type, context()).startsWith("Last reading"), false);
   }
 });
 test("unsupported routes expose unknown fields and reasons without invented blank addresses or port zero", () => {
@@ -513,7 +513,7 @@ test("unsupported routes expose unknown fields and reasons without invented blan
   assert.equal(exposurePresentation(record.raw).support, "Unsupported (bad\\u202Ename)");
 });
 test("project state lookup ignores inherited object keys", () => {
-  for (const state of ["constructor", "toString", "__proto__"]) assert.equal(projectState({ state, reportedState: state }), `Unrecognised state (${state})`);
+  for (const state of ["constructor", "toString", "__proto__"]) assert.equal(projectState({ state, reportedState: state }), `Unknown state (${state})`);
 });
 test("address parts match the joined address and bracket IPv6 hosts", () => {
   const data = snapshot();
@@ -603,7 +603,7 @@ test("a row continues a group only below a shown row of the same confirmed proce
   unconfirmed.processes[0].identityAuthoritative = false;
   unconfirmed.listeners.push({ ...unconfirmed.listeners[0], id: ID("e"), port: 4318 });
   const [c, d] = records(unconfirmed, "services").filter(row => row.kind === "listener");
-  assert.equal(c.meta, "PID 101 · Identity unconfirmed");
+  assert.equal(c.meta, "PID 101 · Process not confirmed");
   assert.equal(continuesProcessGroup(d, c), false);
 });
 
@@ -635,7 +635,7 @@ test("a listener and a matched route show the working directory of the confirmed
   assert.equal(route.directory, "/fixture/project");
   assert.equal(filtered([route], "/fixture/project").length, 1);
   assert.equal(records(data, "services").find(record => record.kind === "project").directory, "");
-  // Not shown: an unconfirmed identity, an unknown directory, and "/".
+  // Not shown: an unconfirmed process, an unknown directory, and "/".
   assert.equal(workingDirectory({ identityAuthoritative: false, cwd: "/fixture/project" }), "");
   assert.equal(workingDirectory({ identityAuthoritative: true, cwd: null }), "");
   assert.equal(workingDirectory({ identityAuthoritative: true, cwd: "/" }), "");
@@ -750,7 +750,7 @@ test("retained history rejects entries outside the closed sets, shapes and bound
     ["baseline", entry => { entry.after = coverage; }], ["baseline", entry => { entry.reason = "not-fresh"; }], ["baseline", entry => { entry.entityId = ID("9"); }],
     ["gap", entry => { entry.reason = null; }], ["gap", entry => { entry.reason = "collector-restarted"; }],
     ["gap", entry => { entry.domain = "project"; }], ["gap", entry => { entry.before = coverage; }],
-    ["restart", entry => { entry.label = "Native listeners"; }], ["restart", entry => { entry.reason = "not-fresh"; }], ["restart", entry => { entry.reason = null; }],
+    ["restart", entry => { entry.label = "Listening processes"; }], ["restart", entry => { entry.reason = "not-fresh"; }], ["restart", entry => { entry.reason = null; }],
     ["restart", entry => { entry.collectorInstance = null; }], ["restart", entry => { entry.collectorInstance = "x".repeat(121); }],
     ["restart", entry => { entry.observedAt = stamp(0); }], ["restart", entry => { entry.entityId = ID("9"); }], ["restart", entry => { entry.domain = "listener"; }],
     ["restart", entry => { entry.after = coverage; }], ["restart", entry => { entry.bootId = "synthetic-boot"; }], ["restart", entry => { entry.count = 1; }],
@@ -829,4 +829,11 @@ test("Go-serialized history fixture validates and belongs to the live-shaped sna
   assert.match(data.entries[0].recordedAt, /\.123456789Z$/);
   assert.equal(data.entries.find(entry => entry.reason === "coverage-churn").count, 3);
   assert.equal(data.entries.find(entry => entry.kind === "observed-removed").before.state, null);
+});
+
+test("an undecided project state is said without its code, and the evidence has a sentence for it", () => {
+  const undecided = { state: "unknown", stateReason: "db-omission-undetermined", reportedState: "" };
+  assert.equal(projectState(undecided), "Unknown: could not be determined");
+  assert.equal(projectUndecided(undecided), "There is no database container, and AID cannot tell whether the project leaves it out on purpose.");
+  for (const project of [{ ...undecided, stateReason: "constructor" }, { state: "running", stateReason: null }, { ...undecided, stateReason: "starting" }]) assert.equal(projectUndecided(project), "");
 });

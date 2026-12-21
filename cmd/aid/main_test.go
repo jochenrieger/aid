@@ -352,7 +352,7 @@ func TestSetupWorkspaceFlags(t *testing.T) {
 func TestSetupRejectsAutomaticApply(t *testing.T) {
 	var opened []string
 	code, _, errout := execute(testEnvironment(synthetic(false), &opened), "setup", "--apply", "--yes")
-	if code != exitUsage || !strings.Contains(errout, "requires interactive revision confirmation") {
+	if code != exitUsage || !strings.Contains(errout, "asks you to confirm the exact change") {
 		t.Fatalf("code=%d errout=%q", code, errout)
 	}
 }
@@ -564,5 +564,38 @@ func TestSetupWorkspaceUsesInjectedWorkspaceAdd(t *testing.T) {
 	}
 	if strings.Contains(out, "ready in the browser") || !strings.Contains(out, "Work is configured.") {
 		t.Fatalf("unexpected --no-open workspace message: %q", out)
+	}
+}
+
+func TestOpenRevokeAllSignsOutBeforeSigningIn(t *testing.T) {
+	var calls []string
+	var refusal error
+	env := environment{
+		host: synthetic(true),
+		revokeAll: func(_ context.Context, port int, stateDir string) error {
+			calls = append(calls, fmt.Sprintf("revoke %d %s", port, stateDir))
+			return refusal
+		},
+		bootstrap: func(_ context.Context, port int, stateDir string) (string, error) {
+			calls = append(calls, fmt.Sprintf("sign-in %d %s", port, stateDir))
+			return "http://127.0.0.1:3149/auth/bootstrap?code=ok", nil
+		},
+	}
+	args := []string{"open", "--revoke-all", "--no-open", "--port", "3149", "--state-dir", "/private/synthetic"}
+	var out, errout bytes.Buffer
+	if code := run(context.Background(), args, env, &out, &errout); code != exitDone {
+		t.Fatalf("code=%d err=%q", code, errout.String())
+	}
+	if got := strings.Join(calls, ", "); got != "revoke 3149 /private/synthetic, sign-in 3149 /private/synthetic" {
+		t.Fatalf("calls: %s", got)
+	}
+	if strings.TrimSpace(out.String()) != "http://127.0.0.1:3149/auth/bootstrap?code=ok" || !strings.Contains(errout.String(), "Signed out every browser") {
+		t.Fatalf("out=%q err=%q", out.String(), errout.String())
+	}
+	// A failed sign-out is reported and never followed by a sign-in.
+	calls, refusal = nil, errors.New("dashboard is not reachable")
+	errout.Reset()
+	if code := run(context.Background(), args, env, &out, &errout); code != exitFailed || len(calls) != 1 || strings.Contains(errout.String(), "Signed out") {
+		t.Fatalf("code=%d calls=%v err=%q", code, calls, errout.String())
 	}
 }

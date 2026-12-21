@@ -17,7 +17,7 @@ export function reorder(organization, id, delta) {
 }
 export const assignmentCount = (organization, id) => organization.assignments.filter(a => a.namespaceId === id).length;
 export function removeNamespace(organization, id, replacement) {
-  if (replacement === id || replacement !== null && !organization.namespaces.some(n => n.id === replacement)) throw new Error("Choose a replacement namespace or Unassigned.");
+  if (replacement === id || replacement !== null && !organization.namespaces.some(n => n.id === replacement)) throw new Error("Choose another group or Unassigned.");
   return { ...organization, namespaces: organization.namespaces.filter(n => n.id !== id), assignments: organization.assignments
     .map(a => a.namespaceId === id ? { ...a, namespaceId: replacement } : a).filter(a => a.namespaceId !== null || a.displayName !== null) };
 }

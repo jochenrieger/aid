@@ -154,7 +154,7 @@ function renderReceipt() {
   if (!state.snapshot) return;
   // Green is the receipt alone: this browser holds a snapshot it is still refreshing. It says nothing about any source.
   ui["receipt-mark"].dataset.tone = state.uncertain ? "attention" : "ok";
-  text(ui.receipt, `${state.uncertain ? "Last received snapshot" : "Snapshot received"} ${age(state.receivedAt, state.now)} (browser receipt)`);
+  text(ui.receipt, `${state.uncertain ? "Page last updated" : "Page updated"} ${age(state.receivedAt, state.now)}`);
 }
 
 function render(nextState, { skipHistory = false } = {}) {
@@ -190,7 +190,7 @@ function render(nextState, { skipHistory = false } = {}) {
   if (nextState.restart) paletteView.reset({ focus: true });
   const snapshot = nextState.snapshot;
   if (nextState.restart) {
-    if (evidence.hasSelection) announce("Collector restarted. Previous evidence cleared.");
+    if (evidence.hasSelection) announce("AID restarted. The evidence shown before was cleared.");
     services.onRestart();
     evidence.clear();
     // An open row panel rested on names of the collector that ended.
@@ -201,6 +201,7 @@ function render(nextState, { skipHistory = false } = {}) {
   const context = { now: nextState.now, uncertain: nextState.uncertain, receivedAt: nextState.receivedAt };
   if (workspace !== "services") {
     servicesDirty = true;
+    workView.setupObserved();
     const namesOpen = namesManager.open;
     const paletteOpen = paletteView.open;
     if (namesOpen || paletteOpen) {
@@ -217,7 +218,7 @@ function render(nextState, { skipHistory = false } = {}) {
       restoreTextSelection(savedTextSelection);
     }
     if (nextState.message) announce(nextState.message, { deduplicate: true });
-    else if (lastAnnouncement.startsWith("Showing the last received snapshot")) announce("Dashboard connection restored", { deduplicate: true });
+    else if (lastAnnouncement.startsWith("Showing the last data received")) announce("The page is updating again", { deduplicate: true });
     return;
   }
   servicesDirty = false;
@@ -246,7 +247,7 @@ function render(nextState, { skipHistory = false } = {}) {
   restoreTextSelection(savedTextSelection);
   const announced = lastAnnouncement;
   if (nextState.message) announce(nextState.message, { deduplicate: true });
-  else if (lastAnnouncement.startsWith("Showing the last received snapshot")) announce("Dashboard connection restored", { deduplicate: true });
+  else if (lastAnnouncement.startsWith("Showing the last data received")) announce("The page is updating again", { deduplicate: true });
   // The strip is announced once, when it appears; later renders leave it alone. A connection message announced in this
   // render is not overwritten: the strip waits for the next render that announces none.
   if (historySection.hasStripAnnouncement && lastAnnouncement === announced) {
@@ -303,7 +304,7 @@ const client = new DashboardClient({
     if (success) {
       workNotice = "";
       workView.begin({ fixture: client.snapshot?.mode === "fixture" });
-      announce("Connected to local observations"); switchWorkspace(workspace);
+      announce("Connected"); switchWorkspace(workspace);
       const openWalkthrough = walkthroughRequested && workspace === "work";
       walkthroughRequested = false;
       if (openWalkthrough) {
@@ -374,6 +375,7 @@ const artifactsView = mountArtifacts($("artifacts-view"), client, {
     paletteView.refresh();
     services.renderBundleMatches();
     workView.setArtifacts(next.view?.inventory ?? null);
+    workView.setupObserved();
   },
   onGone: () => { announce("That bundle is no longer listed"); },
   onOpenSettings: (origin, returnToArtifacts = false) => settingsView.open(origin, { section: "artifacts", walkthrough: returnToArtifacts, returnToArtifacts })
@@ -381,6 +383,9 @@ const artifactsView = mountArtifacts($("artifacts-view"), client, {
 
 const workView = mountWork($("work-view"), client, {
   onOpenSetupSettings: (origin, section) => settingsView.open(origin, { section, walkthrough: true }),
+  onOpenArea: area => { switchWorkspace(area); $(`${area}-tab`).focus({ preventScroll: true }); },
+  observed: () => state?.snapshot ? { snapshot: state.snapshot, context: { now: state.now, uncertain: state.uncertain, receivedAt: state.receivedAt } } : null,
+  artifactsState: () => artifactsState.view,
   onState: next => { workState = next; renderReceipt(); paletteView.refresh(); },
   // A line for the login sheet, where the storage notices are read.
   onNotice: message => { workNotice = message; if (state && !state.active) render(state); },
@@ -389,6 +394,8 @@ const workView = mountWork($("work-view"), client, {
     artifactsView.filterProject(projectPath, opts);
   }
 });
+
+ui["global-settings"].addEventListener("close", () => workView.setupSettingsClosed());
 
 const paletteView = mountPalette(ui, {
   client, services, evidence, namesManager, workView, artifactsView,
@@ -424,7 +431,7 @@ function switchWorkspace(next) {
   $("artifacts-view").hidden = !client.active || next !== "artifacts";
   $("work-view").hidden = !client.active || next !== "work";
   ui.skip.href = next === "artifacts" ? "#artifacts-view" : next === "work" ? "#work-view" : "#observations";
-  ui.skip.textContent = next === "artifacts" ? "Skip to artifacts" : next === "work" ? "Skip to work" : "Skip to observations";
+  ui.skip.textContent = next === "artifacts" ? "Skip to artifacts" : next === "work" ? "Skip to work" : "Skip to services";
   // The section is shown before its view resumes, so the launcher writes its address and asks for covers while visible.
   workView.show(client.active && next === "work");
   if (next === "services" && servicesDirty && state?.active && state.snapshot) {
@@ -451,10 +458,10 @@ function login() {
   let candidate = ui.token.value;
   ui.token.value = "";
   if (!candidate.trim()) {
-    text(ui["login-error"], "Enter the dashboard token");
+    text(ui["login-error"], "Enter the AID token");
     ui["login-error"].hidden = false;
     ui.token.setAttribute("aria-invalid", "true");
-    announce("Enter the dashboard token");
+    announce("Enter the AID token");
     ui.token.focus();
     candidate = "";
     return;

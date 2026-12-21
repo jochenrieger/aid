@@ -179,6 +179,15 @@ func (o *Operator) Prepare(ctx context.Context, output string) (result error) {
 			return refusal("export payload sync failed")
 		}
 	}
+	for _, name := range licenseFiles {
+		data, err := readOptional(filepath.Join(h.Root, name), manifestLimit, h.Account.UID)
+		if err != nil || len(data) == 0 {
+			return refusal("source checkout has no usable %s", name)
+		}
+		if err := stage.write(name, data, 0644); err != nil {
+			return err
+		}
+	}
 	for _, relative := range []string{"bin", "tools/agent-artifacts", "tools", "."} {
 		d := stage.dirs[relative]
 		if d == nil {

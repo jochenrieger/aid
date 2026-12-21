@@ -420,7 +420,7 @@ func TestConnectionIsComputedAtRequestTime(t *testing.T) {
 	}
 	c.now = syntheticNow
 	c.projection(bytes.Replace(syntheticProjection(), []byte(`"success": true`), []byte(`"success": false`), 1))
-	if e := s.View(); e.Status != "ok" || e.Connection.State != "offline" || !strings.Contains(e.Connection.Message, "collector failed") {
+	if e := s.View(); e.Status != "ok" || e.Connection.State != "offline" || !strings.Contains(e.Connection.Message, "last update of the project list failed") {
 		t.Fatal("a failed attempt is not offline with last-good data", e.Connection)
 	}
 }

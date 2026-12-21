@@ -32,7 +32,7 @@ export function mountPalette(ui, {
   let paletteRun = 0;
 
   // Decided once: the modifier the opener names. Both Cmd-K and Ctrl-K open the palette on every platform.
-  const paletteName = `Commands (${/mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "Cmd" : "Ctrl"}-K)`;
+  const paletteName = `Search and commands (${/mac|iphone|ipad/i.test(navigator.userAgentData?.platform || navigator.platform || "") ? "Cmd" : "Ctrl"}-K)`;
   ui["palette-open"].setAttribute("aria-label", paletteName);
   ui["palette-open"].title = paletteName;
 

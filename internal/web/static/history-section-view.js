@@ -78,12 +78,12 @@ export function mountHistorySection(ui, { client, getState, render, announce }) 
       const comparison = historySourceState(source);
       text(nodes.status, comparison.label);
       toneMark(nodes.status, comparison.tone);
-      const omitted = source?.omittedListeners ? ` ${source.omittedListeners} unconfirmed ${source.omittedListeners === 1 ? "listener" : "listeners"} omitted.` : "";
-      text(nodes.note, `${source?.reason ? HISTORY_REASONS[source.reason] : `Last source observation: ${absolute(source?.observedAt ?? null)}.`}${omitted}`);
+      const omitted = source?.omittedListeners ? ` ${source.omittedListeners} unconfirmed ${source.omittedListeners === 1 ? "listener" : "listeners"} left out.` : "";
+      text(nodes.note, `${source?.reason ? HISTORY_REASONS[source.reason] : `Last reading: ${absolute(source?.observedAt ?? null)}.`}${omitted}`);
     }
     const count = history.entries.length;
     const dropped = history.nextId - 1 > count;
-    text(ui["history-count"], `${count} ${count === 1 ? "entry" : "entries"}${dropped ? " · oldest discarded" : ""}`);
+    text(ui["history-count"], `${count} ${count === 1 ? "entry" : "entries"}${dropped ? " · oldest removed" : ""}`);
     ui["history-empty"].hidden = count !== 0;
     // Only the rows of the window are drawn; an entry outside it keeps no element.
     const shown = historyWindow(history.entries, historyExpanded);
@@ -104,7 +104,7 @@ export function mountHistorySection(ui, { client, getState, render, announce }) 
       const detail = entry.kind === "baseline-established" ? HISTORY_BASELINE
         : before && after ? `${before} → ${after}` : after || before;
       text(row.detail, detail);
-      text(row.time, `${SOURCE_NAMES[entry.sourceId]} · ${observationSpan(entry)} Detected in this browser: ${absolute(entry.detectedAt)}.`);
+      text(row.time, `${SOURCE_NAMES[entry.sourceId]} · ${observationSpan(entry)} Noticed in this browser: ${absolute(entry.detectedAt)}.`);
       return row.element;
     }));
   }
@@ -206,18 +206,18 @@ export function mountHistorySection(ui, { client, getState, render, announce }) 
     text(ui["retained-count"], count);
     ui["retained-synthetic"].hidden = (held.view ?? nextState.snapshot).mode !== "fixture";
     const notices = [];
-    if (retainedWaiting) notices.push("Collector restarted. Waiting for a new page of retained history.");
+    if (retainedWaiting) notices.push("AID restarted. Waiting for its saved history.");
     else if (shownView && !shownView.available) notices.push(RETAINED_UNAVAILABLE[shownView.reason]);
     if (held.notice) notices.push(`${held.notice}.`);
-    if (held.failed) notices.push(held.receivedAt ? `Retained history not refreshed since ${absolute(held.receivedAt)}.` : "Retained history not refreshed.");
+    if (held.failed) notices.push(held.receivedAt ? `Saved history not updated since ${absolute(held.receivedAt)}.` : "Saved history not updated.");
     ui["retained-status"].hidden = notices.length === 0;
     text(ui["retained-status"], notices.join(" "));
     const retainedTone = retainedStatusTone({ view: shownView, waiting: retainedWaiting, notice: held.notice, failed: held.failed });
     toneMark(ui["retained-status"], retainedTone);
     // The count pill is a count and stays neutral, except where it says the history is unavailable.
     toneMark(ui["retained-count"], shownView && !shownView.available ? retainedTone : null);
-    text(ui["retained-receipt"], held.receivedAt ? `Retained history received ${age(held.receivedAt, nextState.now)} (browser receipt)`
-      : held.pending ? "Requesting retained history…" : "No retained history received yet");
+    text(ui["retained-receipt"], held.receivedAt ? `Updated ${age(held.receivedAt, nextState.now)}`
+      : held.pending ? "Loading saved history…" : "Saved history not loaded yet");
     ui["retained-bounds"].hidden = !shownView?.available;
     text(ui["retained-bounds"], shownView?.available ? retainedStatements(shownView) : "");
     ui["retained-empty"].hidden = !shownView?.available || retainedAll.length !== 0;

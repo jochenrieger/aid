@@ -26,9 +26,9 @@ test("a project is green only while reported running, grey when paused or stoppe
     [{ state: "unknown", stateReason: "project-directory-missing" }, "Directory missing", "attention"],
     [{ state: "unknown", stateReason: "config-missing" }, "Configuration missing", "attention"],
     [{ state: "unknown", stateReason: "engine-unavailable" }, "Unknown: engine not available", "unknown"],
-    [{ state: "unknown", stateReason: "synthetic-undecided" }, "Unknown: not decided (synthetic-undecided)", "unknown"],
+    [{ state: "unknown", stateReason: "synthetic-undecided" }, "Unknown: could not be determined", "unknown"],
     // A state word is looked up by name, so a name every object inherits must not find a tone.
-    [{ state: "constructor" }, "Unrecognised state (paused)", "unknown"]
+    [{ state: "constructor" }, "Unknown state (paused)", "unknown"]
   ];
   for (const [extra, label, tone] of cases) {
     const data = snapshot();
@@ -78,17 +78,17 @@ test("a container's reported state and reported health are two indicators and ne
 test("an observed listener is green while its source is fresh, and a process's listener count only in a complete observation", () => {
   const data = validateSnapshot(snapshot());
   const seen = (ctx = context()) => [listenerStatus(records(data, "services")[0], data, ctx), listenerGroupTone(data, ctx)];
-  assert.deepEqual(seen(), [{ label: "Listener observed", tone: "ok" }, "ok"]);
+  assert.deepEqual(seen(), [{ label: "Listening", tone: "ok" }, "ok"]);
   // The listener was observed either way; the count may miss listeners the observation did not cover.
   Object.assign(data.sources[0], { availability: "partial", complete: false });
-  assert.deepEqual(seen(), [{ label: "Listener observed", tone: "ok" }, "attention"]);
+  assert.deepEqual(seen(), [{ label: "Listening", tone: "ok" }, "attention"]);
   Object.assign(data.sources[0], { availability: "ok", complete: false });
-  assert.deepEqual(seen(), [{ label: "Listener observed", tone: "ok" }, "attention"]);
+  assert.deepEqual(seen(), [{ label: "Listening", tone: "ok" }, "attention"]);
   data.sources[0].complete = true;
-  assert.deepEqual(seen(context(START + 15001)), [{ label: "Last observed", tone: "attention" }, "attention"], "past the native freshness limit");
-  assert.deepEqual(seen(UNCERTAIN), [{ label: "Last observed", tone: "unknown" }, "unknown"]);
+  assert.deepEqual(seen(context(START + 15001)), [{ label: "Last seen", tone: "attention" }, "attention"], "past the native freshness limit");
+  assert.deepEqual(seen(UNCERTAIN), [{ label: "Last seen", tone: "unknown" }, "unknown"]);
   Object.assign(data.sources[0], { availability: "unavailable", freshness: "stale" });
-  assert.deepEqual(seen(), [{ label: "Last observed", tone: "attention" }, "attention"]);
+  assert.deepEqual(seen(), [{ label: "Last seen", tone: "attention" }, "attention"]);
 });
 
 test("the availability, freshness and coverage words each carry their own tone, and the card is green exactly when all three are", () => {
@@ -140,14 +140,14 @@ test("each evidence line of a route's plot takes the tone of its own source, and
 });
 
 test("the drawer's freshness of a match evidence entry is the entry's own, and evidence of an earlier observation is dated however fresh its source is now", () => {
-  const DATED = "Dated: not the source's current observation";
+  const DATED = "Older: not the latest reading";
   // The native entry: its freshness word and tone in the drawer, then the mark of its line in the plot.
   const shown = (data, ctx = context()) => {
     const [route] = overview(data, "", context()).allRoutes;
     const { freshness, freshnessTone } = evidencePresentation(data.correlations[0].evidence[0], data, ctx);
     return [freshness, freshnessTone, evidenceTones(data, route, ctx)[0]];
   };
-  assert.deepEqual(shown(snapshot()), ["Fresh", "ok", "ok"]);
+  assert.deepEqual(shown(snapshot()), ["Current", "ok", "ok"]);
   assert.deepEqual(shown(snapshot(), context(START + 15001)), ["Stale", "attention", "attention"], "past the native freshness limit");
   assert.deepEqual(shown(snapshot(), UNCERTAIN), [`Unknown: not refreshed since ${absolute(stamp(0))}`, "unknown", "unknown"]);
   // The native source moved on and is fresh: the entry never takes the source's green.
@@ -158,7 +158,7 @@ test("the drawer's freshness of a match evidence entry is the entry's own, and e
   assert.deepEqual(shown(data, UNCERTAIN), [DATED, "unknown", "unknown"]);
   data = snapshot();
   data.correlations[0].evidence[0].observedAt = null;
-  assert.deepEqual(shown(validateSnapshot(data)), ["Unknown: no observation recorded", "unknown", "unknown"]);
+  assert.deepEqual(shown(validateSnapshot(data)), ["Unknown: not read yet", "unknown", "unknown"]);
 });
 
 test("an unsupported target is grey only while its route's own source is current, and is dated in words and tone once it is not", () => {
@@ -167,32 +167,32 @@ test("an unsupported target is grey only while its route's own source is current
     return [traced.evidenceState, traced.evidenceTone];
   };
   const data = validateSnapshot(unsupportedSnapshot());
-  assert.deepEqual(evidence(data), ["Not correlated: unsupported target", "off"]);
-  assert.deepEqual(evidence(data, context(START + 15001)), ["Not correlated: unsupported target", "off"], "the native source dates no unsupported target");
-  assert.deepEqual(evidence(data, STALE), ["Last known observation: not correlated, unsupported target", "attention"]);
+  assert.deepEqual(evidence(data), ["Not matched: this type of target is not supported", "off"]);
+  assert.deepEqual(evidence(data, context(START + 15001)), ["Not matched: this type of target is not supported", "off"], "the native source dates no unsupported target");
+  assert.deepEqual(evidence(data, STALE), ["Last known: not matched, this type of target is not supported", "attention"]);
   // A page that was not refreshed, which is also how a selection that left the snapshot is read.
-  assert.deepEqual(evidence(data, UNCERTAIN), ["Last received: not correlated, unsupported target", "unknown"]);
+  assert.deepEqual(evidence(data, UNCERTAIN), ["Last received: not matched, this type of target is not supported", "unknown"]);
   // An unsupported target has no listener evidence to be current: fresh, it stays grey and is not unknown.
   data.correlations[0].evidence = data.correlations[0].evidence.filter(entry => entry.sourceId === "tailscale");
-  assert.deepEqual(evidence(validateSnapshot(data)), ["Not correlated: unsupported target", "off"]);
+  assert.deepEqual(evidence(validateSnapshot(data)), ["Not matched: this type of target is not supported", "off"]);
 });
 
 test("the session comparison state is green while a source is compared, amber while it waits or pauses and grey for a source not observed here", () => {
   const client = (data, now, uncertain = false) => ({ active: true, snapshot: data, now, uncertain, restart: false });
   const states = history => Object.fromEntries(Object.entries(history.sources).map(([id, source]) => [id, historySourceState(source)]));
-  assert.deepEqual(historySourceState(undefined), { label: "Waiting for baseline", tone: "unknown" }, "before the first snapshot");
+  assert.deepEqual(historySourceState(undefined), { label: "Not comparing yet", tone: "unknown" }, "before the first snapshot");
   const first = snapshot();
   Object.assign(first.sources[2], { availability: "unsupported", complete: false });
   let history = updateHistory(emptyHistory(), client(first, START + 1000));
   assert.deepEqual(states(history), {
-    native: { label: "Baseline established", tone: "ok" }, tailscale: { label: "Baseline established", tone: "ok" },
-    ddev: { label: "Waiting for baseline", tone: "off" }, containers: { label: "Waiting for baseline", tone: "unknown" }
+    native: { label: "Ready to compare", tone: "ok" }, tailscale: { label: "Ready to compare", tone: "ok" },
+    ddev: { label: "Not comparing yet", tone: "off" }, containers: { label: "Not comparing yet", tone: "unknown" }
   });
   const later = snapshot(5000);
   later.generation = 2;
   later.sources.forEach(source => { source.observationGeneration = 2; });
   history = updateHistory(history, client(later, START + 6000));
-  assert.deepEqual(states(history).native, { label: "Comparing observations", tone: "ok" });
+  assert.deepEqual(states(history).native, { label: "Comparing readings", tone: "ok" });
   // A page that was not refreshed pauses the comparison: nothing green remains.
   history = updateHistory(history, client(later, START + 6000, true));
   assert.deepEqual(states(history).native, { label: "Comparison paused", tone: "attention" });

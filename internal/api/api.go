@@ -35,6 +35,7 @@ import (
 	"github.com/jochenrieger/aid/internal/control"
 	"github.com/jochenrieger/aid/internal/model"
 	"github.com/jochenrieger/aid/internal/names"
+	"github.com/jochenrieger/aid/internal/privatestore"
 	"github.com/jochenrieger/aid/internal/servicesettings"
 	"github.com/jochenrieger/aid/internal/work"
 	"github.com/jochenrieger/aid/internal/workprefs"
@@ -94,7 +95,10 @@ type Config struct {
 	// Controls serves the status of the enrolled local servers and takes
 	// their actions. Without one the route answers as an absent supervisor
 	// does and every action is refused.
-	Controls         control.Provider
+	Controls control.Provider
+	// Sessions is the private file of signed-in browsers. Without one they
+	// are kept in memory and end with the process.
+	Sessions         privatestore.Persistence
 	Token            string
 	Authority        string
 	Assets           fs.FS
@@ -146,7 +150,7 @@ func New(config Config) (*Handler, error) {
 	if config.MaxResponseBytes <= 0 {
 		config.MaxResponseBytes = MaxJSON
 	}
-	return &Handler{config: config, token: sha256.Sum256([]byte(config.Token)), rawToken: []byte(config.Token), build: buildinfo.Read(), auth: newAuthStore(nil)}, nil
+	return &Handler{config: config, token: sha256.Sum256([]byte(config.Token)), rawToken: []byte(config.Token), build: buildinfo.Read(), auth: newPersistentAuthStore(nil, config.Sessions, config.Token, config.Authority)}, nil
 }
 
 type noStoreResponseWriter struct {
@@ -172,6 +176,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	isSelfAuthedAPI := r.URL.Path == authBootstrapAPIPath ||
 		r.URL.Path == authClaimAPIPath ||
 		r.URL.Path == authLogoutAPIPath ||
+		r.URL.Path == authChallengeAPIPath ||
+		r.URL.Path == authResumeAPIPath ||
+		r.URL.Path == authRevokeAllAPIPath ||
 		(r.URL.Path == setupRuntimePath && len(r.Header.Values(runtimeAuthHeader)) > 0)
 	if isAPI && !isSelfAuthedAPI && !h.authorized(r) {
 		h.unauthorized(w)
@@ -353,6 +360,24 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.logoutAuth(w, r)
+	case authChallengeAPIPath:
+		if r.Method != http.MethodPost {
+			h.methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.challengeAuthSession(w, r)
+	case authResumeAPIPath:
+		if r.Method != http.MethodPost {
+			h.methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.resumeAuthSession(w, r)
+	case authRevokeAllAPIPath:
+		if r.Method != http.MethodPost {
+			h.methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.revokeAllAuthSessions(w, r)
 	case artifactsPurgePath:
 		if r.Method != http.MethodPost {
 			h.methodNotAllowed(w, http.MethodPost)

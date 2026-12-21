@@ -7,36 +7,36 @@ export const MAX_BATCH_DECISIONS = 200;
 
 export const SHORTCUT_LEGEND = Object.freeze([
   { keys: 'j / k or ArrowDown / ArrowUp', keyGroups: [['j', 'k'], ['↓', '↑']], description: 'Move between bundles in the list' },
-  { keys: 'e', keyGroups: [['e']], description: 'Mark focused bundle ephemeral and advance in Needs review' },
-  { keys: 't', keyGroups: [['t']], description: 'Mark focused bundle task (7d) and advance in Needs review' },
-  { keys: 'p or v', keyGroups: [['p'], ['v']], description: 'Open image lightbox or toggle first script/text preview' },
-  { keys: 'x', keyGroups: [['x']], description: 'Toggle bulk selection on focused bundle' },
-  { keys: '?', keyGroups: [['?']], description: 'Show or hide this shortcut legend' }
+  { keys: 'e', keyGroups: [['e']], description: 'Mark the bundle Ephemeral and go to the next one in Needs review' },
+  { keys: 't', keyGroups: [['t']], description: 'Mark the bundle Task (7d) and go to the next one in Needs review' },
+  { keys: 'p or v', keyGroups: [['p'], ['v']], description: 'Open the image viewer, or show or hide the first text preview' },
+  { keys: 'x', keyGroups: [['x']], description: 'Select or deselect the bundle' },
+  { keys: '?', keyGroups: [['?']], description: 'Show or hide this list' }
 ]);
 
 export function buildDecisionItem(bundle, { choice, ttlDays = null, revisitDays = null, reason = '' } = {}) {
   if (!bundle || typeof bundle.id !== 'string' || !bundle.id || typeof bundle.metadata_digest !== 'string' || !bundle.metadata_digest) {
-    return { item: null, error: 'Missing bundle identity or metadata digest.' };
+    return { item: null, error: 'This bundle has no ID or checksum. Scan again.' };
   }
   if (!ALLOWED_DECISION_CHOICES.has(choice)) {
-    return { item: null, error: 'Unsupported decision choice.' };
+    return { item: null, error: 'This choice is not supported.' };
   }
   const eligibility = decisionEligibility(bundle);
   if (!eligibility.allowedChoices.has(choice)) {
-    return { item: null, error: eligibility.reasons.join(' ') || 'Decision choice is not allowed for this bundle.' };
+    return { item: null, error: eligibility.reasons.join(' ') || 'This choice is not available for this bundle.' };
   }
   const item = { id: bundle.id, digest: bundle.metadata_digest, choice };
   if (choice === 'task' && ttlDays != null) {
     const days = Number(ttlDays);
     if (!Number.isInteger(days) || days < 1 || days > 365) {
-      return { item: null, error: 'Task TTL must be between 1 and 365 days.' };
+      return { item: null, error: 'A task can last 1 to 365 days.' };
     }
     item.ttlDays = days;
   }
   if (choice === 'defer' && revisitDays != null) {
     const days = Number(revisitDays);
     if (!Number.isInteger(days) || days < 1 || days > 365) {
-      return { item: null, error: 'Defer revisit window must be between 1 and 365 days.' };
+      return { item: null, error: 'A decision can be deferred for 1 to 365 days.' };
     }
     item.revisitDays = days;
   }
@@ -68,7 +68,7 @@ export function bulkChoiceAvailability(bundles) {
   const canCleanup = blockedCount === 0;
   const explanation = canCleanup
     ? ''
-    : `Mark ephemeral and Task 7d are disabled because ${blockedCount.toLocaleString()} selected ${blockedCount === 1 ? 'bundle does' : 'bundles do'} not allow cleanup or task choices (${[...reasonSet].join(' ')}). Keep and Defer remain available.`;
+    : `Ephemeral and Task are not available, because ${blockedCount.toLocaleString()} selected ${blockedCount === 1 ? 'bundle does' : 'bundles do'} not allow them (${[...reasonSet].join(' ')}). Keep and Defer remain available.`;
   return {
     allowed: {
       ephemeral: canCleanup,
@@ -92,7 +92,7 @@ export function buildDecisionPayload(bundles, options = {}) {
     if (!b || !b.id || seen.has(b.id)) continue;
     seen.add(b.id);
     if (decisions.length >= MAX_BATCH_DECISIONS) {
-      ineligible.push({ bundle: b, reason: `Batch limit of ${MAX_BATCH_DECISIONS} bundles reached.` });
+      ineligible.push({ bundle: b, reason: `You can decide on up to ${MAX_BATCH_DECISIONS} bundles at once.` });
       continue;
     }
     const built = buildDecisionItem(b, options);
@@ -110,7 +110,7 @@ export function buildDecisionPayload(bundles, options = {}) {
       eligible,
       ineligible,
       skipped: ineligible,
-      error: `${ineligible.length.toLocaleString()} selected ${ineligible.length === 1 ? 'bundle is' : 'bundles are'} not eligible for this choice: ${ineligible[0].reason}`
+      error: `${ineligible.length.toLocaleString()} selected ${ineligible.length === 1 ? 'bundle is' : 'bundles are'} not available for this choice: ${ineligible[0].reason}`
     };
   }
   if (!decisions.length) {
@@ -141,17 +141,17 @@ export function formatBatchTriagePrompt(bundles, { scopeLabel = '', projectLabel
   ].filter(Boolean).join(' ') + '.';
   const lines = [
     header,
-    'For each bundle, assess its purpose, value, recreation options and supporting evidence, then recommend a lifespan (ephemeral, task with TTL, keep, preserve or defer) before any decision is recorded:',
+    'For each bundle, assess its purpose, value, recreation options and supporting evidence, then recommend one of ephemeral, task (with a time limit), keep, archive (called preserve on the command line) or defer, before any decision is recorded:',
     ''
   ];
   for (const b of list) {
     const git = gitStatusBadge(b).label;
-    const hint = b.signals?.suggested_lifespan ? `hint: ${b.signals.suggested_lifespan} (unverified)` : 'no hint';
+    const hint = b.signals?.suggested_lifespan ? `guess: ${b.signals.suggested_lifespan}` : 'no guess';
     const coverage = b.complete ? 'complete' : 'partial';
     lines.push(`- ${b.id} | ${b.path} | ${bytes(b.bytes)} | ${git} | ${coverage} | ${hint}`);
   }
   if (Array.isArray(bundles) && bundles.length > list.length) {
-    lines.push(`... and ${(bundles.length - list.length).toLocaleString()} more bundles omitted.`);
+    lines.push(`... and ${(bundles.length - list.length).toLocaleString()} more bundles not listed.`);
   }
   return lines.join('\n');
 }

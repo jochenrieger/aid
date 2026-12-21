@@ -42,6 +42,9 @@ func TestOpenAPIRepresentativeResponses(t *testing.T) {
 	if json.Unmarshal(data, &doc) != nil || doc["openapi"] != "3.1.0" {
 		t.Fatal("invalid OpenAPI")
 	}
+	if version := doc["info"].(map[string]any)["version"]; version != model.CollectorVersion {
+		t.Fatalf("OpenAPI version %v does not match the application version %s", version, model.CollectorVersion)
+	}
 	schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
 	paths := doc["paths"].(map[string]any)
 	for _, preset := range collect.FixtureNames {
@@ -1681,6 +1684,9 @@ func TestOpenAPIRouteMethodParityRequiredFieldsAndIDPatterns(t *testing.T) {
 		authBootstrapAPIPath:          {"post"},
 		authClaimAPIPath:              {"post"},
 		authLogoutAPIPath:             {"post"},
+		authChallengeAPIPath:          {"post"},
+		authResumeAPIPath:             {"post"},
+		authRevokeAllAPIPath:          {"post"},
 		authBootstrapWebPath:          {"get"},
 	}
 	for route := range setupRoutes {
@@ -1724,8 +1730,6 @@ func TestOpenAPIRouteMethodParityRequiredFieldsAndIDPatterns(t *testing.T) {
 	no500 := map[string]bool{
 		"get " + workThumbnailsPath + "{name}": true,
 		"get " + setupRuntimePath:              true,
-		"post " + setupSourcePreviewPath:       true,
-		"post " + setupSourceApplyPath:         true,
 		"post " + namesSavePath:                true,
 		"post " + namesRemovePath:              true,
 		"post " + namesReassociatePath:         true,

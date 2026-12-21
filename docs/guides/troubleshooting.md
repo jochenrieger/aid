@@ -1,0 +1,149 @@
+# Troubleshooting and maintenance
+
+## Check your Mac
+
+```sh
+aid doctor
+aid service status
+```
+
+`aid doctor` checks requirements and changes nothing. Items under **Core** are
+required; the others are optional. It does not test whether the jobs run or
+whether DDEV and Tailscale work. Add `--json` for machine-readable output.
+
+`aid service status` shows the two background jobs, their installed version
+(a Git revision) and whether the dashboard answers.
+
+If the shell cannot find `aid`, run `~/.local/bin/aid` or follow the PATH hint in
+the [README](../../README.md).
+
+## Sign in
+
+```sh
+aid open
+```
+
+This opens the dashboard in your browser, already signed in. That browser stays
+signed in for 30 days after its last use and for 90 days at most, also when AID
+or your Mac restarts. Run `aid open` again when you see the sign-in page.
+
+You may see it sooner:
+
+- Safari may remove the saved sign-in after 7 days without a visit.
+- A browser that cannot store the sign-in, for example in a private window,
+  keeps it for 24 hours or until AID restarts.
+- Changing AID's port or replacing `auth.token` signs every browser out.
+
+To sign out every browser, run `aid open --revoke-all`. It then signs you in
+again. Use it if someone may have copied your browser profile, or if another
+account on this Mac may have used AID's port while AID was stopped. See
+[Known limits of sign-in](../../SECURITY.md#known-limits-of-sign-in).
+
+If the browser does not open, `aid open --no-open` prints a one-time address.
+Treat it like a password. You can also paste the token from the `auth.token`
+file in the [state folder](#where-aid-keeps-its-files) into the sign-in page.
+
+## No projects in Work
+
+- Run `aid workspace list` to check that your folder is registered.
+- Choose **Refresh** in Work. A new collection can take a moment.
+- If discovery is off, open **Work settings**, then **Source**. Select
+  **Find projects with AID**, choose **Save this choice** and run
+  `aid setup --apply` in a terminal to confirm it.
+
+[How projects are found](work.md#how-projects-are-found) explains what is
+skipped. For missing Start buttons, see
+[Server controls](server-controls.md#if-the-controls-do-not-appear-or-start-is-disabled).
+
+## Change the port
+
+```sh
+aid service restart dashboard --port 3145
+aid open
+```
+
+The new port is kept for later restarts and updates. If it is in use, AID
+changes nothing.
+
+## Update
+
+For an installation built from source, update the checkout and run this inside
+it:
+
+```sh
+git pull
+aid service update --source
+```
+
+For a prebuilt bundle, run the `aid` inside the new bundle, with the absolute
+path of that bundle: `DIR/bin/aid service update --bundle DIR`. An older
+installed `aid` may not accept a newer bundle. The
+[quick start](../../README.md#quick-start) shows how to download one.
+
+A checkout must have no uncommitted changes. Stop servers that AID started
+first; the update refuses to replace the control job while they run. Your
+settings are kept.
+
+To return one job to its previous version, run
+`aid service rollback dashboard` or `aid service rollback control`.
+
+## Uninstall
+
+Stop servers that AID started, then run:
+
+```sh
+aid service remove
+```
+
+This removes the background jobs and keeps your settings. To delete AID's
+settings, history and installed files as well:
+
+```sh
+aid service remove --purge
+```
+
+This is permanent. It removes the Artifacts configuration only if you never
+changed it, and it leaves the Artifacts inventory and decisions in
+`~/.local/share/agent-artifacts`. Your projects are not touched.
+
+## Where AID keeps its files
+
+| Location | Contents |
+| --- | --- |
+| `~/Library/Application Support/ai-dashboard` | State folder: settings, names, favourites, history and the sign-in token |
+| `~/Library/Application Support/ai-dashboard-runtime` | Installed versions and `logs` |
+| `~/Library/LaunchAgents` | `local.aid.dashboard.plist` and `local.aid.control.plist` |
+| `~/.config/aid/artifacts.json` | Artifacts scan settings |
+| `~/.local/share/agent-artifacts` | Artifacts inventory, decisions and purge log |
+
+The state folder is private to your account. Do not share `auth.token`.
+
+To delete only the saved change history that Services shows, delete
+`history.jsonl` in the state folder and restart the dashboard right away. From
+then until the restart, AID records no history that lasts.
+
+```sh
+rm ~/Library/Application\ Support/ai-dashboard/history.jsonl
+aid service restart dashboard
+```
+
+AID deletes entries older than seven days by itself.
+
+## Known limits
+
+- AID runs on macOS 15 or later and is reachable only from the same Mac.
+- Work finds Git repositories. Other folders must be included by hand.
+- Start needs an `.aid.yml` or a DDEV project. Detected commands can only be
+  copied. Docker Compose projects have no Start button.
+- DDEV Start and Stop work with OrbStack only. Services can show DDEV projects
+  and containers from other engines.
+- AID does not keep the output of servers it starts.
+- Services shows processes of your own account. Scheduled work covers
+  `~/Library/LaunchAgents`, not system jobs or cron. Binary property lists
+  there are not read.
+- Tailscale routes show configuration. AID does not test whether they are
+  reachable.
+- Artifacts cannot move files to the Trash across volumes.
+
+For the security model and how to report a vulnerability, see
+[SECURITY.md](../../SECURITY.md).

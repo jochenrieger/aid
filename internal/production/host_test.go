@@ -32,7 +32,7 @@ func legacyControlHelper(t *testing.T, directory, revision string) string {
 command=$1
 shift
 if [ "$command" = version ]; then
-  printf '0.1.0 · ` + revision + `\n'
+  printf '0.9.0 · ` + revision + `\n'
   exit 0
 fi
 state_dir=
@@ -68,7 +68,7 @@ func TestLegacyControlCapabilitiesResolveDefaultStateBeforeDispatch(t *testing.T
 	// The old CLI's metadata command works without HOME, while an unknown
 	// command fails before it can emit the exact legacy usage evidence.
 	version := runCommand(context.Background(), Command{Binary: helper, Args: []string{"version"}, Env: []string{}, Dir: "/", Timeout: probeTimeout})
-	if !success(version) || version.Stdout != "0.1.0 · "+s.Revision()+"\n" {
+	if !success(version) || version.Stdout != "0.9.0 · "+s.Revision()+"\n" {
 		t.Fatal("legacy version dispatch changed", version)
 	}
 	withoutHome := runCommand(context.Background(), Command{Binary: helper, Args: []string{"capabilities"}, Env: []string{}, Dir: "/", Timeout: probeTimeout})

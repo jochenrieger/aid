@@ -1,5 +1,5 @@
 // Public server identity is read once. This module has no auth or storage access.
-const UNAVAILABLE = { label: "Unavailable", title: "Server build identification unavailable. Reload the page to try again." };
+const UNAVAILABLE = { label: "Unavailable", title: "The version could not be read. Reload the page to try again." };
 const revisionPattern = /^[a-f0-9]{12}$/;
 const versionPattern = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?$/;
 
@@ -10,10 +10,10 @@ export function formatBuildInfo(value) {
       !(value.modified === null || typeof value.modified === "boolean") || (value.revision === null && value.modified !== null)) {
     throw new Error("invalid-build-info");
   }
-  const modification = value.modified === null ? "unknown" : value.modified ? "modified" : "unmodified";
-  const label = value.revision === null ? `${value.version} (revision unavailable; modification unknown)` :
-    `${value.version} · ${value.revision}${value.modified === true ? " (modified)" : value.modified === null ? " (modification unknown)" : ""}`;
-  return { label, title: `Application version ${value.version}; embedded Git revision ${value.revision ?? "unavailable"}; source modification status: ${modification}. Reported by the server when this page loaded.` };
+  const modification = value.modified === null ? "It is unknown whether the source was modified" : value.modified ? "Built from modified source" : "Built from unmodified source";
+  const label = value.revision === null ? `${value.version} (Git revision unknown)` :
+    `${value.version} · ${value.revision}${value.modified === true ? " (modified)" : value.modified === null ? " (unknown whether modified)" : ""}`;
+  return { label, title: `Version ${value.version}, Git revision ${value.revision ?? "unknown"}. ${modification}. Reported by AID when this page loaded.` };
 }
 
 export function readBuildInfo({ fetch: fetcher, change, setTimer = setTimeout, clearTimer = clearTimeout }) {

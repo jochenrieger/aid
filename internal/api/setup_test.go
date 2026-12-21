@@ -216,8 +216,14 @@ func TestSetupRoutesNeedExactHostOriginBearerMethodAndStrictBodies(t *testing.T)
 		{"small route over its limit", "POST", setupWorkspaceSavePath, `{"ifRevision":0,"title":"` + strings.Repeat("x", SetupBodyLimit) + `"}`, nil, 413, "body-limit", ""},
 		{"register over its limit", "POST", setupCheckoutsRegisterPath, `{"x":"` + strings.Repeat("x", SetupRegisterBodyLimit) + `"}`, nil, 413, "body-limit", ""},
 		{"organization over its limit", "POST", workOrganizationSavePath, `{"x":"` + strings.Repeat("x", WorkOrganizationBodyLimit) + `"}`, nil, 413, "body-limit", ""},
-		{"source preview requires a strict body", "POST", setupSourcePreviewPath, `{}`, nil, 400, "bad-request", ""},
-		{"source apply requires POST", "GET", setupSourceApplyPath, "", nil, 405, "method-not-allowed", "POST"},
+		{"survey without a token", "POST", setupRootSurveyPath, `{"path":"/Users/example/dev"}`, noToken, 401, "unauthorized", ""},
+		{"survey without origin", "POST", setupRootSurveyPath, `{"path":"/Users/example/dev"}`, prefsHeader("Origin", ""), 403, "origin-required", ""},
+		{"survey, foreign origin", "POST", setupRootSurveyPath, `{"path":"/Users/example/dev"}`, prefsHeader("Origin", "https://fixture.invalid"), 403, "unexpected-origin", ""},
+		{"survey requires POST", "GET", setupRootSurveyPath, "", nil, 405, "method-not-allowed", "POST"},
+		{"survey with an unknown member", "POST", setupRootSurveyPath, `{"path":"/Users/example/dev","x":1}`, nil, 400, "bad-request", ""},
+		{"survey without a path", "POST", setupRootSurveyPath, `{}`, nil, 400, "bad-request", ""},
+		{"survey over its limit", "POST", setupRootSurveyPath, `{"path":"` + strings.Repeat("x", SetupBodyLimit) + `"}`, nil, 413, "body-limit", ""},
+		{"survey as text", "POST", setupRootSurveyPath, `{"path":"/Users/example/dev"}`, prefsHeader("Content-Type", "text/plain"), 415, "unsupported-media-type", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w, body := setupDo(s.handler, test.method, test.path, test.body, test.change)
@@ -453,6 +459,7 @@ func TestSetupAnswersFollowTheOpenAPIContract(t *testing.T) {
 	check("WorkOrganizationResponse", get(workOrganizationPath))
 	check("RootVerdict", raw("POST", setupRootValidatePath, map[string]any{"path": "~/dev"}))
 	check("RootVerdict", raw("POST", setupRootValidatePath, map[string]any{"path": "dev"}))
+	check("SetupRootSurvey", raw("POST", setupRootSurveyPath, map[string]any{"path": setupRootPath}))
 	registered := raw("POST", setupRootRegisterPath, map[string]any{"ifRevision": 0, "path": setupRootPath, "confirmCanonicalPath": setupRootPath, "replaceRootId": nil})
 	check("SetupResponse", registered)
 	var envelope struct {
@@ -590,7 +597,17 @@ func TestSetupSuggestedRoots(t *testing.T) {
 	if w.Code != http.StatusOK || !reflect.DeepEqual(decoded["setup"].(map[string]any)["workspace"].(map[string]any)["suggestedRoots"], []any{setupRootPath}) {
 		t.Fatal("expected validated suggestion")
 	}
+	survey := s.ok(t, setupRootSurveyPath, map[string]any{"path": setupRootPath})
+	if survey["path"] != setupRootPath || survey["repositories"] != 0.0 || survey["partial"] != false || s.setup.exists {
+		t.Fatal("unexpected count of the suggestion", survey)
+	}
+	if code, body := s.post(t, setupRootSurveyPath, map[string]any{"path": setupRootPath + "/site-a"}); code != 422 || body["error"] != "root-unknown" {
+		t.Fatal("a folder that is not suggested was counted", code, body)
+	}
 	registered := s.ok(t, setupRootRegisterPath, map[string]any{"ifRevision": 0, "path": "~/dev", "confirmCanonicalPath": setupRootPath, "replaceRootId": nil})
+	if code, _ := s.post(t, setupRootSurveyPath, map[string]any{"path": setupRootPath}); code != 422 {
+		t.Fatal("a registered folder is no longer a suggestion", code)
+	}
 	if _, ok := registered["setup"].(map[string]any)["workspace"].(map[string]any)["suggestedRoots"]; ok {
 		t.Fatal("registered folder was suggested again")
 	}

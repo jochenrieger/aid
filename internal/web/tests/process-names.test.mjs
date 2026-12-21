@@ -110,9 +110,9 @@ test("the settings of a program are a name, a note and a hidden choice, and a fo
   assert.equal(settingsProblemText(validateSettings("", "")), SETTINGS_EMPTY);
   assert.equal(settingsProblemText(validateSettings("", "", true)), "");
   assert.equal(settingsProblemText(validateSettings("name", "note")), "");
-  assert.match(settingsProblemText(validateSettings("a".repeat(121), "")), /shorter name \(up to 120 UTF-8 bytes\)/);
+  assert.match(settingsProblemText(validateSettings("a".repeat(121), "")), /shorter name \(up to 120 letters/);
   assert.equal(settingsProblemText(validateSettings("", "a".repeat(241))), NOTE_PROBLEMS["too-long"]);
-  assert.match(NOTE_PROBLEMS["too-long"], /up to 240 UTF-8 bytes/);
+  assert.match(NOTE_PROBLEMS["too-long"], /up to 240 letters/);
   assert.match(settingsProblemText(validateSettings("", "two\nlines")), /one line only in the note/);
 });
 
@@ -288,7 +288,7 @@ test("settings attach to a process through that process's own proven descriptor 
 
 test("the scope line names the program and the directory as escaped text, and no path for an entry confirmed on no process", () => {
   assert.equal(scopeText({ executablePath: SERVER, cwd: PROJECT }), "Covers every process started from server in /fixture/project, now and later.");
-  assert.equal(scopeText(null), "Covers every process started from the executable and directory it was saved for. Neither is stored; both are shown while such a process is listed.");
+  assert.equal(scopeText(null), "Covers every process started from the program and folder it was saved for. AID does not store either; both are shown while such a process is listed.");
   // PROGRAM is the last component of the executable path, DIRECTORY the full working directory.
   assert.deepEqual([programName("/Applications/Synthetic.app/Contents/MacOS/Synthetic Helper"), programName("server"), programName("/")], ["Synthetic Helper", "server", "/"]);
   // Control and direction characters of a path are shown as escapes, and markup stays text.
@@ -303,7 +303,7 @@ test("the scope line names the program and the directory as escaped text, and no
   const rows = managerRows(project(view, data));
   assert.deepEqual(rows.map(row => [row.name, row.identity, row.scope]), [
     ["VPN client", `Given to: ${SERVER} · Directory ${PROJECT}`, "Covers every process started from server in /fixture/project, now and later. 1 listed now."],
-    ["Elsewhere", "", "Covers every process started from the executable and directory it was saved for. Neither is stored; both are shown while such a process is listed. None is listed now."]
+    ["Elsewhere", "", "Covers every process started from the program and folder it was saved for. AID does not store either; both are shown while such a process is listed. None is listed now."]
   ]);
   assert.equal(process.executablePath, SERVER);
 });
@@ -313,14 +313,14 @@ test("the count sentence takes the first row of its table that applies, with bot
   const all = { stale: true, held: true, truncated: true, behind: true };
   // Each row alone, at a count and at zero.
   for (const [counted, coverage, sentence] of [
-    [{ resolution: "unverified", count: 0 }, clear, "How many are listed now is unknown."],
-    [{ resolution: "ambiguous", count: 0 }, clear, "How many are listed now is unknown."],
-    [{ resolution: "matched", count: 2 }, { ...clear, stale: true }, "2 listed in the last observation, which is not fresh or not complete now."],
-    [{ resolution: "not-present", count: 0 }, { ...clear, stale: true }, "0 listed in the last observation, which is not fresh or not complete now."],
-    [{ resolution: "matched", count: 2 }, { ...clear, held: true }, "2 listed, by the names last read."],
-    [{ resolution: "not-present", count: 0 }, { ...clear, held: true }, "0 listed, by the names last read."],
-    [{ resolution: "matched", count: 2 }, { ...clear, truncated: true }, "At least 2 listed now; the dashboard describes fewer processes than it observes."],
-    [{ resolution: "not-present", count: 0 }, { ...clear, truncated: true }, "None confirmed; the dashboard describes fewer processes than it observes."],
+    [{ resolution: "unverified", count: 0 }, clear, "It is unknown how many are listed now."],
+    [{ resolution: "ambiguous", count: 0 }, clear, "It is unknown how many are listed now."],
+    [{ resolution: "matched", count: 2 }, { ...clear, stale: true }, "2 listed in the last reading, which is stale or incomplete."],
+    [{ resolution: "not-present", count: 0 }, { ...clear, stale: true }, "0 listed in the last reading, which is stale or incomplete."],
+    [{ resolution: "matched", count: 2 }, { ...clear, held: true }, "2 listed when the names were last read."],
+    [{ resolution: "not-present", count: 0 }, { ...clear, held: true }, "0 listed when the names were last read."],
+    [{ resolution: "matched", count: 2 }, { ...clear, truncated: true }, "At least 2 listed now; there are more processes than AID can list for naming."],
+    [{ resolution: "not-present", count: 0 }, { ...clear, truncated: true }, "None confirmed; there are more processes than AID can list for naming."],
     [{ resolution: "matched", count: 2 }, { ...clear, behind: true }, "At least 2 listed now; the list of saved names is being read again."],
     [{ resolution: "not-present", count: 0 }, { ...clear, behind: true }, "None confirmed yet; the list of saved names is being read again."],
     [{ resolution: "not-present", count: 0 }, clear, "None is listed now."],
@@ -328,11 +328,11 @@ test("the count sentence takes the first row of its table that applies, with bot
     [{ count: 3 }, clear, "3 listed now."]
   ]) assert.equal(scopeCountText(counted, coverage), sentence);
   // The first matching row wins: the entry's own doubt, then the observation, the held names, the cut list, the lagging names.
-  assert.equal(scopeCountText({ resolution: "unverified", count: 2 }, all), "How many are listed now is unknown.");
-  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, all), "2 listed in the last observation, which is not fresh or not complete now.");
-  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, { ...all, stale: false }), "2 listed, by the names last read.");
-  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, { ...all, stale: false, held: false }), "At least 2 listed now; the dashboard describes fewer processes than it observes.");
-  assert.equal(scopeCountText({ resolution: "matched", count: 0 }, { ...all, stale: false, held: false }), "None confirmed; the dashboard describes fewer processes than it observes.");
+  assert.equal(scopeCountText({ resolution: "unverified", count: 2 }, all), "It is unknown how many are listed now.");
+  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, all), "2 listed in the last reading, which is stale or incomplete.");
+  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, { ...all, stale: false }), "2 listed when the names were last read.");
+  assert.equal(scopeCountText({ resolution: "matched", count: 2 }, { ...all, stale: false, held: false }), "At least 2 listed now; there are more processes than AID can list for naming.");
+  assert.equal(scopeCountText({ resolution: "matched", count: 0 }, { ...all, stale: false, held: false }), "None confirmed; there are more processes than AID can list for naming.");
   // No sentence says "running": a process without a listener is not observed.
   for (const coverage of [clear, all, { ...clear, behind: true }]) for (const count of [0, 1]) assert.doesNotMatch(scopeCountText({ resolution: "matched", count }, coverage), /running/);
 });
@@ -359,19 +359,19 @@ test("the projection counts only listed processes with a proven descriptor and s
   const partial = structuredClone(data);
   Object.assign(partial.sources[0], { availability: "partial", complete: false });
   for (const [snap, ctx] of [[stale, context()], [partial, context()], [data, context({ uncertain: true })], [data, context({ now: START + 60000 })]]) {
-    assert.equal(count(project(full, snap, ctx)), "2 listed in the last observation, which is not fresh or not complete now.");
+    assert.equal(count(project(full, snap, ctx)), "2 listed in the last reading, which is stale or incomplete.");
   }
   // The names are the last ones read after a failed refresh.
-  assert.equal(count(project(full, data, context(), { problem: "network" })), "2 listed, by the names last read.");
+  assert.equal(count(project(full, data, context(), { problem: "network" })), "2 listed when the names were last read.");
   // Descriptors were cut: one of the two is described, and with none the sentence says none is confirmed.
-  assert.equal(count(project(envelope([entry], [described[0], described[2]], { targetsTruncated: true }), data)), "At least 1 listed now; the dashboard describes fewer processes than it observes.");
-  assert.equal(count(project(envelope([settings(1, "VPN client", "")], [described[2]], { targetsTruncated: true }), data)), "None confirmed; the dashboard describes fewer processes than it observes.");
+  assert.equal(count(project(envelope([entry], [described[0], described[2]], { targetsTruncated: true }), data)), "At least 1 listed now; there are more processes than AID can list for naming.");
+  assert.equal(count(project(envelope([settings(1, "VPN client", "")], [described[2]], { targetsTruncated: true }), data)), "None confirmed; there are more processes than AID can list for naming.");
   // A listed listener owner has no descriptor, without a cut: the names are behind.
   assert.equal(count(project(envelope([entry], [described[0], described[2]]), data)), "At least 1 listed now; the list of saved names is being read again.");
   // The entry is unverified or ambiguous: nothing is counted.
   for (const resolution of ["unverified", "ambiguous"]) {
     const doubt = project(envelope([settings(1, "VPN client", "", { resolution, candidateIds: resolution === "ambiguous" ? [first.id, first.id] : [] })], described.map(row => ({ ...row, nameId: null }))), data);
-    assert.equal(count(doubt), "How many are listed now is unknown.");
+    assert.equal(count(doubt), "It is unknown how many are listed now.");
   }
   // The program does not run: a plain zero, which only the Saved names list can show.
   const absent = snapshot();
@@ -404,7 +404,7 @@ test("a snapshot ahead of the names keeps a new process under its reported title
   replaced.listeners[0].processId = ID("7");
   const none = project(behind, replaced);
   assert.equal(group(replaced, none, ID("7")).name, "worker-preview");
-  assert.equal(managerRows(none)[0].scope, "Covers every process started from the executable and directory it was saved for. Neither is stored; both are shown while such a process is listed. None confirmed yet; the list of saved names is being read again.");
+  assert.equal(managerRows(none)[0].scope, "Covers every process started from the program and folder it was saved for. AID does not store either; both are shown while such a process is listed. None confirmed yet; the list of saved names is being read again.");
   assert.doesNotMatch(managerRows(none)[0].scope, /None is listed now/);
   // The same snapshot once the envelope is resolved at generation 8: the new process takes the name, and the count is unqualified.
   const caught = envelope([entry], [target(proofOf(first), { nameId: NAME(1) }), target(proofOf(added), { nameId: NAME(1) })], { resolvedAgainst: { collectorInstance: "synthetic-instance", generation: 8 } });
@@ -426,9 +426,9 @@ test("note-invalid and settings-empty are refusals, and an unknown code is unkno
   const { data, view } = named();
   const fixture = project(view, data), disk = project({ ...view, persistent: true }, data);
   // What an edit of a program's settings came to: only the accepted answer is worded as done.
-  assert.match(nameOutcomeText({ outcome: "saved", code: null }, "save", disk, "process"), /^Saved\. Every browser that logs in to this dashboard shows these settings\./);
+  assert.match(nameOutcomeText({ outcome: "saved", code: null }, "save", disk, "process"), /^Saved\. Every browser signed in to AID shows these settings\./);
   assert.match(nameOutcomeText({ outcome: "saved", code: null }, "save", fixture, "process"), /memory.*not saved to disk/);
-  assert.match(nameOutcomeText({ outcome: "saved", code: null }, "remove", disk, "process"), /^Saved settings removed\. Every process of that scope shows its reported title\./);
+  assert.match(nameOutcomeText({ outcome: "saved", code: null }, "remove", disk, "process"), /^Saved settings removed\. The processes show their reported name again\./);
   assert.match(nameOutcomeText({ outcome: "saved", code: null }, "reassociate", disk, "process"), /cover every process of the selected program/);
   assert.equal(nameOutcomeText(nameWriteOutcome(422, "settings-empty"), "save", disk, "process"), `Not saved: ${SETTINGS_EMPTY}`);
   assert.match(nameOutcomeText(nameWriteOutcome(422, "note-invalid"), "save", disk, "process"), /^Not saved: Use visible text on one line only in the note/);
@@ -504,7 +504,7 @@ test("Choose record offers each unnamed program once and counts the named ones",
     [SERVER, "Directory /fixture/other", SINGLE[1], "Covers every process started from server in /fixture/other, now and later. 1 listed now."]
   ]);
   assert.equal(choices.total, 2);
-  assert.match(choices.note, /^1 program already has saved settings and is not offered: settings never replace others\.$/);
+  assert.match(choices.note, /^1 program already has saved settings and is not listed here\.$/);
   assert.deepEqual(targetChoices(names, moved, "OTHER").choices.map(choice => choice.recordId), [single.id]);
   // The entry that names a program is offered the unnamed programs and never its own processes.
   assert.deepEqual([reassociationTargets(names, owner).targets.map(row => row.recordId), reassociationTargets(names, owner).owned], [[worker.id, single.id], 0]);
@@ -513,7 +513,7 @@ test("Choose record offers each unnamed program once and counts the named ones",
   stale.sources[0].freshness = "stale";
   const dated = project(view, stale);
   assert.deepEqual(reassociationTargets(dated, dated.rows[0]).targets, []);
-  assert.match(targetChoices(dated, dated.rows[0]).note, /^No program without saved settings is in a fresh observation now, so none can be selected\./);
+  assert.match(targetChoices(dated, dated.rows[0]).note, /^There is no current reading of a program without saved settings, so nothing can be selected\./);
   // A scheduled name is never offered a process.
   assert.deepEqual(reassociationTargets(names, { nameId: NAME(9), kind: "scheduled", candidates: [] }).targets, []);
 });
@@ -607,7 +607,7 @@ test("a hostile name and note stay text, and a reported label with direction cha
 test("an unverified process entry reads the same, whatever its cause, and every resolution has its sentence", () => {
   const data = snapshot();
   const [process] = data.processes;
-  assert.equal(PROCESS_UNVERIFIED, "These settings cannot be checked against the current observation, because at least one listening process could not be identified well enough to compare. They are applied to no process.");
+  assert.equal(PROCESS_UNVERIFIED, "AID cannot check these settings right now, because at least one listening process could not be identified. They are not applied to any process.");
   // An unreadable path or directory, an unconfirmed listener and a repeated record ID: the envelope does not tell them apart.
   for (const [cause, extra, targets] of [
     ["an unreadable process", { candidateIds: [] }, [refused(process.id, "executable-unknown")]],
@@ -617,21 +617,21 @@ test("an unverified process entry reads the same, whatever its cause, and every 
     const names = project(envelope([settings(1, "VPN client", "", { resolution: "unverified", ...extra })], targets), data);
     const [row] = managerRows(names);
     assert.deepEqual([row.resolution, row.tone, row.identity], [PROCESS_UNVERIFIED, "unknown", ""], cause);
-    assert.match(row.scope, /How many are listed now is unknown\.$/, cause);
+    assert.match(row.scope, /It is unknown how many are listed now\.$/, cause);
     assert.equal(group(data, names, process.id).named, false, cause);
   }
   assert.doesNotMatch(PROCESS_UNVERIFIED, /path|directory|listener|record ID|repeated/);
   const text = (resolution, evidence) => resolutionText({ kind: "process", resolution, evidence });
-  assert.deepEqual(text("matched", "current"), { text: "Matches a process in the current observation.", tone: "ok" });
-  assert.deepEqual(text("matched", "dated"), { text: "Matches a process as last observed. The source is not fresh now.", tone: "attention" });
-  assert.match(text("ambiguous", "current").text, /^More than one record is reported for a process of this program\. None is chosen/);
-  assert.match(text("not-present", "current").text, /does not show that the program stopped or was removed for good; the settings are kept/);
-  for (const evidence of ["partial", "dated"]) assert.match(text("not-present", evidence).text, /Nothing follows from its absence/);
-  assert.match(text("not-present", "unknown").text, /nothing is known about this program's processes/);
-  assert.match(text("unverified", "dated").text, /applied to no process\. This rests on an observation that is not fresh now\.$/);
+  assert.deepEqual(text("matched", "current"), { text: "Matches a process in the latest reading.", tone: "ok" });
+  assert.deepEqual(text("matched", "dated"), { text: "Matches a process as last seen. The reading is stale.", tone: "attention" });
+  assert.match(text("ambiguous", "current").text, /^More than one entry is reported for a process of this program\. AID does not choose one/);
+  assert.match(text("not-present", "current").text, /latest complete reading\. It may still be running without listening, or start again later, so the settings are kept/);
+  for (const evidence of ["partial", "dated"]) assert.match(text("not-present", evidence).text, /but that reading (was incomplete|is stale)/);
+  assert.match(text("not-present", "unknown").text, /has not read processes yet/);
+  assert.match(text("unverified", "dated").text, /not applied to any process\. This is based on a stale reading\.$/);
   // No sentence says that a program runs, stopped or was removed.
   for (const resolution of ["matched", "unverified", "ambiguous", "not-present"]) for (const evidence of ["current", "partial", "dated", "unknown"]) {
-    assert.doesNotMatch(text(resolution, evidence).text.replace("does not show that the program stopped or was removed for good", ""), /stopped|removed|is running|has exited/);
+    assert.doesNotMatch(text(resolution, evidence).text, /stopped|removed|is running|has exited/);
   }
   // Every reason the service gives for a process has its sentence, and every reason of the closed set has one for some kind.
   for (const reason of ["unrepresentable", "executable-unknown", "directory-unknown", "ambiguous"]) {
@@ -706,7 +706,7 @@ test("a descriptor whose proof this page cannot confirm qualifies the count, wha
 });
 
 test("a process entry whose stored binding does not match says that, and no cause the page cannot see", () => {
-  assert.equal(PROCESS_CHANGED, "The binding saved with these settings does not match the program listed at their place, which this page cannot explain. The settings are applied to no process until you choose a record or remove them.");
+  assert.equal(PROCESS_CHANGED, "These settings do not match the program now listed in their place. They are not applied to any process until you assign them again or remove them.");
   // A names file edited by hand: the key is the program's, the binding is another valid digest. Every listening process
   // is fully identified, so the service reports the entry as changed with the processes at its place and matches none.
   const data = snapshot();
@@ -718,14 +718,14 @@ test("a process entry whose stored binding does not match says that, and no caus
   assert.deepEqual([row.resolution, row.tone], [PROCESS_CHANGED, "attention"]);
   // It is not the sentence of an entry that could not be compared: nothing here was unreadable.
   assert.notEqual(row.resolution, PROCESS_UNVERIFIED);
-  assert.doesNotMatch(row.resolution, /could not be identified|cannot be checked|unreadable|listener|edited by hand/);
-  assert.deepEqual(resolutionText({ kind: "process", resolution: "changed", evidence: "dated" }), { text: `${PROCESS_CHANGED} This rests on an observation that is not fresh now.`, tone: "attention" });
+  assert.doesNotMatch(row.resolution, /could not be identified|cannot check|unreadable|listener|edited by hand/);
+  assert.deepEqual(resolutionText({ kind: "process", resolution: "changed", evidence: "dated" }), { text: `${PROCESS_CHANGED} This is based on a stale reading.`, tone: "attention" });
   assert.deepEqual(resolutionText({ kind: "process", resolution: "unverified", evidence: "current" }), { text: PROCESS_UNVERIFIED, tone: "unknown" });
   // The settings are withheld from every process at the place, and the list states the program that is there now.
   assert.deepEqual(groups(data, names).allGroups.map(found => [found.name, found.named, found.note]), [["worker-preview", false, ""], ["worker-preview", false, ""]]);
   assert.deepEqual([names.process.entry(process.id), names.process.entry(worker.id), names.rows[0].covered, names.rows[0].record], [null, null, 0, null]);
   assert.equal(row.identity, `Now reported there: ${SERVER} · Directory ${PROJECT}`);
-  assert.match(row.scope, /^Covers every process started from the executable and directory it was saved for\. .* How many are listed now is unknown\.$/);
+  assert.match(row.scope, /^Covers every process started from the program and folder it was saved for\. .* It is unknown how many are listed now\.$/);
   // Choose record offers the program at the entry's place once and first, and an unrelated program after it.
   const other = addProcess(data, "9", { executablePath: "/fixture/tools/other" });
   const wider = project(envelope([entry], [target(proofOf(process)), target(proofOf(worker)), target(proofOf(other))]), data);
@@ -734,7 +734,7 @@ test("a process entry whose stored binding does not match says that, and no caus
   assert.deepEqual(reassociationTargets(wider, wider.rows[0]).held, 0);
   // The drawer of a process at that place offers no second entry and points to Saved names.
   for (const id of [process.id, worker.id]) assert.deepEqual([nameEditing(names, "process", id).form, nameEditing(names, "process", id).note], [false, PROCESS_HELD]);
-  assert.match(PROCESS_HELD, /In Saved names, use Choose record to give those settings to this program, or remove them\.$/);
+  assert.match(PROCESS_HELD, /In Saved names, use Assign again to give them to this program, or remove them\.$/);
   // Another entry is not offered a program at the place of this one.
   const second = project(envelope([entry, settings(2, "Elsewhere", "")], [target(proofOf(process)), target(proofOf(worker)), target(proofOf(other))]), data);
   assert.deepEqual([targetChoices(second, second.rows[1]).choices.map(choice => choice.recordId), reassociationTargets(second, second.rows[1]).held], [[other.id], 1]);

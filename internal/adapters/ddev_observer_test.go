@@ -962,18 +962,24 @@ func TestCancellationDuringReconnect(t *testing.T) {
 	nativeContained(t)
 	w := newWorld(t)
 	w.Engine.Lock()
-	w.Engine.CloseAfter, w.Engine.Delay = true, 300*time.Millisecond
+	w.Engine.CloseAfter, w.Engine.Delay = true, time.Second
 	w.Engine.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan collect.Result, 1)
-	started := time.Now()
 	go func() { done <- w.source.Collect(ctx) }()
-	time.Sleep(450 * time.Millisecond)
+	// Cancel once the second connection is open and waiting for its answer.
+	// Waiting for the connection, not for a fixed time, holds on a slow machine.
+	for deadline := time.Now().Add(10 * time.Second); w.Engine.Opened() < 2; {
+		if time.Now().After(deadline) {
+			t.Fatal("the source did not reconnect")
+		}
+	}
 	cancel()
+	canceled := time.Now()
 	select {
 	case out := <-done:
-		if time.Since(started) > 2*time.Second || !strings.Contains(codes(out), "engine-deadline") || w.Engine.Opened() != 2 {
-			t.Fatal(time.Since(started), codes(out), w.Engine.Opened())
+		if time.Since(canceled) > 2*time.Second || !strings.Contains(codes(out), "engine-deadline") || w.Engine.Opened() != 2 {
+			t.Fatal(time.Since(canceled), codes(out), w.Engine.Opened())
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("collection did not stop")

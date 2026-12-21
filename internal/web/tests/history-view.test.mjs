@@ -132,13 +132,13 @@ const rowText = entries => {
 const names = HISTORY_SOURCE_IDS.map(id => SOURCE_NAMES[id]);
 test("a single entry is a row with its values, its observation times and the recorded time", () => {
   assert.deepEqual(rowText([change(6, 10)]), {
-    gap: false, title: "Now observed · Listener", label: "sample (port 8080)", detail: "TCP · IPv4 · port 8080",
-    time: `Native listeners · Source observation: ${absolute(at(10))}. Recorded by the collector: ${absolute(at(10))}.`
+    gap: false, title: "Appeared · Listener", label: "sample (port 8080)", detail: "TCP · IPv4 · port 8080",
+    time: `Listening processes · Reading: ${absolute(at(10))}. Recorded by AID: ${absolute(at(10))}.`
   });
   const changed = rowText([{ ...coverage(7, "ddev", 20), previousObservedAt: at(15), recordedAt: at(21) }]);
-  assert.equal(changed.title, "Source coverage changed · Source coverage");
+  assert.equal(changed.title, "Completeness changed · Completeness");
   assert.equal(changed.detail, "OK · fresh · complete · scope current-user · version unknown → OK · stale · complete · scope current-user · version unknown");
-  assert.equal(changed.time, `DDEV · Source observations: ${absolute(at(15))} → ${absolute(at(20))}. Recorded by the collector: ${absolute(at(21))}.`);
+  assert.equal(changed.time, `DDEV · Readings: ${absolute(at(15))} → ${absolute(at(20))}. Recorded by AID: ${absolute(at(21))}.`);
   assert.equal(rowText([baseline(8, "native", 25)]).detail, HISTORY_BASELINE);
   // A label is escaped before it is shown.
   assert.equal(rowText([{ ...change(9, 30), label: "sample\u202E" }]).label, "sample\\u202E");
@@ -149,15 +149,15 @@ test("a gap row has a line per source: where its gap begins, the suppressed coun
     marker(3, "native", "ledger-backpressure", 30, { previousObservedAt: at(10) })
   ]);
   assert.equal(content.gap, true);
-  assert.equal(content.title, "Observation gap · Source coverage");
-  assert.equal(content.label, "DDEV, Containers, Native listeners");
+  assert.equal(content.title, "Gap in the readings · Completeness");
+  assert.equal(content.label, "DDEV, Containers, Listening processes");
   assert.equal(content.detail, [RETAINED_REASONS["not-fresh"], RETAINED_REASONS["coverage-churn"], RETAINED_REASONS["ledger-backpressure"]].join(" "));
   // A gap entry keeps its observation; a marker says where its gap begins, with the suppressed count only when it carries one.
   assert.deepEqual(content.time.split("\n"), [
-    `DDEV · Source observation: ${absolute(at(30))}.`,
-    `Containers · Gap begins: ${absolute(at(20))}. Suppressed entries: 3.`,
-    `Native listeners · Gap begins: ${absolute(at(10))}.`,
-    `Recorded by the collector: ${absolute(at(30))}.`
+    `DDEV · Reading: ${absolute(at(30))}.`,
+    `Containers · Gap begins: ${absolute(at(20))}. Entries left out: 3.`,
+    `Listening processes · Gap begins: ${absolute(at(10))}.`,
+    `Recorded by AID: ${absolute(at(30))}.`
   ]);
 });
 test("a row names each source and each reason once", () => {
@@ -165,26 +165,26 @@ test("a row names each source and each reason once", () => {
   assert.equal(started.label, names.join(", "));
   assert.equal(started.detail, RETAINED_REASONS["collector-restarted"]);
   // A restart marker carries no earlier observation, so each source's gap begins at an unknown time.
-  assert.deepEqual(started.time.split("\n"), [...names.map(name => `${name} · Gap begins: Unknown.`), `Recorded by the collector: ${absolute(at(0))}.`]);
+  assert.deepEqual(started.time.split("\n"), [...names.map(name => `${name} · Gap begins: Unknown.`), `Recorded by AID: ${absolute(at(0))}.`]);
   const mixed = rowText([
     gap(1, "ddev", "not-fresh", 0), marker(2, "ddev", "coverage-churn", 0, { count: 2, previousObservedAt: at(0) }), gap(3, "native", "not-fresh", 0)
   ]);
-  assert.equal(mixed.label, "DDEV, Native listeners");
+  assert.equal(mixed.label, "DDEV, Listening processes");
   assert.equal(mixed.detail, `${RETAINED_REASONS["not-fresh"]} ${RETAINED_REASONS["coverage-churn"]}`);
   assert.equal(mixed.time.split("\n").length, 4);
 });
 test("boot rows carry only the recorded time", () => {
   const changed = rowText(boot(1, 5, "boot-changed"));
   assert.deepEqual(changed, {
-    gap: true, title: "Observation gap · Source coverage", label: names.join(", "), detail: RETAINED_REASONS["boot-changed"],
-    time: `Recorded by the collector: ${absolute(at(5))}.`
+    gap: true, title: "Gap in the readings · Completeness", label: names.join(", "), detail: RETAINED_REASONS["boot-changed"],
+    time: `Recorded by AID: ${absolute(at(5))}.`
   });
   const recorded = rowText(boot(1, 5, "boot-recorded"));
   assert.deepEqual(recorded, {
-    gap: false, title: "Collector marker · Source coverage", label: names.join(", "), detail: RETAINED_REASONS["boot-recorded"],
-    time: `Recorded by the collector: ${absolute(at(5))}.`
+    gap: false, title: "AID event · Completeness", label: names.join(", "), detail: RETAINED_REASONS["boot-recorded"],
+    time: `Recorded by AID: ${absolute(at(5))}.`
   });
-  for (const content of [changed, recorded]) assert.doesNotMatch(content.time, /Gap begins|Source observation/);
+  for (const content of [changed, recorded]) assert.doesNotMatch(content.time, /Gap begins|Readings?:/);
 });
 
 test("the strip counts resource changes and gap episodes beyond the saved value", () => {
@@ -194,9 +194,9 @@ test("the strip counts resource changes and gap episodes beyond the saved value"
   ];
   assert.deepEqual(stripCounts(view(entries), { ledgerId: LEDGER, sequence: 6 }), { changes: 2, gaps: 2, atLeast: false });
   assert.deepEqual(stripCounts(view(entries), { ledgerId: LEDGER, sequence: 19 }), { changes: 0, gaps: 0, atLeast: false });
-  assert.equal(stripText({ changes: 3, gaps: 2, atLeast: false }), "Since you last opened AID in this browser: 3 changes, 2 observation gaps; changes during gaps are unknown.");
-  assert.equal(stripText({ changes: 1, gaps: 1, atLeast: false }), "Since you last opened AID in this browser: 1 change, 1 observation gap; changes during gaps are unknown.");
-  assert.equal(stripText({ changes: 4, gaps: 0, atLeast: false }), "Since you last opened AID in this browser: 4 changes, 0 observation gaps.");
+  assert.equal(stripText({ changes: 3, gaps: 2, atLeast: false }), "Since you last opened AID in this browser: 3 changes, 2 gaps in the readings; changes during gaps are unknown.");
+  assert.equal(stripText({ changes: 1, gaps: 1, atLeast: false }), "Since you last opened AID in this browser: 1 change, 1 gap in the readings; changes during gaps are unknown.");
+  assert.equal(stripText({ changes: 4, gaps: 0, atLeast: false }), "Since you last opened AID in this browser: 4 changes, 0 gaps in the readings.");
 });
 test("the strip stays quiet when there is nothing to report", () => {
   assert.equal(stripShown(null), false);
@@ -233,9 +233,9 @@ test("the counts are a lower bound when newer entries were pruned or the capped 
   assert.deepEqual(stripCounts(view([], { sequence: 60 }), { ledgerId: LEDGER, sequence: 41 }), { changes: 0, gaps: 0, atLeast: true });
   assert.deepEqual(stripCounts(view([], { sequence: 60 }), { ledgerId: LEDGER, sequence: 60 }), { changes: 0, gaps: 0, atLeast: false });
   assert.equal(stripText({ changes: 2, gaps: 1, atLeast: true }),
-    "Since you last opened AID in this browser: at least 2 changes, at least 1 observation gap; changes during gaps are unknown; entries no longer held were not counted.");
+    "Since you last opened AID in this browser: at least 2 changes, at least 1 gap in the readings; changes during gaps are unknown; entries already removed were not counted.");
   assert.equal(stripText({ changes: 0, gaps: 0, atLeast: true }),
-    "Since you last opened AID in this browser: at least 0 changes, at least 0 observation gaps; entries no longer held were not counted.");
+    "Since you last opened AID in this browser: at least 0 changes, at least 0 gaps in the readings; entries already removed were not counted.");
 });
 test("a sequence missing anywhere beyond the saved value makes the counts a lower bound", () => {
   // Age exclusion took 2 and 3 out of the middle: retainedFrom is unchanged and the held tail reaches the envelope sequence.
@@ -243,7 +243,7 @@ test("a sequence missing anywhere beyond the saved value makes the counts a lowe
   assert.deepEqual([interior.retainedFrom, interior.sequence, interior.entryCount], [1, 4, 2]);
   assert.deepEqual(stripCounts(interior, { ledgerId: LEDGER, sequence: 1 }), { changes: 1, gaps: 0, atLeast: true });
   assert.equal(stripText(stripCounts(interior, { ledgerId: LEDGER, sequence: 1 })),
-    "Since you last opened AID in this browser: at least 1 change, at least 0 observation gaps; entries no longer held were not counted.");
+    "Since you last opened AID in this browser: at least 1 change, at least 0 gaps in the readings; entries already removed were not counted.");
   // A hole at or below the saved value takes nothing from the counts.
   assert.deepEqual(stripCounts(interior, { ledgerId: LEDGER, sequence: 3 }), { changes: 1, gaps: 0, atLeast: false });
   assert.deepEqual(stripCounts(view([change(1, 0), change(4, 5), change(5, 10)]), { ledgerId: LEDGER, sequence: 4 }), { changes: 1, gaps: 0, atLeast: false });
@@ -330,16 +330,16 @@ test("blocked storage leaves the page usable and says what could not be done", (
   const all = store(`${LEDGER}:1`, { getItem: blocked, setItem: blocked });
   const none = settleSeen({ view: view(entries), storage: all.storage });
   assert.equal(none.counts, null);
-  assert.match(none.notice, /could not be read/);
-  assert.match(none.notice, /could not be saved/);
+  assert.match(none.notice, /could not read which entries you saw last/);
+  assert.match(none.notice, /could not save which entries you saw last/);
   const write = store(`${LEDGER}:1`, { setItem: blocked });
   const counted = settleSeen({ view: view(entries), storage: write.storage });
   assert.deepEqual(counted.counts, { changes: 1, gaps: 0, atLeast: false });
-  assert.match(counted.notice, /^The last seen history position could not be saved/);
+  assert.match(counted.notice, /^This browser could not save which entries you saw last/);
   assert.equal(write.values.get(HISTORY_SEEN_KEY), `${LEDGER}:1`);
   const denied = settleSeen({ view: view(entries), storage: blocked });
   assert.equal(denied.counts, null);
-  assert.match(denied.notice, /could not be read.*could not be saved/);
+  assert.match(denied.notice, /could not read which.*could not save which/);
 });
 
 const changes = count => Array.from({ length: count }, (_, index) => change(index + 1, index));
@@ -375,12 +375,12 @@ test("five rows can stand for more than five entries, and the count line says so
   assert.deepEqual(keys(opened.shown), [15, 13, 12, 8, 7]);
   assert.deepEqual(opened.shown.map(row => row.entries.length), [1, 2, 1, 4, 1]);
   assert.deepEqual([opened.total, opened.more, opened.toggle], [8, 3, "more"]);
-  assert.equal(retainedWindowText(held, opened), "Rows shown: newest 5 of 8. Entries on this page: 15; the entries of one gap or boot record share a row.");
+  assert.equal(retainedWindowText(held, opened), "Rows shown: newest 5 of 8. Entries on this page: 15; the entries of one gap or restart share a row.");
   assert.equal(historyToggleLabel(opened), "Show more (3 more rows)");
   const expanded = historyWindow(retainedRows(entries), true);
   // The restart's four markers are still one row at the far end of the list.
   assert.deepEqual([keys(expanded.shown), expanded.shown.at(-3).entries.length], [[15, 13, 12, 8, 7, 3, 2, 1], 4]);
-  assert.equal(retainedWindowText(held, expanded), "Rows shown: 8 of 8. Entries on this page: 15; the entries of one gap or boot record share a row.");
+  assert.equal(retainedWindowText(held, expanded), "Rows shown: 8 of 8. Entries on this page: 15; the entries of one gap or restart share a row.");
   assert.equal(historyToggleLabel(expanded), "Show less");
 });
 test("the count line tells drawn rows from held entries, names the rows past the cap and stays truthful while paging", () => {
@@ -419,23 +419,23 @@ test("the disclosure states what this page holds, where it is stored and the dro
   const capped = view(entries, { retainedFrom: 1, entryCount: 4812, dropped: 37 });
   assert.equal(retainedCount(capped), `newest ${fmt(1000)} of ${fmt(4812)}`);
   const statements = retainedStatements(capped);
-  assert.match(statements, /^Stored on this Mac in the private state directory: up to about 5,000 entries, 4 MiB and seven days\./);
-  assert.ok(statements.includes(`This page holds the newest ${fmt(1000)} of ${fmt(4812)} retained entries.`));
-  assert.match(statements, / At least 37 entries were removed by the entry and size limits or discarded at the change limit or under load since this ledger began; entries removed by age are not counted\.$/);
-  assert.match(statements, /Entries more than seven days older than the newest entry are hidden at once and deleted within about two hours of the collector running\./);
+  assert.match(statements, /^Stored on this Mac in AID's private folder: up to about 5,000 entries, 4 MiB and seven days\./);
+  assert.ok(statements.includes(`This page holds the newest ${fmt(1000)} of ${fmt(4812)} saved entries.`));
+  assert.match(statements, / At least 37 entries were removed or left out to stay within the limits since this history began\. Entries removed because of their age are not counted\.$/);
+  assert.match(statements, /Older entries are hidden at once and deleted within about two hours while AID runs\./);
   const whole = view([change(1, 0)], { dropped: 1 });
   assert.equal(retainedCount(whole), "1 entry");
   assert.doesNotMatch(retainedStatements(whole), /This page holds/);
   assert.match(retainedStatements(whole), /At least 1 entry was removed/);
   // dropped: 0 claims no count of zero, only that none is recorded.
   const zero = retainedStatements(view([change(1, 0)], { dropped: 0 }));
-  assert.match(zero, / No removed or discarded entries are recorded for this ledger; the count is a lower bound, because an unclean collector exit loses the running count, and entries removed by age are not counted\.$/);
+  assert.match(zero, / No entries are known to have been removed or left out\. There may have been some if AID ended unexpectedly, and entries removed because of their age are not counted\.$/);
   assert.doesNotMatch(zero, /At least/);
   assert.equal(retainedCount(view([])), "0 entries");
   assert.equal(retainedCount(unavailable("unreadable")), "unavailable");
   assert.equal(retainedCount(null), "");
   const fixture = retainedStatements(view([], { mode: "fixture" }));
-  assert.match(fixture, /^Synthetic fixture data/);
+  assert.match(fixture, /^Sample data/);
   assert.doesNotMatch(fixture, /Stored on this Mac|hidden at once/);
 });
 test("a view whose paging has not reached the envelope sequence is loaded so far, not the newest", () => {
@@ -445,7 +445,7 @@ test("a view whose paging has not reached the envelope sequence is loaded so far
   assert.deepEqual([paging.retainedFrom, paging.entries.at(-1).sequence], [4401, 9700]);
   assert.equal(retainedCount(paging), `${fmt(5300)} of ${fmt(5500)} loaded, newer entries pending`);
   const statements = retainedStatements(paging);
-  assert.ok(statements.includes(` This page has loaded ${fmt(5300)} of ${fmt(5500)} retained entries; newer entries are pending. `));
+  assert.ok(statements.includes(` This page has loaded ${fmt(5300)} of ${fmt(5500)} saved entries; newer entries are pending. `));
   assert.ok(!statements.includes(`newest ${fmt(5300)}`));
   // The next trigger reads the last 200 entries, and the page holds the whole view.
   const whole = view([...entries, ...Array.from({ length: 200 }, (_, index) => change(9701 + index, index))], { entryCount: 5500 });
@@ -454,5 +454,5 @@ test("a view whose paging has not reached the envelope sequence is loaded so far
   // A capped tail that ends at the envelope sequence is the newest part of the view.
   const tail = view(entries.slice(-1000), { retainedFrom: 4401, entryCount: 5300 });
   assert.equal(retainedCount(tail), `newest ${fmt(1000)} of ${fmt(5300)}`);
-  assert.ok(retainedStatements(tail).includes(` This page holds the newest ${fmt(1000)} of ${fmt(5300)} retained entries. `));
+  assert.ok(retainedStatements(tail).includes(` This page holds the newest ${fmt(1000)} of ${fmt(5300)} saved entries. `));
 });

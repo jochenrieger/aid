@@ -34,7 +34,7 @@ test("a saved name heads exactly the file it was given to, and a second file tha
   assert.deepEqual(names.scheduled.entry(file.id), { nameId: NAME_ID, name: "My interval work", note: "", hidden: false, revision: 1 });
   assert.equal(scheduledProofMatches(proofOf(file), twin), false, "the label alone attaches nothing");
   // The identity stated for a name is the declared label with its file, so the two files stay apart.
-  assert.deepEqual(scheduledIdentity(proofOf(file)), { title: "sample.interval", detail: `Definition file ${file.fileName}` });
+  assert.deepEqual(scheduledIdentity(proofOf(file)), { title: "sample.interval", detail: `Job file ${file.fileName}` });
   assert.notDeepEqual(scheduledIdentity(proofOf(twin)), scheduledIdentity(proofOf(file)));
   assert.deepEqual(data, original, "a name never changes the snapshot");
 });

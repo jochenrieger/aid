@@ -163,17 +163,17 @@ func normalizeChoice(raw string) (string, bool) {
 func defaultDecisionReason(choice string) string {
 	switch choice {
 	case "ephemeral":
-		return "Marked ephemeral in Artifacts desk"
+		return "Marked Ephemeral in Artifacts"
 	case "task":
-		return "Marked task-scoped in Artifacts desk"
+		return "Marked Task in Artifacts"
 	case "keep":
-		return "Marked keep in Artifacts desk"
+		return "Marked Keep in Artifacts"
 	case "preserve":
-		return "Marked preserve elsewhere in Artifacts desk"
+		return "Marked Archive in Artifacts"
 	case "defer":
-		return "Deferred in Artifacts desk"
+		return "Deferred in Artifacts"
 	default:
-		return "Recorded in Artifacts desk"
+		return "Recorded in Artifacts"
 	}
 }
 

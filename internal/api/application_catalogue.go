@@ -2,9 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -25,56 +22,6 @@ type catalogueLifecycle interface {
 	LastError() error
 }
 type catalogueOpener func(context.Context, catalogueworker.Config) (catalogueLifecycle, error)
-
-// sourceAuthority revalidates actual held state under the caller's context.
-// Preview/apply already hold the setup mutation lock: never consult that store
-// here. Desired settings, cached projection success and a listener grant nothing.
-func (a *Application) sourceAuthority(ctx context.Context) (setupstore.SourceAuthority, error) {
-	refused := func() (setupstore.SourceAuthority, error) {
-		return setupstore.SourceAuthority{}, setupstore.ErrSourceUnavailable
-	}
-	a.workMu.RLock()
-	confirmed := a.registrationConfirmed
-	selection := a.selection
-	workSvc := a.Work
-	catalogue := a.catalogue
-	running := a.running
-	a.workMu.RUnlock()
-	if ctx.Err() != nil || a.closed.Load() || !confirmed || selection == nil || workSvc == nil {
-		return refused()
-	}
-	if err := selection.Revalidate(ctx); err != nil {
-		// A canceled request is not evidence of registration drift.
-		if ctx.Err() == nil && catalogue != nil {
-			catalogue.RefuseRegistration()
-		}
-		return refused()
-	}
-	registration := selection.Registration()
-	value, proved := workSvc.SourceContext()
-	if !proved || !work.ValidContext(value) || registration.Mode != running.Mode || registration.ProducerID != running.ProducerID {
-		return refused()
-	}
-	owned := false
-	switch registration.Mode {
-	case setupstore.ModeExternal:
-	case setupstore.ModeBundled:
-		owned = catalogue != nil && catalogue.Status().RefreshAvailable
-		if !owned {
-			return refused()
-		}
-	default:
-		return refused()
-	}
-	if ctx.Err() != nil || a.closed.Load() {
-		return refused()
-	}
-	// Bind the immutable registration bytes as well as the held catalogue's
-	// context. Neither proof substitutes for the other's revalidation.
-	data, _ := json.Marshal([]string{"aid.source-authority/1", registration.Mode, registration.ProducerID, selection.Digest(), value})
-	digest := sha256.Sum256(data)
-	return setupstore.SourceAuthority{Mode: registration.Mode, ProducerID: registration.ProducerID, Context: hex.EncodeToString(digest[:]), Confirmed: true, WorkerOwned: owned}, nil
-}
 
 // applicationRunning checks shape before state.Open has any effects. It reads
 // no workspace, creates no directory, and preserves omitted legacy selection.

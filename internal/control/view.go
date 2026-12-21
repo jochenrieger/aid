@@ -5,6 +5,8 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 )
@@ -202,8 +204,26 @@ func (s *Supervisor) viewLocked() Envelope {
 		sort.SliceStable(out.Enrollments, func(i, j int) bool { return rank(out.Enrollments[i].ID) < rank(out.Enrollments[j].ID) })
 		out.Enrollments = out.Enrollments[:MaxEnrollments]
 	}
+	// An unusable manifest takes only room that no server needs.
+	for _, id := range slices.Sorted(maps.Keys(s.problems)) {
+		if len(out.Enrollments) >= MaxEnrollments {
+			break
+		}
+		if s.entries[id] == nil {
+			out.Enrollments = append(out.Enrollments, s.problems[id].entry())
+		}
+	}
 	sort.Slice(out.Enrollments, func(i, j int) bool { return out.Enrollments[i].ID < out.Enrollments[j].ID })
 	return out
+}
+
+// entry shows an unusable manifest in the shape of a server that offers
+// nothing: the fixed sentence of its reason and one fixed note.
+func (p shownProblem) entry() Entry {
+	r := p.record
+	return Entry{ID: r.ID, RecordKey: r.RecordKey, SurfaceID: r.SurfaceID, Label: r.Label, Manager: r.Manager,
+		State: StateUnknown, Readiness: ReadinessUnchecked, Reason: ReasonSourceUnavailable, Message: messages[ReasonSourceUnavailable],
+		ChangedAt: p.since.UTC().Format(time.RFC3339), Phases: []Phase{}, Notes: []string{r.problem}}
 }
 
 // View returns the current state. It performs no input or output.

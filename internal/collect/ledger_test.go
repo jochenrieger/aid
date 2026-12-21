@@ -2118,3 +2118,48 @@ func TestLedgerForgetsBriefListenerPairs(t *testing.T) {
 		t.Fatal("no native restart marker of the second process")
 	})
 }
+
+// The page tells a user to delete history.jsonl and restart AID. A running
+// ledger keeps the deleted file open: neither its later entries, nor the hourly
+// compaction, nor its clean shutdown may bring the earlier ones back.
+func TestLedgerDeletedWhileOpenStartsEmptyAfterARestart(t *testing.T) {
+	for _, compacted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compacted=%t", compacted), func(t *testing.T) {
+			dir := ledgerDirectory(t)
+			clock, storage := ledgerClock(historyStart), newFaultyStorage()
+			first := startLedger(t, dir, clock, "first", storage.install)
+			// A listener that lived 30 seconds is forgotten by the hourly compaction.
+			first.apply("native", historyAt(1000), ledgerNative(4317))
+			first.apply("native", historyAt(10000), ledgerNative(4317, 4318))
+			first.apply("native", historyAt(40000), ledgerNative(4317))
+			before := first.page()
+			if !before.Available || len(before.Entries) == 0 {
+				t.Fatal("no entries to delete", before.Reason)
+			}
+			name := filepath.Join(dir, state.LedgerName)
+			if err := os.Remove(name); err != nil {
+				t.Fatal(err)
+			}
+			first.apply("native", historyAt(700000), ledgerNative(4317, 4320))
+			first.page()
+			if compacted {
+				clock.set(Instant{Wall: historyAt(700000), Monotonic: 2 * time.Hour})
+				first.ledger.request(ledgerMaintain)
+				if !slices.Contains(storage.recorded(), "replace") {
+					t.Fatal("no compaction ran", storage.recorded())
+				}
+				expectUnavailable(t, first.ledger, HistoryWriteFailed)
+			}
+			first.ledger.Close()
+			for _, left := range []string{state.LedgerName, state.LedgerTempName} {
+				if _, err := os.Lstat(filepath.Join(dir, left)); !os.IsNotExist(err) {
+					t.Fatal("the deleted history came back as", left, err)
+				}
+			}
+			after := startLedger(t, dir, ledgerClock(historyStart.Add(time.Hour)), "second").page()
+			if !after.Available || *after.LedgerID == *before.LedgerID {
+				t.Fatal("the restart did not begin a new history", after.Reason)
+			}
+		})
+	}
+}

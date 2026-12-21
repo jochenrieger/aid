@@ -33,7 +33,7 @@ test('a collapsed reporting worktree never stands in for the original and unreso
   const meta = metadata([evidence(two, one.repository, [two.repository])]);
   const missing = projectGroups([two], meta)[0];
   assert.equal(missing.main, null); assert.ok(missing.folders.some(f => f.path === one.repository && f.available === false));
-  assert.match(missing.reason, /No other folder was promoted/);
+  assert.match(missing.reason, /AID did not choose another one/);
   for (const state of ['unresolved', 'retired']) {
     const selected = selection(one, { state });
     assert.equal(projectGroups([two], null, [selected])[0].main, null);
@@ -45,7 +45,7 @@ test('a collapsed reporting worktree never stands in for the original and unreso
 test('grouping preserves raw duplicate-ID favourite refusal and ordinary pins and tools', () => {
   const prefs = { pins: ['site'], view: 'compact', filters: { group: 'projects' }, collectionsVersion: 2 };
   const directory = shownDirectory({ projects: rows }, prefs);
-  assert.equal(directory.projects.length, 2); assert.throws(() => togglePin(prefs, directory.projects, 'site', true), /Ambiguous/);
+  assert.equal(directory.projects.length, 2); assert.throws(() => togglePin(prefs, directory.projects, 'site', true), /another entry has the same ID/);
   const ordinary = projectGroups([one], metadata([evidence(one, one.repository)]))[0]; assert.equal(ordinary.main, one);
   assert.equal(projectGroups([one], null)[0].main, one, 'missing optional evidence preserves a unique catalogue entry');
   const tool = { ...two, kind: 'tool' }; assert.equal(projectGroups([one, tool], null).length, 2);

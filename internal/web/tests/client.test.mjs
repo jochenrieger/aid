@@ -142,14 +142,14 @@ test("known Host/Origin failures give exact-URL guidance without rendering raw b
   }
   const h = harness(async () => response({ error: "private-custom-message" }, 503));
   await h.client.login("synthetic-token");
-  assert.equal(h.client.error, "Could not read dashboard data");
+  assert.equal(h.client.error, "AID's data could not be read");
 });
 test("login deadline clears the candidate session even if its response arrives late", async () => {
   const pending = deferred();
   const h = harness(() => pending.promise);
   const login = h.client.login("synthetic-token");
   await h.advance(4000);
-  assert.equal(h.client.error, "Dashboard not reachable");
+  assert.equal(h.client.error, "AID is not reachable");
   assert.equal(h.client.busy, false);
   assert.equal(h.client.active, false);
   assert.equal(h.requests[0].options.signal.aborted, true);
@@ -162,10 +162,10 @@ test("login deadline clears the candidate session even if its response arrives l
 test("login network and JSON corruption are reported without private exceptions", async () => {
   const offline = harness(async () => { throw Error("private-network-message"); });
   await offline.client.login("synthetic-token");
-  assert.equal(offline.client.error, "Dashboard not reachable");
+  assert.equal(offline.client.error, "AID is not reachable");
   const corrupt = harness(async () => ({ status: 200, ok: true, json: async () => { throw new SyntaxError("private-json"); } }));
   await corrupt.client.login("synthetic-token");
-  assert.equal(corrupt.client.error, "Could not read dashboard data");
+  assert.equal(corrupt.client.error, "AID's data could not be read");
   assert.equal(JSON.stringify(corrupt.changes).includes("private-json"), false);
 });
 test("logout aborts in-flight work and ignores late results from the old epoch", async () => {
@@ -223,7 +223,7 @@ test("polls use 5s cadence, never overlap, and a 4s timeout demotes retained dat
   await h.advance(1);
   assert.equal(h.requests[1].options.signal.aborted, true);
   assert.equal(h.client.uncertain, true);
-  assert.match(h.client.message, /Dashboard not reachable/);
+  assert.match(h.client.message, /AID is not reachable/);
   assert.equal(h.client.snapshot.generation, 1);
   await h.advance(1000);
   assert.equal(h.requests.length, 3);
@@ -330,23 +330,23 @@ test("schema change and corrupt polls retain dated content under Unknown until v
   await h.advance(5000);
   assert.equal(h.client.snapshot, accepted);
   assert.equal(h.client.uncertain, true);
-  assert.match(h.client.message, /Dashboard was updated; reload this page/);
+  assert.match(h.client.message, /AID was updated. Reload this page/);
   next = snapshot();
   next.listeners[0].address = {};
   await h.advance(5000);
   assert.equal(h.client.snapshot, accepted);
-  assert.match(h.client.message, /Could not read dashboard data/);
+  assert.match(h.client.message, /AID's data could not be read/);
   // A service of the build before plan 021's last unit answers schema 6 with its catalogue: the mismatch, not corrupt data.
   const retired = { status: "absent", reason: null, observedAt: null, entries: [] };
   next = { ...snapshot(10000), schemaVersion: "6", catalogue: retired };
   await h.advance(5000);
   assert.equal(h.client.snapshot, accepted);
-  assert.match(h.client.message, /Dashboard was updated; reload this page/);
+  assert.match(h.client.message, /AID was updated. Reload this page/);
   // Schema 7 has no catalogue, so a snapshot that carries the member is corrupt data.
   next = { ...snapshot(10000), catalogue: retired };
   await h.advance(5000);
   assert.equal(h.client.snapshot, accepted);
-  assert.match(h.client.message, /Could not read dashboard data/);
+  assert.match(h.client.message, /AID's data could not be read/);
   next = snapshot(15000);
   await h.advance(5000);
   assert.equal(h.client.uncertain, false);
@@ -431,7 +431,7 @@ test("twelve consecutive failed authenticated polls clear the session and stop b
   assert.equal(h.client.active, false);
   assert.equal(h.client.snapshot, null);
   assert.equal(h.client.receipt, null);
-  assert.match(h.client.error, /repeated refresh failures\. Log in again$/);
+  assert.match(h.client.error, /^The connection to AID ended after repeated failed updates\. Reload this page to reconnect$/);
   assert.equal(h.timers.size, 0);
   const stopped = h.requests.length, pages = h.historyRequests.length;
   await h.advance(60000);
@@ -1041,10 +1041,10 @@ test("a successful history refresh neither restores certainty nor resets the sna
   assert.equal(h.historyRequests.length, 2);
   assert.deepEqual({ ...h.client.state().history, view: null }, refreshed(55000));
   assert.equal(h.client.uncertain, true);
-  assert.match(h.client.message, /Could not read dashboard data/);
+  assert.match(h.client.message, /AID's data could not be read/);
   await h.advance(5000);
   assert.equal(h.client.active, false);
-  assert.match(h.client.error, /repeated refresh failures\. Log in again$/);
+  assert.match(h.client.error, /^The connection to AID ended after repeated failed updates\. Reload this page to reconnect$/);
   assert.deepEqual(h.client.state().history, NO_HISTORY);
 });
 test("a 401 on the history route ends the session as a snapshot 401 does", async () => {
@@ -1168,10 +1168,10 @@ test("an unknown history version, a foreign host or mode and a sequence regressi
   await flush();
   const view = h.client.history;
   for (const [extra, notice] of [
-    [{ historySchemaVersion: "2" }, /format changed; reload this page/],
-    [{ hostId: "another-host" }, /another host or mode/],
-    [{ mode: "live" }, /another host or mode/],
-    [{ sequence: 3 }, /went backwards/]
+    [{ historySchemaVersion: "2" }, /updated; reload this page/],
+    [{ hostId: "another-host" }, /another AID installation/],
+    [{ mode: "live" }, /another AID installation/],
+    [{ sequence: 3 }, /older than the entries shown/]
   ]) {
     book.extra = extra;
     h.client.requestHistory();
@@ -2102,76 +2102,6 @@ test("a delayed directory page cannot restore candidates after a root or runtime
 });
 
 // U6 uses its own source codec and one-use preview state, never private revisions.
-async function sourceHarness(mode = "bundled") {
-  const iid = (p,n=0) => { const b=Buffer.alloc(16);b.writeUInt32BE(n);return `${p}_${b.toString("base64url")}`; };
-  const setup = {schema:"aid.setup/1",available:true,persistent:true,reason:null,revision:7,setup:{workspace:{title:null,root:{rootId:iid("rt"),path:"/synthetic/work",identity:"matched"}},provider:{desired:{producerId:iid("pr"),mode,catalogueDirectory:mode==="external"?"/synthetic/catalogue":null,rootId:mode==="bundled"?iid("rt"):null},applied:{mode,catalogueDirectory:"/synthetic/catalogue",workspaceRoot:mode==="bundled"?"/synthetic/work":null},state:"in-sync"},bindings:[],progress:{lastStep:"projects"}}};
-  let runtime={schema:"aid.setup-runtime/1",mode,producerId:iid("pr"),registrationDigest:"a".repeat(64),catalogueContext:"c".repeat(64),registrationConfirmed:true,workerOwned:mode==="bundled"};
-  const entry={candidateId:iid("cd"),display:"atlas",markers:[],record:null};
-  const body={rootId:iid("rt"),candidateId:iid("cd"),project:null,fleet:{classification:"project",development_state:"active",note:"",work_context:null}};
-  const preview={previewId:iid("pv"),expiresAt:new Date(Date.now()+600000).toISOString(),applyAllowed:mode==="bundled",files:[{target:"fleet.yml",relativePath:"fleet.yml",digestBefore:null,patch:"@@ -0,0 +1 @@\n+schema: cag-fleet/1\n"}],refusals:[]};
-  const answer={results:[{target:"fleet.yml",outcome:"applied",reason:null,visible:false}],refreshed:false};
-  const calls=[];let nextPreview=()=>wire(preview),nextApply=()=>wire(answer);
-  const wire=(v,status=200)=>({status,text:async()=>JSON.stringify(v)});
-  const h=harness(async(url,options)=>{
-    if(url.includes("/source/")){calls.push({url,body:JSON.parse(options.body),options});return url.endsWith("/preview")?nextPreview():nextApply();}
-    if(url==="/api/v1/setup")return wire(setup);
-    if(url.endsWith("/runtime"))return wire(runtime);
-    if(url.endsWith("/directory/resolve"))return wire(entry);
-    return response(snapshot());
-  });
-  await h.client.login("synthetic-token");await h.client.readSetup();await h.client.readSetupRuntime();
-  await h.client.setupOperation("resolveDirectory",{rootId:iid("rt"),relativePath:"atlas"});
-  return {...h,iid,setup,body,preview,answer,calls,wire,setPreview(fn){nextPreview=fn;},setApply(fn){nextApply=fn;},setRuntime(v){runtime=v;},runtime};
-}
-test("source operations are strict, separate from revisions and consume each apply once",async()=>{
- const h=await sourceHarness();
- assert.equal((await h.client.previewSource({...h.body,ifRevision:7})).outcome,"refused");
- assert.equal((await h.client.previewSource(h.body)).outcome,"previewed");
- assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"applied");
- assert.deepEqual(h.calls.map(c=>c.body),[h.body,{previewId:h.preview.previewId}]);
- assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"refused");
- assert.equal(h.calls.length,2);assert.equal(h.setup.revision,7);h.client.logout();
-});
-test("external source is handoff only and selector-free legacy proof cannot preview",async()=>{
- const h=await sourceHarness("external");assert.equal((await h.client.previewSource(h.body)).outcome,"previewed");
- assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"refused");assert.equal(h.calls.length,1);
- h.setRuntime({...h.runtime,producerId:null,registrationDigest:null,registrationConfirmed:false});await h.client.readSetupRuntime();
- assert.equal((await h.client.previewSource(h.body)).outcome,"refused");assert.equal(h.calls.length,1);h.client.logout();
-});
-test("source preview rejects mismatched targets, permission and oversized multibyte answers",async()=>{
- const h=await sourceHarness();
- for(const value of [{...h.preview,applyAllowed:false},{...h.preview,files:[{...h.preview.files[0],target:"PROJECT.yml",relativePath:"atlas/PROJECT.yml"}]},{...h.preview,files:[{...h.preview.files[0],patch:"ü".repeat(1024*1024)}]}]){
-  h.setPreview(()=>h.wire(value));assert.equal((await h.client.previewSource(h.body)).outcome,"unknown");
-  assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"refused");
- }h.client.logout();
-});
-test("late preview after edits, root/producer changes or logout cannot restore confirmation",async()=>{
- for(const change of [h=>h.client.discardSourcePreview(),async h=>{h.setup.setup.workspace.root.rootId=h.iid("rt",1);await h.client.readSetup();},async h=>{h.setRuntime({...h.runtime,catalogueContext:"d".repeat(64)});await h.client.readSetupRuntime();},h=>h.client.logout()]){
-  const h=await sourceHarness(),gate=deferred();h.setPreview(()=>gate.promise);
-  const pending=h.client.previewSource(h.body);await flush();await change(h);
-  gate.resolve(h.wire(h.preview));assert.equal((await pending).outcome,"cancelled");
-  assert.notEqual((await h.client.applySource(h.preview.previewId)).outcome,"applied");h.client.logout();
- }
-});
-test("source apply drift/expiry and unknown timeout never replay or refresh",async()=>{
- for(const [status,code,outcome] of [[409,"preview-drift","drift"],[410,"preview-expired","expired"],[422,"external-owner","refused"],[503,"source-unavailable","unavailable"]]){
-  const h=await sourceHarness();await h.client.previewSource(h.body);h.setApply(()=>h.wire({error:code},status));
-  assert.equal((await h.client.applySource(h.preview.previewId)).outcome,outcome);
-  assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"refused");assert.equal(h.calls.length,2);h.client.logout();
- }
- const h=await sourceHarness(),gate=deferred();await h.client.previewSource(h.body);h.setApply(()=>gate.promise);
- const pending=h.client.applySource(h.preview.previewId);await h.advance(10000);
- assert.equal((await pending).outcome,"unknown");assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"refused");
- gate.resolve(h.wire(h.answer));await flush();assert.equal(h.calls.length,2);h.client.logout();
-});
-test("source result keeps published uncertainty and never accepts an unrelated target",async()=>{
- const h=await sourceHarness();await h.client.previewSource(h.body);
- const uncertain={results:[{target:"fleet.yml",outcome:"failed",reason:"durability-uncertain",visible:true}],refreshed:false};
- h.setApply(()=>h.wire(uncertain));assert.deepEqual((await h.client.applySource(h.preview.previewId)).answer,uncertain);
- await h.client.previewSource(h.body);h.setApply(()=>h.wire({results:[{...h.answer.results[0],target:"PROJECT.yml"}],refreshed:false}));
- assert.equal((await h.client.applySource(h.preview.previewId)).outcome,"unknown");h.client.logout();
-});
-
 test("tab hide mid-restore preserves opted-in session token, avoids misleading error and notifies loginComplete(false)", async () => {
   const storage = tabStorage();
   storage.setItem(TOKEN_KEY, "synthetic-token");
@@ -2183,7 +2113,7 @@ test("tab hide mid-restore preserves opted-in session token, avoids misleading e
   h.setVisible(false);
   assert.equal(h.client.active, false);
   assert.equal(h.client.busy, false);
-  assert.equal(h.client.error, "", "tab hide must not show Dashboard not reachable");
+  assert.equal(h.client.error, "", "tab hide must not show AID is not reachable");
   assert.equal(storage.getItem(TOKEN_KEY), "synthetic-token", "opted-in tab token survives tab-hide mid-restore");
   assert.equal(h.completions.at(-1), false, "loginComplete(false) is notified");
   pending.resolve(response(snapshot()));
@@ -2343,4 +2273,362 @@ test("cookie restore claims origin-scoped session key, retries stale key, and ke
   assert.equal(client.active, false);
   assert.equal(client.storageNotice, "");
   assert.equal(storage.getItem("aid.session.key"), null);
+});
+
+// A dashboard that restarts: request keys die with the process, the enrolled
+// sign-in survives, and proving it takes a fresh challenge and a signature.
+function restartable() {
+  const server = { process: 1, enrolled: true, down: false, genuine: true, logout: 200, resume: 200, currentCookie: true, calls: [], minted: 0, valid: new Set() };
+  const storage = tabStorage();
+  const keys = { stored: true, kept: [], forgotten: 0, loads: 0 };
+  const mint = extra => { const key = `request-key-${server.process}-${++server.minted}`; server.valid.add(key); return response({ sessionKey: key, ...extra }); };
+  const unauthorized = () => response({ error: "unauthorized" }, 401);
+  const restart = () => { server.process++; server.valid.clear(); };
+  const fetcher = async (url, options) => {
+    server.calls.push({ url, options });
+    if (server.down) throw new TypeError("unreachable");
+    if (url === "/api/v1/auth/claim") {
+      server.enrolled = "publicKey" in JSON.parse(options.body);
+      return mint(server.enrolled ? { serverKey: "server-key" } : {});
+    }
+    if (url === "/api/v1/auth/challenge") {
+      const proof = server.genuine ? `proof:${JSON.parse(options.body).nonce}` : "forged";
+      return server.enrolled ? response({ challenge: `challenge-${server.process}`, proof }) : unauthorized();
+    }
+    if (url === "/api/v1/auth/resume") {
+      if (server.resume !== 200) return response({}, server.resume);
+      const { challenge, signature } = JSON.parse(options.body);
+      return server.enrolled && challenge === `challenge-${server.process}` && signature === `signed:${challenge}` ? mint() : unauthorized();
+    }
+    const bearer = options.headers?.Authorization === "Bearer permanent-token";
+    if (!bearer && !server.valid.has(options.headers?.["X-AID-Session"])) return unauthorized();
+    if (url === "/api/v1/auth/logout") {
+      if (server.logoutThrows) throw new TypeError("unreachable");
+      if (server.logout !== 200) return response({}, server.logout);
+      if (server.currentCookie) { server.enrolled = false; server.valid.clear(); }
+      return response({ ok: true, cookieRevoked: server.currentCookie });
+    }
+    if (url === "/api/v1/snapshot") return response(snapshot());
+    if (url === "/api/v1/history") return response(history());
+    if (url === "/api/v1/names") return response(names());
+    return response({}, 404);
+  };
+  const completed = [], clears = [], timers = [];
+  const tab = (sessionStorage = storage) => new DashboardClient({
+    fetch: (url, options) => (server.intercept ?? fetcher)(url, options, fetcher), wall: () => START, monotonic: () => 1000, visible: () => true,
+    setTimer: (run, delay) => timers.push({ run, delay }), clearTimer: () => {},
+    change: () => {}, clear: value => clears.push(value), loginComplete: ok => completed.push(ok),
+    sessionStorage: () => sessionStorage, allowCookieRestore: true,
+    sessionKeys: {
+      create: async () => {
+        if (keys.createFails) throw new Error("denied");
+        return { publicKey: "public-key", keep: async serverKey => { if (keys.keepFails) throw new Error("denied"); keys.kept.push(serverKey); keys.stored = true; } };
+      },
+      load: async () => {
+        keys.loads++;
+        if (keys.loadHangs) return new Promise(() => {});
+        if (keys.loadFails) throw new Error("denied");
+        const nonce = `nonce-${keys.loads}`;
+        return keys.stored ? { nonce, answer: async (challenge, proof) => proof === `proof:${nonce}` ? `signed:${challenge}` : null } : null;
+      },
+      forget: async () => { keys.forgotten++; keys.stored = false; }
+    }
+  });
+  const poll = async () => { timers.filter(timer => timer.delay === 5000).at(-1).run(); await flush(); await flush(); };
+  const count = url => server.calls.filter(call => call.url === url).length;
+  return { server, storage, keys, tab, restart, poll, count, completed, clears, timers };
+}
+const CLAIM = "fragment-claim-secret-1234567890abcdef123456";
+
+test("signing in enrolls the browser's key, and a new tab or a reload after a restart stays signed in", async () => {
+  const h = restartable();
+  h.keys.stored = false;
+  const first = h.tab();
+  await first.restore(CLAIM);
+  assert.equal(first.active, true);
+  assert.deepEqual(h.keys.kept, ["server-key"]);
+  assert.equal(first.storageNotice, "");
+  assert.equal(JSON.parse(h.server.calls[0].options.body).publicKey, "public-key");
+  assert.equal(h.count("/api/v1/auth/challenge"), 0);
+
+  // A new tab of the same browser has no request key and proves the sign-in.
+  const second = h.tab(tabStorage());
+  await second.restore();
+  assert.equal(second.active, true);
+  assert.equal(h.count("/api/v1/auth/resume"), 1);
+
+  // A reload after a restart finds its request key refused and proves it too.
+  h.restart();
+  const reloaded = h.tab();
+  await reloaded.restore();
+  assert.equal(reloaded.active, true);
+  assert.equal(h.count("/api/v1/auth/resume"), 2);
+  for (const call of h.server.calls) {
+    assert.equal(call.options.credentials, "same-origin");
+    assert.equal(call.options.headers.Authorization, undefined);
+  }
+});
+
+test("an open page renews its request key once for all requests after a restart", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  h.restart();
+  const before = h.count("/api/v1/auth/challenge");
+  await h.poll();
+  assert.equal(client.active, true);
+  assert.deepEqual([client.error, client.message], ["", ""]);
+  assert.equal(h.count("/api/v1/auth/challenge"), before + 1, "concurrent refusals share one proof");
+  assert.match(h.storage.getItem("aid.session.key"), /^request-key-2-/);
+  assert.deepEqual(h.clears, []);
+});
+
+test("a server that cannot prove itself gets no signature and does not end the page", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  const before = h.count("/api/v1/auth/resume");
+  h.restart();
+  h.server.genuine = false;
+  await h.poll();
+  assert.equal(h.count("/api/v1/auth/resume"), before, "nothing was signed");
+  assert.equal(client.active, true);
+  h.server.genuine = true;
+  await h.poll();
+  assert.deepEqual([client.active, client.message], [true, ""]);
+});
+
+test("a revoked sign-in ends the page, and an unreachable server during the proof does not", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  h.server.down = true;
+  await h.poll();
+  assert.equal(client.active, true, "one failed poll only marks the data as old");
+  h.server.down = false;
+  h.restart();
+  h.server.enrolled = false;
+  await h.poll();
+  assert.equal(client.active, false);
+  assert.equal(client.error, "Session ended. Log in again");
+});
+
+test("a refusal on any other route clears the private page at once, also when logout is unreachable", async () => {
+  for (const broken of [{ logoutThrows: true }, { logout: 503 }]) {
+    const h = restartable();
+    const client = h.tab();
+    await client.restore();
+    await flush();
+    Object.assign(h.server, broken);
+    h.restart();
+    h.server.enrolled = false;
+    await client.saveName({ kind: "process", recordId: "0".repeat(32), expectedBinding: "0".repeat(32), name: "x", ifRevision: 0 });
+    assert.deepEqual([client.active, client.snapshot, client.names], [false, null, null]);
+    assert.deepEqual(h.clears, [{ message: "Session ended. Log in again", focus: true, announce: true, forget: true }]);
+    assert.equal(h.count("/api/v1/auth/logout"), 0);
+    assert.equal(h.completed.at(-1), false);
+  }
+});
+
+test("a passing refusal of the proof neither revokes the live sign-in nor forgets its key", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  h.restart();
+  h.server.resume = 401;
+  await client.saveName({ kind: "process", recordId: "0".repeat(32), expectedBinding: "0".repeat(32), name: "x", ifRevision: 0 });
+  await flush();
+  assert.equal(client.active, false);
+  assert.deepEqual([h.server.enrolled, h.count("/api/v1/auth/logout"), h.keys.forgotten], [true, 0, 0]);
+  h.server.resume = 200;
+  const reloaded = h.tab();
+  await reloaded.restore();
+  assert.equal(reloaded.active, true, "a reload resumes the sign-in");
+});
+
+test("a key that cannot be read is a refusal, and logout then never claims success", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  h.restart();
+  h.keys.loadFails = true;
+  assert.equal(await client.logout(), false);
+  assert.match(client.storageNotice, /Could not revoke/);
+  await h.poll();
+  assert.deepEqual([client.active, client.error], [false, "Session ended. Log in again"]);
+});
+
+test("a proof that outlives its session changes nothing", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  await flush();
+  h.restart();
+  const gate = deferred();
+  let signal;
+  h.server.intercept = async (url, options, next) => {
+    if (url === "/api/v1/auth/resume") { signal = options.signal; await gate.promise; }
+    return next(url, options);
+  };
+  await h.poll();
+  assert.equal(signal.aborted, false);
+  client.pageHidden();
+  assert.equal(signal.aborted, true, "the end of the session cancels the proof");
+  const before = h.storage.getItem("aid.session.key");
+  gate.resolve();
+  await flush();
+  assert.equal(h.storage.getItem("aid.session.key"), before);
+  assert.equal(client.active, false);
+});
+
+test("logout after a restart revokes the saved sign-in instead of trusting the refusal", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  h.restart();
+  assert.equal(await client.logout(), true);
+  assert.equal(h.server.enrolled, false, "the server session is revoked");
+  assert.deepEqual([client.active, h.keys.forgotten, h.storage.getItem("aid.session.key")], [false, 1, null]);
+
+  const unsaved = restartable();
+  const kept = unsaved.tab();
+  await kept.restore();
+  unsaved.server.logout = 503;
+  assert.equal(await kept.logout(), false);
+  assert.deepEqual([kept.active, unsaved.keys.forgotten], [true, 0]);
+  unsaved.restart();
+  unsaved.server.down = true;
+  assert.equal(await kept.logout(), false, "an unreachable server never counts as signed out");
+  assert.equal(unsaved.keys.forgotten, 0);
+});
+
+test("logging out in an older tab leaves the key of a newer sign-in alone", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.restore();
+  h.server.currentCookie = false;
+  assert.equal(await client.logout(), true);
+  assert.deepEqual([client.active, h.keys.forgotten], [false, 0]);
+});
+
+test("a browser that cannot store its key is not enrolled and says what that means", async () => {
+  const h = restartable();
+  h.keys.stored = false;
+  h.keys.createFails = true;
+  const client = h.tab();
+  await client.restore(CLAIM);
+  assert.equal(client.active, true);
+  assert.deepEqual(Object.keys(JSON.parse(h.server.calls[0].options.body)), ["claim"], "no public key is sent");
+  assert.match(client.storageNotice, /Run `aid open` again after AID restarts, or after 24 hours/);
+
+  const late = restartable();
+  late.keys.stored = false;
+  late.keys.keepFails = true;
+  const other = late.tab();
+  await other.restore(CLAIM);
+  assert.equal(other.active, true);
+  assert.match(other.storageNotice, /could not save your sign-in/);
+});
+
+test("signing in with aid open forgets a token this tab had kept", async () => {
+  const h = restartable();
+  h.storage.setItem(TOKEN_KEY, "permanent-token");
+  await h.tab().restore(CLAIM);
+  assert.equal(h.storage.getItem(TOKEN_KEY), null);
+  h.server.calls.length = 0;
+  const reloaded = h.tab();
+  await reloaded.restore();
+  await flush();
+  assert.equal(reloaded.active, true);
+  assert.ok(h.server.calls.length > 0 && h.server.calls.every(call => call.options.headers.Authorization === undefined), "the token is not sent again");
+});
+
+// A tab signed in by token, in a browser that is also signed in by itself.
+async function tokenTab(h) {
+  const client = h.tab();
+  await client.login("permanent-token", { remember: true });
+  await flush();
+  assert.equal(client.active, true);
+  return client;
+}
+
+test("logging out of a token sign-in also ends this browser's sign-in before the page says so", async () => {
+  const h = restartable();
+  const client = h.tab();
+  await client.login("not a token");
+  await flush();
+  assert.deepEqual([h.server.enrolled, h.keys.forgotten], [true, 0], "a refused token ends nothing");
+  await client.login("permanent-token");
+  const leaving = client.logout();
+  assert.equal(client.active, true, "nothing is reported before the server confirmed it");
+  assert.equal(await leaving, true);
+  assert.deepEqual([client.active, client.storageNotice, h.server.enrolled, h.keys.forgotten], [false, "", false, 1]);
+  const request = h.server.calls.find(call => call.url === "/api/v1/auth/logout").options;
+  assert.deepEqual([request.headers.Authorization, request.credentials], ["Bearer permanent-token", "same-origin"]);
+  const reloaded = h.tab();
+  await reloaded.restore();
+  assert.equal(reloaded.active, false, "a reload does not sign back in");
+});
+
+test("a token logout that could not end the browser's sign-in says so and can be retried", async () => {
+  for (const broken of [{ logout: 503 }, { logoutThrows: true }]) {
+    const h = restartable();
+    const client = await tokenTab(h);
+    Object.assign(h.server, broken);
+    assert.equal(await client.logout(), false);
+    assert.equal(client.active, true, "the page does not claim to be signed out");
+    assert.match(client.storageNotice, /may still be signed in.*try Log out again, or run `aid open --revoke-all`/);
+    assert.deepEqual([h.clears, h.keys.forgotten, h.storage.getItem(TOKEN_KEY)], [[], 0, "permanent-token"]);
+    Object.assign(h.server, { logout: 200, logoutThrows: false });
+    assert.equal(await client.logout(), true);
+    assert.deepEqual([client.active, client.storageNotice, h.server.enrolled, h.keys.forgotten, h.storage.getItem(TOKEN_KEY)], [false, "", false, 1, null]);
+  }
+});
+
+test("a token logout is bounded, and unreadable or silent key storage does not stop it", async () => {
+  const unreadable = restartable();
+  const client = await tokenTab(unreadable);
+  unreadable.keys.loadFails = true;
+  assert.equal(await client.logout(), true);
+  assert.equal(unreadable.server.enrolled, false);
+
+  const silent = restartable();
+  const waiting = await tokenTab(silent);
+  silent.keys.loadHangs = true;
+  const leaving = waiting.logout();
+  await flush();
+  assert.equal(silent.count("/api/v1/auth/logout"), 0);
+  silent.timers.filter(timer => timer.delay === 1000).at(-1).run();
+  assert.equal(await leaving, true);
+  assert.equal(silent.server.enrolled, false);
+
+  const stalled = restartable();
+  const held = await tokenTab(stalled);
+  stalled.server.intercept = (url, options, next) => url !== "/api/v1/auth/logout" ? next(url, options)
+    : new Promise((_, reject) => options.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  const stuck = held.logout();
+  await flush();
+  stalled.timers.filter(timer => timer.delay === 4000).at(-1).run();
+  assert.equal(await stuck, false);
+  assert.match(held.storageNotice, /may still be signed in/);
+});
+
+test("a token logout with no browser sign-in needs no server, and a replaced token counts as ended", async () => {
+  const plain = restartable();
+  plain.keys.stored = false;
+  const tokenOnly = await tokenTab(plain);
+  plain.server.down = true;
+  assert.equal(await tokenOnly.logout(), true);
+  assert.deepEqual([tokenOnly.active, plain.count("/api/v1/auth/logout")], [false, 0]);
+
+  const rotated = restartable();
+  const client = await tokenTab(rotated);
+  rotated.server.logout = 401;
+  assert.equal(await client.logout(), true);
+  assert.equal(client.active, false);
 });

@@ -1,13 +1,16 @@
 package setupstore
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jochenrieger/aid/internal/names"
@@ -37,6 +40,8 @@ type fakePlatform struct {
 	dirs map[string]*fakeDir
 	// inspect runs before each Inspect: a test moves the clock with it.
 	inspect func(path string)
+	// list runs before each List and markers before each InspectMarkers.
+	list, markers func(path string)
 }
 
 func newPlatform() *fakePlatform {
@@ -67,6 +72,9 @@ func (p *fakePlatform) Inspect(path string) (Proof, error) {
 	return d.proof, d.err
 }
 func (p *fakePlatform) List(path string, expect Evidence, limit int) ([]Child, bool, error) {
+	if p.list != nil {
+		p.list(path)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d, ok := p.dirs[path]
@@ -74,11 +82,14 @@ func (p *fakePlatform) List(path string, expect Evidence, limit int) ([]Child, b
 		return nil, false, ErrChanged
 	}
 	if len(d.children) > limit {
-		return d.children[:limit], true, nil
+		return slices.Clone(d.children[:limit]), true, nil
 	}
-	return d.children, false, nil
+	return slices.Clone(d.children), false, nil
 }
 func (p *fakePlatform) InspectMarkers(path string) (Proof, bool, bool, error) {
+	if p.markers != nil {
+		p.markers(path)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if d, ok := p.dirs[path]; ok {
@@ -981,5 +992,182 @@ func TestSuggestedRoots(t *testing.T) {
 	f.platform.home = ""
 	if got := f.store.SuggestedRoots(Workspace{}); len(got) != 0 || f.file.exists {
 		t.Fatal("expected no suggestions or persisted changes without a home")
+	}
+}
+
+func TestSuggestedRootsAreCapped(t *testing.T) {
+	f := newFixture(t)
+	for i, name := range suggestedNames {
+		f.platform.dir(f.platform.home+"/"+name, uint64(300+i))
+	}
+	if got := f.store.SuggestedRoots(Workspace{}); len(got) != MaxSuggestions {
+		t.Fatalf("suggestions = %v", got)
+	}
+}
+
+func TestSurveySuggestionCountsWithoutWriting(t *testing.T) {
+	f := newFixture(t)
+	root := f.platform.home + "/Projects"
+	top := f.platform.dir(root, 400)
+	add := func(parent *fakeDir, path, name string, inode uint64, git bool) *fakeDir {
+		child := f.platform.child(path, name, inode)
+		child.Git = git
+		parent.children = append(parent.children, child)
+		return f.platform.dirs[path+"/"+name]
+	}
+	site := add(top, root, "site", 401, true)
+	add(site, root+"/site", "nested", 402, true) // Discovery stops at the outer checkout.
+	group := add(top, root, "group", 403, false)
+	add(group, root+"/group", "one", 404, true)
+	add(group, root+"/group", "two", 405, true)
+	modules := add(top, root, "node_modules", 406, false)
+	add(modules, root+"/node_modules", "package", 407, true)
+	top.children = append(top.children, Child{Name: "linked", Kind: ChildLink, UID: 501, Device: 1, Inode: 408, Birth: testBirth, Git: true})
+
+	got, err := f.store.SurveySuggestion(t.Context(), root)
+	if err != nil || got != (Survey{Path: root, Repositories: 3}) {
+		t.Fatalf("survey = %+v, %v", got, err)
+	}
+	if f.file.exists {
+		t.Fatal("a count saved settings")
+	}
+
+	// Folders below the depth limit leave the number a lower bound.
+	parent, path := group, root+"/group"
+	for i := range searchMaxDepth {
+		parent = add(parent, path, "deep", uint64(410+i), false)
+		path += "/deep"
+	}
+	if got, err = f.store.SurveySuggestion(t.Context(), root); err != nil || got.Repositories != 3 || !got.Partial {
+		t.Fatalf("deep survey = %+v, %v", got, err)
+	}
+
+	// A suggestion that is itself a checkout is one project.
+	top.git = true
+	if got, err = f.store.SurveySuggestion(t.Context(), root); err != nil || got != (Survey{Path: root, Repositories: 1}) {
+		t.Fatalf("checkout survey = %+v, %v", got, err)
+	}
+
+	for _, refused := range []string{"", "~/Projects", root + "/group", "/Users/example", "/Users/example/unlisted"} {
+		if _, err := f.store.SurveySuggestion(t.Context(), refused); !errors.Is(err, ErrRootUnknown) {
+			t.Fatalf("survey of %q: %v", refused, err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := f.store.SurveySuggestion(cancelled, root); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("cancelled survey: %v", err)
+	}
+}
+
+// surveyFixture suggests ~/Projects with one repository and one plain folder.
+func surveyFixture(t *testing.T) (*fixture, string, *fakeDir) {
+	f := newFixture(t)
+	root := f.platform.home + "/Projects"
+	top := f.platform.dir(root, 400)
+	site := f.platform.child(root, "site", 401)
+	site.Git = true
+	top.children = []Child{site, f.platform.child(root, "group", 402)}
+	return f, root, top
+}
+
+func TestSurveyCountsWhatCannotBeReadAsUnknown(t *testing.T) {
+	for name, change := range map[string]func(f *fixture, root string, top *fakeDir){
+		"unreadable child": func(f *fixture, root string, top *fakeDir) { top.children[1].Unreadable = true },
+		"child without status": func(f *fixture, root string, top *fakeDir) {
+			top.children[1] = Child{Name: "group", Kind: ChildOther, Unreadable: true}
+		},
+		"failed listing": func(f *fixture, root string, top *fakeDir) { f.platform.dirs[root+"/group"].err = ErrUnreadable },
+		"another owner":  func(f *fixture, root string, top *fakeDir) { top.children[1].UID = 502 },
+		"another volume": func(f *fixture, root string, top *fakeDir) { top.children[1].Device = 2 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, root, top := surveyFixture(t)
+			change(f, root, top)
+			if got, err := f.store.SurveySuggestion(t.Context(), root); err != nil || got != (Survey{Path: root, Repositories: 1, Partial: true}) {
+				t.Fatalf("survey = %+v, %v", got, err)
+			}
+		})
+	}
+	// A skipped folder, a file and a link hide no project that would be listed.
+	f, root, top := surveyFixture(t)
+	top.children = append(top.children, Child{Name: "node_modules", Kind: ChildDirectory, Unreadable: true, UID: 501, Device: 1}, Child{Name: "notes.txt", Kind: ChildOther, UID: 501, Device: 1}, Child{Name: "linked", Kind: ChildLink, UID: 501, Device: 1})
+	if got, err := f.store.SurveySuggestion(t.Context(), root); err != nil || got.Partial {
+		t.Fatalf("survey = %+v, %v", got, err)
+	}
+}
+
+func TestSurveyRefusesAFolderThatChangedAfterItsCheck(t *testing.T) {
+	for name, change := range map[string]func(*fakeDir){
+		"identity": func(d *fakeDir) { d.proof.Inode++ },
+		"owner":    func(d *fakeDir) { d.proof.UID++ },
+		"mode":     func(d *fakeDir) { d.proof.Perm = 0o777 },
+		"volume":   func(d *fakeDir) { d.proof.Local = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, root, top := surveyFixture(t)
+			f.platform.markers = func(string) { change(top) }
+			if _, err := f.store.SurveySuggestion(t.Context(), root); !errors.Is(err, ErrRootChanged) {
+				t.Fatalf("survey = %v", err)
+			}
+		})
+	}
+}
+
+func TestSurveyDeadlineIsALowerBoundButAChangeIsNot(t *testing.T) {
+	t.Run("deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f, root, _ := surveyFixture(t)
+			f.platform.list = func(path string) {
+				if path == root+"/group" {
+					time.Sleep(surveyDeadline + time.Second)
+				}
+			}
+			f.platform.child(root+"/group", "late", 403)
+			f.platform.dirs[root+"/group"].children = []Child{{Name: "late", Kind: ChildDirectory, UID: 501, Device: 1, Inode: 403, Birth: testBirth, Git: true}}
+			if got, err := f.store.SurveySuggestion(t.Context(), root); err != nil || got != (Survey{Path: root, Repositories: 1, Partial: true}) {
+				t.Fatalf("survey = %+v, %v", got, err)
+			}
+		})
+	})
+	t.Run("change at the deadline", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			f, root, top := surveyFixture(t)
+			f.platform.list = func(string) { time.Sleep(surveyDeadline + time.Second); top.proof.Inode++ }
+			if got, err := f.store.SurveySuggestion(t.Context(), root); !errors.Is(err, ErrRootChanged) {
+				t.Fatalf("survey = %+v, %v", got, err)
+			}
+		})
+	})
+}
+
+func TestSurveysAreBounded(t *testing.T) {
+	f, root, _ := surveyFixture(t)
+	started, release := make(chan struct{}, maxSurveys), make(chan struct{})
+	f.platform.list = func(path string) {
+		if path == root {
+			started <- struct{}{}
+			<-release
+		}
+	}
+	done := make(chan error, maxSurveys)
+	for range maxSurveys {
+		go func() { _, err := f.store.SurveySuggestion(t.Context(), root); done <- err }()
+	}
+	for range maxSurveys {
+		<-started
+	}
+	if _, err := f.store.SurveySuggestion(t.Context(), root); !errors.Is(err, ErrSurveyBusy) {
+		t.Fatalf("a count beyond the bound: %v", err)
+	}
+	close(release)
+	for range maxSurveys {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.platform.list = nil
+	if _, err := f.store.SurveySuggestion(t.Context(), root); err != nil {
+		t.Fatalf("a finished count kept its place: %v", err)
 	}
 }

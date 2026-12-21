@@ -1,8 +1,9 @@
 # Cold-Start Handoff (Open-Source Refactor)
 
-This repository (`github.com/jochenrieger/aid`) contains the AID source
-release candidate. Publication follows fresh-Mac acceptance and an owner
-decision about the history to publish.
+The AID source is public at [github.com/jochenrieger/aid](https://github.com/jochenrieger/aid)
+with the release candidate tag `v0.9.0-rc.1`. Fresh-Mac acceptance is still
+pending; see [Source release acceptance](#source-release-acceptance). The
+[roadmap](ROADMAP.md#next) lists what comes next.
 
 ## Completed: Slice 0
 
@@ -151,7 +152,7 @@ decision about the history to publish.
     display).
   - Promoted a top-level Settings drawer to the header rail across Work,
     Services and Artifacts with source toggles, container runtime selector,
-    Workspace setup and Saved names shortcuts, and race-safe reopen/save
+    Work settings and Saved names shortcuts, and race-safe reopen/save
     request sequencing.
 - **Verification:** Full `./scripts/verify.sh --docs --browser` green across
   all Go unit + `-race` packages, `go vet`, portable no-cgo tests,
@@ -287,17 +288,20 @@ without disturbing an existing daily installation on port `3140`:
 | --- | --- | --- |
 | **1. Disposable macOS VM** (e.g. Tart base image) | Large one-time download (~25 GB), plus installing Xcode CLT and Go 1.26+ inside the guest. | Strictest check: blank macOS, exact default port `3140` (`make setup` verbatim), true reboot with automatic GUI login, and automatable over SSH/VNC. |
 | **2. Disposable local macOS user account** | Minimal (~1 minute in System Settings, no VM download; needs system-wide Go such as `brew install go`). | Tests real macOS `launchd` LaunchAgents, empty home, stock zsh, Safari session and logout/login persistence. Shares host `/opt/homebrew` and tools, and must pass `--port 3145` (or another free port) to avoid colliding with a host installation on `3140`. |
-| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; colleague follows the README directly. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Requires publishing a public (or shared) repository first and relies on user feedback rather than automated assertions. |
+| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; colleague follows the README directly. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
 
 Run this five-step checklist in the chosen environment:
 
 1. Follow the [quick start](../README.md#quick-start-from-source) in the stock
    shell (passing `--port <free-port>` if sharing a host with an active `3140`
    service). Confirm that setup opens a signed-in browser page directly in the
-   Setup walkthrough.
-2. Select an empty workspace, skip the optional settings and finish. Add a Git
-   project there, reopen the walkthrough, select **Check again** in Discovery,
-   and inspect the discovered project.
+   Setup walkthrough, on **Where do you keep your projects?**
+2. Create an empty folder such as `~/Developer` and choose it: select **Use
+   this folder** if AID suggests it, otherwise enter its path. Confirm that
+   **What AID found** reports no Git repositories, then select **Finish**. Add
+   a Git project to the folder. Open **Settings**, select **Setup walkthrough**,
+   and select **Check again** in the Projects card. Select the project's name
+   there to inspect it.
 3. Follow the [server example](../README.md#start-open-and-stop-a-project-server).
    Start the server, open its page, stop it and confirm its port closes.
 4. Change an optional setting, log out of macOS and log back in (or reboot the
@@ -307,5 +311,19 @@ Run this five-step checklist in the chosen environment:
 5. Remove the service (`aid service remove --purge`) from the test login.
    Confirm that its LaunchAgents stop and the project files remain intact.
 
-Before making the repository public, review the history that would become
-visible and choose which commits and refs to publish.
+## Publishing a release
+
+The public repository receives one squashed commit and one tag per release.
+Set the version in `internal/model/model.go` and `api/openapi.yaml`, merge to
+`main`, then run the publish script from that checkout. `--target` is a clean
+checkout of the public repository.
+
+```sh
+./scripts/publish-release.sh --target <dir> --version vX.Y.Z --summary "<text>"          # dry run
+./scripts/publish-release.sh --target <dir> --version vX.Y.Z --summary "<text>" --apply  # commit and tag locally
+./scripts/publish-release.sh --target <dir> --version vX.Y.Z --push                      # push that commit and tag
+```
+
+`--apply` replaces everything in the target except `.git`, including ignored
+files. The script refuses to run when either checkout is dirty, off `main` or
+out of step with its remote, and it never force-pushes.

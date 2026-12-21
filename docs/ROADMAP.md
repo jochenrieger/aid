@@ -1,8 +1,8 @@
 # AID Open-Source Roadmap
 
-AID is being prepared for public v1.0 release through a sequence of end-to-end
-vertical slices. Each slice delivers a working, tested increment across CLI,
-backend, UI and documentation.
+The AID source is public, with `v0.9.0-rc.1` as the current release candidate.
+The slices below are in that release. [Fresh-Mac acceptance](HANDOFF.md#source-release-acceptance)
+is still pending.
 
 | Slice | Scope | Status |
 | --- | --- | --- |
@@ -13,5 +13,34 @@ backend, UI and documentation.
 | **Slice 4** | Configurable Artifacts triage desk: workspace-derived scan roots, configurable agent harness presets, and in-UI root/exclusion management | **Complete** |
 | **Slice 5** | Open-source local server controls: minimal optional `.aid.yml` / `aid.yml` (preferring `.aid.yml`) project manifest, generalized DDEV/command runners and `0.0.0.0` local attribution | **Complete** |
 | **Slice 6** | [External catalogues and project surfaces](EXTENSIONS.md): neutral directory JSON, Go catalogue producers and build-time supervisor manifest decoders | **Complete** |
-| **Slice 7** | Guided onboarding, configuration guides, sample screenshots and [fresh-Mac release acceptance](HANDOFF.md#source-release-acceptance) | Guides and screenshots available. Fresh-Mac acceptance and publication decision pending. |
-| **Slice 8** | Post-v1.0 distribution: universal (`arm64` + `amd64`) binaries, Apple Developer ID codesigning and notarization, signed GitHub Releases and Homebrew tap | Post-v1.0 |
+| **Slice 7** | Guided onboarding, configuration guides and sample screenshots | **Complete** |
+
+## Next
+
+Done since `v0.9.0-rc.1`: a one-line install from prebuilt release bundles, a
+browser that stays signed in across restarts, a two-screen walkthrough, a demo
+mode (`aid demo`), user guides and plain wording across the interface.
+
+In order, up to v0.9.0:
+
+1. **Fresh-Mac acceptance** of the one-line install.
+2. **v0.9.0.**
+
+Before v1.0:
+
+- **Keep AID's port reserved across restarts.** Today another account on the
+  same Mac can take the port while AID is not listening and then take over a
+  signed-in browser. With launchd socket activation, macOS holds the port
+  while AID restarts. See
+  [Known limits of sign-in](../SECURITY.md#known-limits-of-sign-in).
+- **Survive Homebrew upgrades.** `aid service` stores each `--path` entry in
+  resolved form, so `/opt/homebrew/opt/FORMULA/bin` becomes a versioned
+  `Cellar` directory. `brew upgrade` deletes it, and tools such as DDEV vanish
+  from the jobs' PATH until the next `restart --path`. Store the declared entry,
+  check its target at install and at each job start, and have
+  `aid service status` name entries that no longer exist.
+- **Flag broken background jobs.** Services should mark a LaunchAgent whose
+  program or PATH entries are missing, or that last exited with code 78
+  (`EX_CONFIG`), instead of showing it as merely idle.
+
+Later: Apple Developer ID signing, notarization and a Homebrew tap.

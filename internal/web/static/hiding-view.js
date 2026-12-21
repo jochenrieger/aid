@@ -6,9 +6,9 @@
 import { safe } from "./model.js";
 import { PROCESS_TARGET_REASONS, editingPause, nameEditing, programName, scopeCountText, scopeLine } from "./names-view.js";
 
-export const showAnnouncement = "Process shown for this session. A saved choice hides it by default. Routes and evidence are unchanged.";
+export const showAnnouncement = "Process shown for this session. Your saved choice hides it by default. Routes and evidence are unchanged.";
 // What a refused Hide says, for the session and for the lasting control alike.
-export const HIDING_PAUSED = "Hiding is paused until native observations are fresh and complete.";
+export const HIDING_PAUSED = "Hiding is paused until AID has a current, complete reading of the processes.";
 
 // Applies a press of the session control to the page's two session sets: the id
 // leaves both and re-enters the one that next names, if any.
@@ -38,7 +38,7 @@ export function hidingStripText(mode, counts) {
   if (mode === "suspended") {
     const choices = `${session} session ${session === 1 ? "choice" : "choices"}`;
     const covered = `${saved === 1 ? "choice" : "choices"} for ${processes(saved)}`;
-    return `Hiding paused until native observations are fresh and complete. ${saved === 0 ? choices : session === 0 ? `Saved ${covered}` : `${choices} and saved ${covered}`} retained.`;
+    return `Hiding is paused until AID has a current, complete reading of the processes. ${saved === 0 ? choices : session === 0 ? `Saved ${covered}` : `${choices} and saved ${covered}`} kept.`;
   }
   if (mode === "searching") return `${processes(total)} marked hidden${source}. Search shows matching hidden processes.`;
   if (mode === "revealed") {
@@ -103,7 +103,7 @@ export function lastingControl(state, names, id, { suspended = false, busy = fal
   }
   const pause = suspended ? HIDING_PAUSED
     : !names.editable ? editingPause(names, uncertain)
-      : editing.target.current ? "" : "Hide always needs a fresh observation of this process.";
+      : editing.target.current ? "" : "Hide always needs a current reading of this process.";
   return { ...control, enabled: pause === "" && !busy, pause, target: editing.target };
 }
 // The checkbox "Hide by default" is the same choice in a form. While hiding is
@@ -111,7 +111,7 @@ export function lastingControl(state, names, id, { suspended = false, busy = fal
 // is not sent, and the form says so. Clearing it, and saving a name or a note
 // beside a choice that is already set, are sent as usual. saved is the hidden
 // choice the service holds now, and settings what the form would save.
-export const HIDING_PAUSED_SAVE = "Not saved: hiding is paused until native observations are fresh and complete, so no hidden choice is taken now. Untick Hide by default to save the name and the note alone.";
+export const HIDING_PAUSED_SAVE = "Not saved: hiding is paused until AID has a current, complete reading of the processes. Untick Hide by default to save only the name and note.";
 export function hiddenSaveRefused(suspended, saved, settings) {
   return suspended === true && settings?.hidden === true && saved !== true;
 }
@@ -146,11 +146,11 @@ export function clearSessionChoices(hidden, shown, ids) {
 // page confirmed on a process, or null: no path is stored.
 const scopeOf = program => program
   ? `every process started from ${programName(program.executablePath)} in ${safe(program.cwd)}`
-  : "every process started from the executable and directory these settings were saved for";
+  : "every process started from the same program and folder";
 // What the page says once the service accepted a hidden choice. countSentence
 // is scopeCountText for the program after the edit.
 export function hiddenAnnouncement(program, countSentence) {
-  return `Hidden by default: ${scopeOf(program)}, now and later, in every browser of this dashboard. ${countSentence} Routes and evidence retain their listeners.`;
+  return `Hidden by default: ${scopeOf(program)}, now and later, in every browser signed in to AID. ${countSentence} Routes and evidence still show them.`;
 }
 // What the page says once the service accepted that the choice is gone. It does
 // not say "shown": a session choice in another browser may still hide a process there.
@@ -226,7 +226,7 @@ export function settleSavedChoice(result, before, after, sent) {
 
 // Drawer fields as [label, value] pairs, or null.
 export function drawerSavedField(state) {
-  return state?.savedHidden === true ? ["Saved choice", "hidden by default, for every process started from this executable in this directory"] : null;
+  return state?.savedHidden === true ? ["Saved choice", "hidden by default, for every process started from this program in this folder"] : null;
 }
 export function drawerSessionField(state) {
   return state?.session === "shown" ? ["Session choice", "shown for this session"] : null;

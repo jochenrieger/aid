@@ -108,19 +108,19 @@ export function matchingSections(matches) {
 // empty view says what it is for, not only that it is empty. Observations
 // only: no sentence promises health or reachability.
 export const SECTION_EXPLANATIONS = {
-  projects: "This section lists each DDEV project the registry or the local engine reports, with its directory and the state derived from both by DDEV's rules.",
-  routes: "This section lists each Tailscale Serve route with its configured target and the compatible listener candidates the collector supplies.",
-  listeners: "This section groups the listeners observed for the current user's processes by confirmed process, with each listener's address and port and the process's working directory; an unconfirmed listener keeps its own row.",
-  containers: "This section lists the containers a verified local engine reports, with their reported state, reported health and port configuration.",
-  definitions: "This section lists the definition files in the current user's LaunchAgents scope with their declared intervals, calendar entries, RunAtLoad and KeepAlive settings, the caller-context runtime observations and the GUI overrides."
+  projects: "This section lists your DDEV projects with their folder and state.",
+  routes: "This section lists your Tailscale Serve routes, where they point and which listening process fits.",
+  listeners: "This section lists your processes that listen on a port, with address and working directory. A listener whose process could not be confirmed has its own row.",
+  containers: "This section lists containers with the state, health and ports their engine reports.",
+  definitions: "This section lists the job files in ~/Library/LaunchAgents with their schedule, the status launchctl reports and whether macOS has them turned on or off."
 };
-const SEARCH_HINTS = { definitions: "label, filename, state, ID, or declaration", containers: "name, ID, state, or port" };
+const SEARCH_HINTS = { definitions: "label, filename, state, ID or schedule", containers: "name, ID, state or port" };
 // The message under a section heading: the search miss, the source's own
 // sentence when the section is empty or its source is not ok and complete,
 // and the explanation when no row exists outside a search. Empty means hidden.
 export function sectionMessage({ type, source, mode, context, count, shown, searching }) {
   const messages = [];
-  if (searching && !shown) messages.push(`No matching ${type === "listeners" ? "processes or listeners" : type}. Try a different ${SEARCH_HINTS[type] ?? "name, port, or directory"}.`);
+  if (searching && !shown) messages.push(`No matching ${type === "listeners" ? "processes or listeners" : type}. Try a different ${SEARCH_HINTS[type] ?? "name, port or directory"}.`);
   if (!count || source.availability !== "ok" || !source.complete) {
     messages.push(`${context.uncertain && observationKnown(source) ? "Last received: " : ""}${sourceMessage(source, mode, type, context)}`);
   }
@@ -150,18 +150,18 @@ export function trace(snapshot, route, context, listenersByID = null) {
   // listener evidence, so that source alone dates it: grey while its
   // observation is fresh, dated and amber once it is not.
   const fresh = effectiveFreshness(snapshot.sources.find(source => source.id === route.sourceId), context);
-  const unsupportedState = fresh === "fresh" ? "Not correlated: unsupported target"
-    : `${context.uncertain ? "Last received" : "Last known observation"}: not correlated, unsupported target`;
+  const unsupportedState = fresh === "fresh" ? "Not matched: this type of target is not supported"
+    : `${context.uncertain ? "Last received" : "Last known"}: not matched, this type of target is not supported`;
   const unsupportedTone = fresh === "fresh" ? "off" : fresh === "stale" ? "attention" : "unknown";
   return {
     ...presentation, candidates, multiple,
     connected: presentation.current && matched,
     tone: recordTone(route, snapshot, context),
-    gapDetail: missing && presentation.current ? "Within current-user observations. No process attributed." : presentation.detail,
-    evidenceState: unsupported ? unsupportedState : presentation.current && (matched || missing) ? "Fresh and complete" : "Indeterminate: source evidence cannot establish a current match",
+    gapDetail: missing && presentation.current ? "Among the listening processes of your account." : presentation.detail,
+    evidenceState: unsupported ? unsupportedState : presentation.current && (matched || missing) ? "Current and complete" : "Unclear: the data does not show a current match",
     // Green here is for the evidence alone; the outcome keeps its own tone.
     evidenceTone: unsupported ? unsupportedTone : presentation.current && (matched || missing) ? "ok" : "unknown",
-    label: multiple && presentation.current ? "Multiple compatible listeners observed" : presentation.label,
+    label: multiple && presentation.current ? "Several matching listeners found" : presentation.label,
     addresses: candidates.map(row => address(row.raw))
   };
 }

@@ -27,13 +27,13 @@ export function projectGroups(records, presentation, bindings = [], bindingFor =
     if (saved.length) {
       const choice = saved.length === 1 ? saved[0] : null;
       main = privateReady && choice?.state === "resolved" ? members.find(m => bindingFor(m)?.bindingId === choice.bindingId) ?? null : null;
-      if (!main) reason = "The selected main folder is unresolved. Choose a current folder explicitly to replace it.";
+      if (!main) reason = "AID cannot match the main folder you chose right now. Choose a folder to replace it.";
       if (choice?.path && !folders.has(choice.path)) folders.set(choice.path, { path: choice.path, available: false, branch: null });
     } else if (complete && roots.size === 1) {
       const path = [...roots][0], matches = members.filter(m => m.repository === path);
       // A reporting row from a linked worktree cannot stand in for the root.
       if (matches.length === 1 && folders.get(path)?.available === true) main = matches[0];
-      if (!main) reason = "The original Git folder is missing from this catalogue. No other folder was promoted.";
+      if (!main) reason = "The original Git folder is missing from the project list. AID did not choose another one for you.";
     } else if (members.length === 1) main = members[0]; // Missing optional evidence does not replace a unique catalogue entry.
     group.main = main; group.folders = [...folders.values()]; group.reason = main ? "" : reason;
     group.item = main ?? { id, record_key: members.length === 1 ? members[0].record_key : `aid-project:${id}`, kind: "project", name: members.every(member => member.name === members[0].name) ? members[0].name : id, pinned: members.length === 1 && members[0].pinned, pin_order: members.length === 1 ? members[0].pin_order : undefined, purpose: "Choose the main folder in details", collection: "unclassified" };

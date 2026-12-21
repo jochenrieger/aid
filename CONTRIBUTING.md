@@ -2,6 +2,18 @@
 
 Thanks for your interest in contributing to AID.
 
+## Issues and pull requests
+
+File bugs and feature requests as
+[GitHub issues](https://github.com/jochenrieger/aid/issues). Report security
+problems privately as described in [SECURITY.md](SECURITY.md).
+
+The public repository receives squashed release commits from the maintainer's
+development tree, so pull requests are not merged there directly. They are
+reviewed in the public repository. The maintainer applies accepted changes to
+the development tree, credits you with a `Co-authored-by` trailer and closes
+the pull request. The change appears with the next release.
+
 ## Requirements
 
 - macOS 15.0+ (arm64 or amd64) for native Darwin builds and tests
@@ -22,6 +34,16 @@ make test-web     # Run vanilla ES module unit tests
 make docs-check   # Validate Markdown links and hygiene
 make verify       # Run the full verification suite (Go, race, vet, cross-builds, JS, docs) and build bin/
 ```
+
+Before each commit, run the checks your change can break:
+
+```sh
+./scripts/verify.sh --changed
+```
+
+It selects them from the changed paths and ends with one line to paste into
+the pull request. [docs/TESTING.md](docs/TESTING.md) describes the gates, the
+selection and which test to write.
 
 To run the Playwright browser suite (requires `npm ci` once):
 

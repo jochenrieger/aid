@@ -306,7 +306,7 @@ func TestAuthBootstrapCookieLifecycleAndSecurity(t *testing.T) {
 	outAReq.AddCookie(cookieB)
 	outARec := httptest.NewRecorder()
 	h.ServeHTTP(outARec, outAReq)
-	if outARec.Code != http.StatusOK || len(outARec.Result().Cookies()) != 0 {
+	if outARec.Code != http.StatusOK || len(outARec.Result().Cookies()) != 0 || !strings.Contains(outARec.Body.String(), `"cookieRevoked":false`) {
 		t.Fatalf("expected 200 without clearing newer cookie, got %d cookies=%d", outARec.Code, len(outARec.Result().Cookies()))
 	}
 	// Session A is revoked; Session B remains valid.
@@ -316,7 +316,7 @@ func TestAuthBootstrapCookieLifecycleAndSecurity(t *testing.T) {
 	if !h.auth.validSession(cookieB.Value, keyB) {
 		t.Fatal("session B was wrongly revoked when session A logged out")
 	}
-	// Tab C logs out with cookieC AFTER session D was created: session C is revoked, no Set-Cookie clear is emitted (protecting cookieD).
+	// Another browser C logs out after session D was created elsewhere: session C is revoked and C's own cookie is expired.
 	cookieC, keyC := mintAndClaim()
 	cookieD, keyD := mintAndClaim()
 	outCReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8123/api/v1/auth/logout", strings.NewReader("{}"))
@@ -327,8 +327,8 @@ func TestAuthBootstrapCookieLifecycleAndSecurity(t *testing.T) {
 	outCReq.AddCookie(cookieC)
 	outCRec := httptest.NewRecorder()
 	h.ServeHTTP(outCRec, outCReq)
-	if outCRec.Code != http.StatusOK || len(outCRec.Result().Cookies()) != 0 {
-		t.Fatalf("older session logout cleared newer session cookie: code=%d cookies=%+v", outCRec.Code, outCRec.Result().Cookies())
+	if cookies := outCRec.Result().Cookies(); outCRec.Code != http.StatusOK || len(cookies) != 1 || cookies[0].MaxAge >= 0 || !strings.Contains(outCRec.Body.String(), `"cookieRevoked":true`) {
+		t.Fatalf("logout left the browser's own cookie: code=%d cookies=%+v", outCRec.Code, cookies)
 	}
 	if h.auth.validSession(cookieC.Value, keyC) || !h.auth.validSession(cookieD.Value, keyD) {
 		t.Fatal("older logout did not isolate revocation to session C")

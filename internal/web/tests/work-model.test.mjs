@@ -76,8 +76,8 @@ test("pins need one unambiguous identity, and a reorder keeps the pins the rende
   assert.deepEqual(togglePin(prefs(["a"]), entries, "b", true).pins, ["a", "b"]);
   assert.deepEqual(togglePin(prefs(["a", "b"]), entries, "a", false).pins, ["b"]);
   assert.deepEqual(togglePin(prefs(["a"]), entries, "a", true).pins, ["a"]);
-  assert.throws(() => togglePin(prefs(), entries, "dup", true), /Ambiguous/);
-  assert.throws(() => togglePin(prefs(), entries, "absent", true), /Ambiguous/);
+  assert.throws(() => togglePin(prefs(), entries, "dup", true), /another entry has the same ID/);
+  assert.throws(() => togglePin(prefs(), entries, "absent", true), /another entry has the same ID/);
   assert.deepEqual(reorderPins(prefs(["a", "gone", "b", "c"]), ["c", "a", "b"]).pins, ["c", "a", "b", "gone"]);
   assert.throws(() => reorderPins(prefs(["a", "b"]), ["a", "a"]), /Only saved/);
   assert.throws(() => reorderPins(prefs(["a"]), ["a", "x"]), /Only saved/);
@@ -133,9 +133,9 @@ test("the strict rule refuses every breach, and the cache is absent when it fail
     "another group": prefs([], { filters: { group: "personal" } }), "collectionsVersion 1": prefs([], { collectionsVersion: 1 }), "collectionsVersion 3": prefs([], { collectionsVersion: 3 }),
     "collectionsVersion as text": prefs([], { collectionsVersion: "2" }), "no object": [prefs()], "nothing": null
   })) assert.equal(strictPreferences(bad), null, name);
-  assert.deepEqual([pinLimit("a".repeat(200)), pinLimit("a".repeat(201)), pinLimit("a\u0000"), pinLimit("a\ufffd"), pinLimit("\ud83d")], [null, "A favourite's identifier is longer than 200 bytes.",
-    "A favourite's identifier holds a control character.", "A favourite's identifier holds the replacement character.", "A favourite's identifier holds the replacement character."]);
-  assert.equal(preferencesLimit(prefs(["a", "b\u0001"])), "A favourite's identifier holds a control character.");
+  assert.deepEqual([pinLimit("a".repeat(200)), pinLimit("a".repeat(201)), pinLimit("a\u0000"), pinLimit("a\ufffd"), pinLimit("\ud83d")], [null, "A favourite's ID is longer than 200 bytes.",
+    "A favourite's ID contains a control character.", "A favourite's ID contains an invalid character.", "A favourite's ID contains an invalid character."]);
+  assert.equal(preferencesLimit(prefs(["a", "b\u0001"])), "A favourite's ID contains a control character.");
   assert.equal(preferencesLimit(prefs(["a", "b"])), null);
 
   assert.deepEqual(readPreferencesCache(JSON.stringify({ revision: 4, preferences: prefs(["a", "b"]) })), { revision: 4, preferences: prefs(["a", "b"]) });
@@ -151,8 +151,8 @@ test("the value rule names each problem and bounds no identifier by itself", () 
   assert.deepEqual([
     7, { ...prefs(), pins: "a" }, prefs(Array.from({ length: 257 }, (_, index) => `p${index}`)), prefs([""]), prefs(["a", "a"]),
     prefs([], { view: "table" }), prefs([], { filters: { group: "personal" } }), prefs([], { collectionsVersion: 1 })
-  ].map(value => preferencesProblem(value)), ["The preferences are not an object.", "The favourites are not a list.", "More than 256 favourites.",
-    "A favourite is not a catalogue identifier.", "A favourite is listed twice.", "The list form is neither compact nor cards.", "The tab is not one of the six launcher tabs.", "The preferences are not in the current format."]);
+  ].map(value => preferencesProblem(value)), ["The saved settings have an unexpected format.", "The favourites are not a list.", "More than 256 favourites.",
+    "A favourite has no valid ID.", "A favourite is listed twice.", "The layout is neither compact nor cards.", "The opening tab is not one of the six tabs in Work.", "The saved settings are not in the current format."]);
 });
 
 test("the keys: the copy, the cache, the generation and the lock, each with its fixture twin, and no key of the retired adoption", () => {
@@ -171,31 +171,31 @@ test("each status and code of a refused save maps to its outcome, and a code tha
 
 test("every notice about the preferences is worded as the contract words it", () => {
   assert.deepEqual(PREFERENCE_NOTICES, {
-    conflict: "Favourites or layout were changed in another tab or browser. That state is shown, and your last change was not applied.",
-    deadline: "AID did not answer your last change to favourites and layout within 12 seconds. The change may or may not be saved. Reload reads again.",
+    conflict: "Favourites or layout were changed in another tab or browser. The newer version is shown, and your last change was not applied.",
+    deadline: "AID did not answer your last change to favourites and layout within 12 seconds. The change may or may not be saved. Choose Reload to check.",
     reorder: "The favourites were changed in another tab or browser. Their current order is shown. Reorder again if you still want to.",
     failed: "AID could not save your last change to favourites and layout. Nothing was changed.",
     refused: "AID refused your last change to favourites and layout. Nothing was changed.",
     unknown: "AID did not confirm your last change to favourites and layout. What AID holds now is shown.",
-    unknownUnread: "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Reload reads again.",
-    unread: "Your last change to favourites and layout was not saved, and AID's state could not be read again. Reload reads again.",
+    unknownUnread: "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Choose Reload to check.",
+    unread: "Your last change to favourites and layout was not saved, and AID's state could not be read again. Choose Reload to check.",
     waiting: "A change to favourites and layout made meanwhile was not sent.",
-    readFailedCache: "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until Reload reads them.",
-    readFailed: "AID's saved favourites and layout could not be read. Reload reads them again.",
-    uncertain: "AID could not confirm that its last write is durable. Favourites and layout are shown and cannot be changed until AID is restarted.",
-    memory: "This AID instance keeps favourites and layout in memory only. They go when it stops."
+    readFailedCache: "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until you reload them.",
+    readFailed: "AID's saved favourites and layout could not be read. Choose Reload to try again.",
+    uncertain: "AID could not confirm that your last change was saved to disk. Favourites and layout cannot be changed until AID restarts.",
+    memory: "Favourites and layout are kept in memory only. They are lost when AID stops."
   });
   assert.deepEqual(["disabled", "unsafe-file", "unreadable", "oversize", "malformed", "foreign-host", "newer-version"].map(reason => unavailableNotice(reason, false)), [
-    "AID cannot keep favourites and layout now: this instance has no preferences store. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file or state directory is not private to this user. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file could not be read. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file exceeds the size AID reads. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file does not match the expected format. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file belongs to another installation. Its file was not changed.",
-    "AID cannot keep favourites and layout now: its preferences file was written by a newer AID. Its file was not changed."
+    "AID cannot keep favourites and layout now: saving is turned off. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file or its folder is not private to your account. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file could not be read. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file is larger than AID reads. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file does not have the expected format. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file belongs to another installation. The file was not changed.",
+    "AID cannot keep favourites and layout now: the settings file was written by a newer AID. The file was not changed."
   ]);
-  assert.equal(unavailableNotice("malformed", true), "AID cannot keep favourites and layout now: its preferences file does not match the expected format. Its file was not changed. They are shown as this browser last saw them.");
-  assert.equal(CATALOGUE_MEMORY_ONLY, "This browser could not save the catalogue copy. It stays in this page's memory until it is closed.");
+  assert.equal(unavailableNotice("malformed", true), "AID cannot keep favourites and layout now: the settings file does not have the expected format. The file was not changed. They are shown as this browser last saw them.");
+  assert.equal(CATALOGUE_MEMORY_ONLY, "This browser could not save a copy of the project list. This page keeps it until you close it.");
 });
 
 test("the module exports no import or adoption function or constant, and no sentence names a transfer or the earlier keys", async () => {
@@ -216,20 +216,20 @@ test("the chip dates the catalogue's own metadata and is never green", () => {
   const expectedDateTime = value => `${new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${expectedTime(value)}`;
   const fresh = workReceipt({ directory: directory(), connection: connected, read: "ok" }, now);
   assert.equal(fresh.tone, "present");
-  assert.equal(fresh.text, `Catalogue read ${expectedTime(STAMP)}`);
+  assert.equal(fresh.text, `Project list updated ${expectedTime(STAMP)}`);
   const earlier = "2026-10-12T15:01:00Z";
-  assert.equal(workReceipt({ directory: directory(undefined, { metadata_at: earlier }), connection: connected, read: "ok" }, now).text, `Catalogue read ${expectedDateTime(earlier)}`);
+  assert.equal(workReceipt({ directory: directory(undefined, { metadata_at: earlier }), connection: connected, read: "ok" }, now).text, `Project list updated ${expectedDateTime(earlier)}`);
   const failed = workReceipt({ directory: directory(undefined, { last_attempt: { success: false, attempted_at: STAMP } }), connection: connected, read: "ok" }, now);
-  assert.deepEqual([failed.tone, failed.text], ["attention", `Catalogue refresh failed ${expectedTime(STAMP)}, showing last good`]);
-  assert.deepEqual(workReceipt({ directory: directory(), connection: { state: "offline", message: "" }, read: "ok" }, now), { tone: "attention", text: "Saved catalogue, service unavailable" });
-  assert.deepEqual(workReceipt({ directory: directory(), connection: connected, read: "network" }, now), { tone: "attention", text: "Saved catalogue, read failed" });
-  assert.deepEqual(workReceipt({ directory: directory(), connection: connected, read: "unsafe" }, now), { tone: "attention", text: "Saved catalogue, read failed" }, "an unsafe read is never a current one");
-  assert.deepEqual(workReceipt({ directory: directory(), read: null, pending: true }, now), { tone: "attention", text: "Saved catalogue, reading…" });
-  assert.deepEqual(workReceipt({ directory: directory(), read: null }, now), { tone: "attention", text: "Saved catalogue, not read now" });
-  assert.deepEqual(workReceipt({ pending: true }, now), { tone: "unknown", text: "Reading catalogue…" });
-  assert.deepEqual(workReceipt({ cleared: true }, now), { tone: "attention", text: "Saved catalogue cleared" });
+  assert.deepEqual([failed.tone, failed.text], ["attention", `Update failed ${expectedTime(STAMP)}, showing the last good list`]);
+  assert.deepEqual(workReceipt({ directory: directory(), connection: { state: "offline", message: "" }, read: "ok" }, now), { tone: "attention", text: "Saved project list, update unavailable" });
+  assert.deepEqual(workReceipt({ directory: directory(), connection: connected, read: "network" }, now), { tone: "attention", text: "Saved project list, update failed" });
+  assert.deepEqual(workReceipt({ directory: directory(), connection: connected, read: "unsafe" }, now), { tone: "attention", text: "Saved project list, update failed" }, "an unsafe read is never a current one");
+  assert.deepEqual(workReceipt({ directory: directory(), read: null, pending: true }, now), { tone: "attention", text: "Saved project list, updating…" });
+  assert.deepEqual(workReceipt({ directory: directory(), read: null }, now), { tone: "attention", text: "Saved project list, not updated now" });
+  assert.deepEqual(workReceipt({ pending: true }, now), { tone: "unknown", text: "Reading project list…" });
+  assert.deepEqual(workReceipt({ cleared: true }, now), { tone: "attention", text: "Saved copy cleared" });
   assert.deepEqual(workReceipt({ read: "unconfigured" }, now), { tone: "bad", text: "Work is not set up" });
-  assert.deepEqual(workReceipt({ read: "missing" }, now), { tone: "bad", text: "No catalogue available" });
+  assert.deepEqual(workReceipt({ read: "missing" }, now), { tone: "bad", text: "No project list available" });
   for (const state of [{ directory: directory(), connection: connected, read: "ok" }, { pending: true }, { read: "missing" }, { cleared: true }]) assert.notEqual(workReceipt(state, now).tone, "ok");
 });
 

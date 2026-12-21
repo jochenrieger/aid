@@ -696,6 +696,7 @@ func (c *catalogueSource) ResolveContext(ctx context.Context) ([]Installed, erro
 		manager:     manager,
 	}
 	out := []Installed{}
+	servers := 0
 	for _, project := range c.projects {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -716,11 +717,16 @@ func (c *catalogueSource) ResolveContext(ctx context.Context) ([]Installed, erro
 			}
 			if handled {
 				out = append(out, records...)
+				for _, record := range records {
+					if record.problem == "" {
+						servers++
+					}
+				}
 				break
 			}
 		}
 	}
-	if len(out) > MaxEnrollments {
+	if servers > MaxEnrollments {
 		return nil, errors.New("source-surface-limit")
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })

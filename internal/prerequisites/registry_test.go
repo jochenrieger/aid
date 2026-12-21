@@ -207,11 +207,11 @@ func TestWorkCatalogueStates(t *testing.T) {
 		observed              string
 	}{
 		{"legacy external absent", "", home + "/catalogue", false, NeedsSetup, "no directory.json"},
-		{"legacy external present", "", home + "/catalogue", true, Ready, "content and freshness are checked by the page, not here"},
-		{"none", "none", "", false, Unused, "no fixed catalogue configured"},
-		{"workspace walkthrough with published bundled catalogue", "none", bundled, true, Unused, "see Work for workspace projects"},
+		{"legacy external present", "", home + "/catalogue", true, Ready, "the page checks its content and age, not this command"},
+		{"none", "none", "", false, Unused, "no fixed project list configured"},
+		{"workspace walkthrough with published bundled catalogue", "none", bundled, true, Unused, "see Work for the projects AID finds"},
 		{"v3 bundled absent", "bundled", bundled, false, NeedsSetup, "no directory.json"},
-		{"v3 bundled present", "bundled", bundled, true, Ready, "content and freshness are checked by the page, not here"},
+		{"v3 bundled present", "bundled", bundled, true, Ready, "the page checks its content and age, not this command"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := installedMac()

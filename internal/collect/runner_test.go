@@ -108,10 +108,15 @@ func TestRunnerBoundsDeadlineAndForbiddenSource(t *testing.T) {
 	runner := NewRunner()
 	for _, mode := range []string{"stdout", "stderr", "hang"} {
 		command := helperCommand(t, mode)
-		command.Timeout = 100 * time.Millisecond
+		// Only the hanging command is meant to meet its deadline. The other two
+		// must be stopped by their output limit, so they keep the helper's roomy
+		// deadline: a slow machine needs longer than 100 ms to start the helper.
+		if mode == "hang" {
+			command.Timeout = 100 * time.Millisecond
+		}
 		result := runner.Run(context.Background(), command)
 		wanted := map[string]string{"stdout": "stdout-limit", "stderr": "stderr-limit", "hang": "command-timeout"}[mode]
-		if result.Code != wanted || len(result.Stdout) > MaxStdout || len(result.Stderr) > MaxStderr || result.Duration > 2*time.Second {
+		if result.Code != wanted || len(result.Stdout) > MaxStdout || len(result.Stderr) > MaxStderr || result.Duration >= 4*time.Second {
 			t.Fatalf("%s: code=%s bytes=%d/%d duration=%s", mode, result.Code, len(result.Stdout), len(result.Stderr), result.Duration)
 		}
 	}

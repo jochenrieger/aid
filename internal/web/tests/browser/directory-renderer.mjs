@@ -35,11 +35,11 @@ export async function rendererChecks(browser) {
     const status=document.querySelector('.dir-connection').textContent;
     const cardsRemain=document.querySelectorAll('.dir-card').length===1;
     const metadataPreserved=status.includes(new Date(snapshot.metadata_at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
-    const failedVisible=status.includes('Catalogue refresh failed')&&status.includes('Showing last-good metadata');
+    const failedVisible=/The update at .+ failed\. Showing the last good list/.test(status);
     const sourceDiagnostics=status.includes('Synthetic root unavailable')&&status.includes('2 stale record(s).');
-    const connectedIndependent=status.includes('Catalogue read');
+    const connectedIndependent=status.includes('Project list updated');
     view.update({...snapshot,warnings:['1 unknown scope record(s).'],last_attempt:{success:true,attempted_at:'2026-10-09T14:00:00Z',errors:[]}},{state:'connected'});
-    const recovered=!document.querySelector('.dir-connection').textContent.includes('Catalogue refresh failed');
+    const recovered=!/The update at .+ failed|Showing the last good list/.test(document.querySelector('.dir-connection').textContent);
     const warningPreserved=document.querySelector('.dir-connection').textContent.includes('1 unknown scope record(s).');
     view.destroy();
     const privateSnapshot={...snapshot,projects:[{...snapshot.projects[0],work_areas:['Sensitive account'],pinned:true}]};
@@ -108,11 +108,11 @@ export async function rendererChecks(browser) {
     const workflowNotLaunchable=entry('hook').querySelector('.dir-go').dataset.type==='none';
     entry('agency').querySelector('.dir-go').click();
     const detail=document.querySelector('dialog');
-    const nothingDeclared=detail.open&&detail.textContent.includes('Nothing to launch is declared')&&detail.textContent.includes('Review the agency helper');
+    const nothingDeclared=detail.open&&detail.textContent.includes('Nothing to open or start is listed here')&&detail.textContent.includes('Review the agency helper');
     detail.close();
     entry('research').querySelector('.dir-title').click();
     const noNullText=!detail.textContent.includes('null');
-    const bothDescriptions=detail.querySelector('.dir-detail-purpose').textContent==='Saved links'&&detail.querySelector('.dir-declared').textContent==='Declared purpose: Find saved references';
+    const bothDescriptions=detail.querySelector('.dir-detail-purpose').textContent==='Saved links'&&detail.querySelector('.dir-declared').textContent==='Purpose: Find saved references';
     const evidenceCollapsed=detail.querySelectorAll('details').length===1&&!detail.querySelector('details').open&&detail.querySelector('details').textContent.includes('Not enrolled for endpoint checks');
     const quietEndpoint=detail.querySelector('.dir-endpoints h3').textContent==='Research app'&&detail.querySelector('.dir-endpoints .dir-state').textContent==='Unknown'&&detail.querySelector('.dir-endpoints a').href==='https://research.invalid/';
     const commandText=detail.querySelector('.dir-command code').textContent==='pnpm dev <safe>';
@@ -135,7 +135,7 @@ export async function rendererChecks(browser) {
     entry('banana').querySelector('.dir-go').click();await Promise.resolve();await Promise.resolve();
     const skillCallCopied=copied==='/banana';
     entry('banana').querySelector('.dir-title').click();
-    const toolDetail=detail.querySelector('.dir-tool-detail').textContent.includes('Based on source')&&detail.textContent.includes('Owner involvement')&&detail.querySelector('.dir-instructions').textContent.includes('/banana')&&!detail.querySelector('.dir-command');
+    const toolDetail=detail.querySelector('.dir-tool-detail').textContent.includes('From project files')&&detail.textContent.includes('Owner involvement')&&detail.querySelector('.dir-instructions').textContent.includes('/banana')&&!detail.querySelector('.dir-command');
     const ownerNextStepHidden=!detail.textContent.includes('Owner next step')&&!detail.textContent.includes('Recorded next step');
     detail.close();
     const search=document.querySelector('input[type=search]');
@@ -144,7 +144,7 @@ export async function rendererChecks(browser) {
     document.querySelector('.dir-more button').click();
     const searchAllKeepsQuery=rows().join(',')==='sweep'&&search.value==='sweep'&&groupSaved==='all'&&headings()[0]==='1 match';
     tab('Unassigned');
-    const unassignedByScope=headings().join('|')==='Declared scope: internal|No scope declared'&&rows().join(',')==='mixed,unknown'&&search.value==='';
+    const unassignedByScope=headings().join('|')==='Scope in project files: internal|No scope set'&&rows().join(',')==='mixed,unknown'&&search.value==='';
     tab('All');
     const allEntries=headings().join('|')==='Favourites|Helper apps|Helper tools|Projects|AI Skills|Unassigned'&&rows().length===15;
     tab('Helper');
@@ -275,7 +275,7 @@ export async function rendererChecks(browser) {
     const view=Directory.mount(root,{snapshot:{projects},embedded:true,hideTitle:true,connection:{state:'connected'},onCopyCommand:value=>{copied.push(value);}});
     const search=()=>root.querySelector('input[type=search]');
     const out={};
-    out.titleHidden=!root.querySelector('h1')&&Boolean(root.querySelector('.dir-intro .dir-connection'))&&root.querySelector('.dir-status').textContent.startsWith('Catalogue read');
+    out.titleHidden=!root.querySelector('h1')&&Boolean(root.querySelector('.dir-intro .dir-connection'))&&root.querySelector('.dir-status').textContent.startsWith('Project list updated');
     out.noIdleTicker=live.size===0;
     root.querySelector('.dir-title').click();
     out.detailsOpen=view.detailsOpen===true&&location.search.includes('entry=')&&live.size===1;
@@ -432,7 +432,7 @@ export async function rendererChecks(browser) {
     root.querySelector('.dir-empty button').click();
     out.hostUnavailableAction=refreshed===1;
     none.update(null,{state:'unpaired'});
-    out.defaultWordsWithoutHostAnswer=root.querySelector('.dir-empty h2').textContent==='Your directory, one connection away';
+    out.defaultWordsWithoutHostAnswer=root.querySelector('.dir-empty h2').textContent==='No project list connected yet';
     none.destroy();
     // One toolbar when the host asks for it: tabs, then the search and filter that depend on them, no key hints.
     const order=()=>Array.from(root.querySelectorAll('.dir-toolbar,.dir-tabrow,.dir-groups,.dir-view,.dir-find,input[type=search],.dir-hints,.dir-filter')).map(element=>element.className||'search').join(' ');
@@ -541,7 +541,7 @@ export async function rendererChecks(browser) {
     out.noTopUnassigned=!Array.from(root.querySelectorAll('.dir-groups button')).some(b=>b.firstChild.textContent==='Unassigned');
     root.querySelector('.dir-title').click();
     const sheet=root.querySelector('dialog').textContent;
-    out.declaredFactsRetained=sheet.includes('Declared one')&&sheet.includes('/synthetic/one')&&sheet.includes('Source collection')&&sheet.includes('helpers')&&sheet.includes('Agency');
+    out.declaredFactsRetained=sheet.includes('Declared one')&&sheet.includes('/synthetic/one')&&sheet.includes('Collection')&&sheet.includes('helpers')&&sheet.includes('Agency');
     hosted.closeDetails();
     const search=root.querySelector('input[type=search]'); search.value='Source alias';search.dispatchEvent(new Event('input',{bubbles:true}));
     out.sourceAliasSearch=rows().length===1;
@@ -585,13 +585,13 @@ export async function rendererChecks(browser) {
       search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
       out.ambiguousKeyboardDetails=root.querySelector('dialog').open&&!copies.length&&!launches.length;
       const sheet=()=>root.querySelector('dialog');
-      out.neutralFacts=sheet().textContent.includes('Project IDsite')&&sheet().textContent.includes('Main folderNot selected')&&!sheet().textContent.includes('Declared nameProject folder selection');
+      out.neutralFacts=sheet().textContent.includes('Project IDsite')&&sheet().textContent.includes('Main folderNot selected')&&!sheet().textContent.includes('Original nameProject folder selection');
       out.relatedEvidence=sheet().textContent.includes('/synthetic/original')&&sheet().textContent.includes('/synthetic/secondary')&&sheet().textContent.includes('original warning')&&sheet().textContent.includes('secondary warning');
       const chooser=sheet().querySelector('select');chooser.value=one.record_key;sheet().querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
       await new Promise(resolve=>setTimeout(resolve,0));
       out.explicitRawSelection=selected===one;
       out.originalOnly=title().textContent==='Private original'&&rows().length===1&&!rows()[0].textContent.includes('/synthetic/');
-      out.secondaryNamespaceNotTransferred=sheet().textContent.includes('Private groupUnassigned');
+      out.secondaryNamespaceNotTransferred=sheet().textContent.includes('GroupUnassigned');
       searchFor('Copy namespace');out.secondaryNamespaceSearch=rows().length===1&&title().textContent==='Private original';searchFor('copy-search');
       out.rawCallbacks=locals.filter(([item])=>item.id==='site').every(([item])=>item===one);
       out.rawDuplicatePinRestriction=!root.querySelector('.dir-row .dir-pin');
@@ -599,7 +599,7 @@ export async function rendererChecks(browser) {
       searchFor('');root.querySelector('.dir-view').click();out.cardsNoPaths=[...root.querySelectorAll('.dir-card')].every(card=>!card.textContent.includes('/synthetic/')&&!card.querySelector('.dir-checkout'));
       hosted.destroy();history.replaceState(null,'','/?group=projects&entry='+encodeURIComponent(two.record_key));
       const linked=Directory.mount(root,{snapshot:{projects:raw},organization:adapter});out.secondaryDeepLink=root.querySelector('dialog').open&&root.querySelector('dialog h2').textContent==='Private original';
-      linked.update({projects:[two,other,tool]});out.missingChoiceNoPromotion=root.querySelector('dialog').open&&root.querySelector('dialog').textContent.includes('selected main folder is unresolved')&&!root.querySelector('dialog .dir-command');
+      linked.update({projects:[two,other,tool]});out.missingChoiceNoPromotion=root.querySelector('dialog').open&&root.querySelector('dialog').textContent.includes('AID cannot match the main folder you chose right now')&&!root.querySelector('dialog .dir-command');
       linked.resetPrivacy();out.privacyScrub=!root.textContent.includes('/synthetic/')&&!root.querySelector('dialog').open;linked.destroy();history.replaceState(null,'','/');
       out.recordsUnchanged=JSON.stringify(raw)===before;
       return out;

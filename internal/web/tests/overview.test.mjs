@@ -205,15 +205,15 @@ test("trace retains all candidates when evidence is ambiguous, partial, uncertai
   let result = trace(data, route, context());
   assert.equal(result.connected, true);
   assert.equal(result.multiple, true);
-  assert.equal(result.label, "Multiple compatible listeners observed");
+  assert.equal(result.label, "Several matching listeners found");
   assert.deepEqual(result.candidates.map(candidate => candidate.id), [ID("2"), ID("7")]);
   const native = data.sources.find(source => source.id === "native");
   for (const changedContext of [context(START + 2000, true), context(START + native.ttlMillis + 1)]) {
     result = trace(data, route, changedContext);
     assert.equal(result.connected, false);
     assert.equal(result.candidates.length, 2);
-    assert.match(result.evidenceState, /^Indeterminate:/);
-    assert.notEqual(result.label, "Multiple compatible listeners observed");
+    assert.match(result.evidenceState, /^Unclear:/);
+    assert.notEqual(result.label, "Several matching listeners found");
   }
   native.availability = "partial";
   native.complete = false;
@@ -295,8 +295,8 @@ test("missing correlation stays indeterminate, while an evidenced missing listen
   let result = trace(data, routeFor(data), context());
   assert.equal(result.connected, false);
   assert.equal(result.current, false);
-  assert.equal(result.label, "Indeterminate");
-  assert.equal(result.detail, "No correlation evidence supplied");
+  assert.equal(result.label, "Match unclear");
+  assert.equal(result.detail, "No match information");
   assert.deepEqual(result.candidates, []);
   assert.deepEqual([result.tone, result.evidenceTone], ["unknown", "unknown"]);
   const missing = snapshot();
@@ -304,10 +304,10 @@ test("missing correlation stays indeterminate, while an evidenced missing listen
   result = trace(missing, routeFor(missing), context());
   assert.equal(result.current, true);
   assert.equal(result.connected, false);
-  assert.equal(result.label, "No compatible listener observed");
+  assert.equal(result.label, "No matching listener found");
   assert.equal(result.tone, "attention");
   // The evidence is fresh and complete, which is green for the evidence alone: the outcome keeps its amber.
-  assert.deepEqual([result.evidenceState, result.evidenceTone], ["Fresh and complete", "ok"]);
+  assert.deepEqual([result.evidenceState, result.evidenceTone], ["Current and complete", "ok"]);
   // The same evidence no longer refreshed supports neither tone.
   result = trace(missing, routeFor(missing), context(START + 2000, true));
   assert.deepEqual([result.tone, result.evidenceTone], ["unknown", "unknown"]);
@@ -318,12 +318,12 @@ test("unsupported routes preserve unknown fields and nullable Funnel without inv
   const route = overview(data, "", context()).routes[0];
   assert.match(route.name, /^Host Unknown \(unsupported-handler\) · Port Unknown/);
   assert.equal(route.address, "Unknown (unsupported-handler)");
-  assert.match(route.meta, /^Configured unknown exposure/);
+  assert.match(route.meta, /^Configured access: unknown/);
   assert.equal(route.raw.funnel, null);
   const result = trace(data, route, context());
   assert.equal(result.connected, false);
-  assert.equal(result.label, "Unsupported");
-  assert.equal(result.evidenceState, "Not correlated: unsupported target");
+  assert.equal(result.label, "Not supported");
+  assert.equal(result.evidenceState, "Not matched: this type of target is not supported");
   assert.equal(result.tone, "off");
   // The schema represents unknown strings as blanks, not nullable strings.
   data.exposures[0].target = null;
@@ -663,49 +663,49 @@ test("an empty section says why it is empty and what it lists", () => {
   const base = { mode: "fixture", context: ctx, count: 0, shown: 0, searching: false };
   // The five sentences, pinned as literals: observations only, nothing promised.
   assert.deepEqual(SECTION_EXPLANATIONS, {
-    projects: "This section lists each DDEV project the registry or the local engine reports, with its directory and the state derived from both by DDEV's rules.",
-    routes: "This section lists each Tailscale Serve route with its configured target and the compatible listener candidates the collector supplies.",
-    listeners: "This section groups the listeners observed for the current user's processes by confirmed process, with each listener's address and port and the process's working directory; an unconfirmed listener keeps its own row.",
-    containers: "This section lists the containers a verified local engine reports, with their reported state, reported health and port configuration.",
-    definitions: "This section lists the definition files in the current user's LaunchAgents scope with their declared intervals, calendar entries, RunAtLoad and KeepAlive settings, the caller-context runtime observations and the GUI overrides."
+    projects: "This section lists your DDEV projects with their folder and state.",
+    routes: "This section lists your Tailscale Serve routes, where they point and which listening process fits.",
+    listeners: "This section lists your processes that listen on a port, with address and working directory. A listener whose process could not be confirmed has its own row.",
+    containers: "This section lists containers with the state, health and ports their engine reports.",
+    definitions: "This section lists the job files in ~/Library/LaunchAgents with their schedule, the status launchctl reports and whether macOS has them turned on or off."
   });
   const ok = id => ({ ...source(id), availability: "ok", complete: true });
   // Each empty section on an ok, complete source: the source's sentence with a stop, then the explanation.
-  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev") }), `No projects registered. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "routes", source: source("tailscale") }), `No Serve routes configured. ${SECTION_EXPLANATIONS.routes}`);
-  assert.equal(sectionMessage({ ...base, type: "listeners", source: source("native") }), `No listeners observed in synthetic-current-user scope. ${SECTION_EXPLANATIONS.listeners}`);
-  assert.equal(sectionMessage({ ...base, type: "containers", source: ok("containers") }), `No containers reported by the verified local engine. ${SECTION_EXPLANATIONS.containers}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev") }), `No DDEV projects registered. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "routes", source: source("tailscale") }), `No Tailscale Serve routes configured. ${SECTION_EXPLANATIONS.routes}`);
+  assert.equal(sectionMessage({ ...base, type: "listeners", source: source("native") }), `No listening processes found for your account. ${SECTION_EXPLANATIONS.listeners}`);
+  assert.equal(sectionMessage({ ...base, type: "containers", source: ok("containers") }), `The container engine reports no containers. ${SECTION_EXPLANATIONS.containers}`);
   assert.equal(sectionMessage({ ...base, type: "definitions", source: ok("launchd-definitions") }),
-    `No candidate files observed in the current user's LaunchAgents scope. This does not establish loaded jobs elsewhere. ${SECTION_EXPLANATIONS.definitions}`);
+    `No job files found in ~/Library/LaunchAgents. Jobs defined elsewhere are not listed here. ${SECTION_EXPLANATIONS.definitions}`);
   // A partial source with no rows keeps its own sentence before the explanation.
-  assert.equal(sectionMessage({ ...base, type: "containers", source: source("containers") }), `Containers: Some observations may be missing. ${SECTION_EXPLANATIONS.containers}`);
-  assert.equal(sectionMessage({ ...base, type: "definitions", source: source("launchd-definitions") }), `Scheduled definitions: Some observations may be missing. ${SECTION_EXPLANATIONS.definitions}`);
+  assert.equal(sectionMessage({ ...base, type: "containers", source: source("containers") }), `Containers: Some entries may be missing. ${SECTION_EXPLANATIONS.containers}`);
+  assert.equal(sectionMessage({ ...base, type: "definitions", source: source("launchd-definitions") }), `Scheduled job files: Some entries may be missing. ${SECTION_EXPLANATIONS.definitions}`);
   // An ok source without complete coverage, a stale source and an unavailable source with no rows.
-  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), complete: false } }), `DDEV: Coverage unknown; observations may be missing. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), ttlMillis: 1000 } }), `Last observation (stale): No projects registered. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), availability: "unavailable" } }), `DDEV is unavailable. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), complete: false } }), `DDEV: AID cannot tell whether this list is complete. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), ttlMillis: 1000 } }), `Last reading (stale): No DDEV projects registered. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), availability: "unavailable" } }), `DDEV: Could not be read. ${SECTION_EXPLANATIONS.projects}`);
   // Rows present and the source ok and complete: nothing to say.
   assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev"), count: 2, shown: 2 }), "");
   // Rows present but the source partial or unavailable: the source sentence alone, no explanation.
-  assert.equal(sectionMessage({ ...base, type: "containers", source: source("containers"), count: 2, shown: 2 }), "Containers: Some observations may be missing.");
-  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), availability: "unavailable" }, count: 2, shown: 2 }), "DDEV is unavailable.");
+  assert.equal(sectionMessage({ ...base, type: "containers", source: source("containers"), count: 2, shown: 2 }), "Containers: Some entries may be missing.");
+  assert.equal(sectionMessage({ ...base, type: "projects", source: { ...source("ddev"), availability: "unavailable" }, count: 2, shown: 2 }), "DDEV: Could not be read.");
   // A search with no match names the search, never the explanation.
-  assert.equal(sectionMessage({ ...base, type: "routes", source: source("tailscale"), count: 1, shown: 0, searching: true }), "No matching routes. Try a different name, port, or directory.");
-  assert.equal(sectionMessage({ ...base, type: "listeners", source: source("native"), count: 1, shown: 0, searching: true }), "No matching processes or listeners. Try a different name, port, or directory.");
+  assert.equal(sectionMessage({ ...base, type: "routes", source: source("tailscale"), count: 1, shown: 0, searching: true }), "No matching routes. Try a different name, port or directory.");
+  assert.equal(sectionMessage({ ...base, type: "listeners", source: source("native"), count: 1, shown: 0, searching: true }), "No matching processes or listeners. Try a different name, port or directory.");
   assert.equal(sectionMessage({ ...base, type: "definitions", source: source("launchd-definitions"), count: 6, shown: 0, searching: true }),
-    "No matching definitions. Try a different label, filename, state, ID, or declaration. Scheduled definitions: Some observations may be missing.");
+    "No matching definitions. Try a different label, filename, state, ID or schedule. Scheduled job files: Some entries may be missing.");
   assert.equal(sectionMessage({ ...base, type: "containers", source: source("containers"), count: 3, shown: 0, searching: true }),
-    "No matching containers. Try a different name, ID, state, or port. Containers: Some observations may be missing.");
-  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev"), count: 0, shown: 0, searching: true }), "No matching projects. Try a different name, port, or directory. No projects registered.");
+    "No matching containers. Try a different name, ID, state or port. Containers: Some entries may be missing.");
+  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev"), count: 0, shown: 0, searching: true }), "No matching projects. Try a different name, port or directory. No DDEV projects registered.");
   // An unsupported or out-of-scope source still says what the section is for.
   const unsupported = { ...source("ddev"), availability: "unsupported" };
-  assert.equal(sectionMessage({ ...base, type: "projects", source: unsupported }), `DDEV: Unsupported. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "projects", source: unsupported, mode: "live" }), `DDEV is not observed on this system. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "out-of-scope" } }), `Tailscale: Out of scope. ${SECTION_EXPLANATIONS.routes}`);
-  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "initializing", observationTime: null } }), `Tailscale: Waiting for the first observation. ${SECTION_EXPLANATIONS.routes}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: unsupported }), `DDEV: Not supported. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: unsupported, mode: "live" }), `AID does not read DDEV on this Mac. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "out-of-scope" } }), `Tailscale: Not covered. ${SECTION_EXPLANATIONS.routes}`);
+  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "initializing", observationTime: null } }), `Tailscale: Waiting for the first reading. ${SECTION_EXPLANATIONS.routes}`);
   // An uncertain clock prefixes a known observation, not a missing one.
-  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev"), context: context(START + 2000, true) }), `Last received: No projects registered. ${SECTION_EXPLANATIONS.projects}`);
-  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "initializing", observationTime: null }, context: context(START + 2000, true) }), `Tailscale: Waiting for the first observation. ${SECTION_EXPLANATIONS.routes}`);
+  assert.equal(sectionMessage({ ...base, type: "projects", source: source("ddev"), context: context(START + 2000, true) }), `Last received: No DDEV projects registered. ${SECTION_EXPLANATIONS.projects}`);
+  assert.equal(sectionMessage({ ...base, type: "routes", source: { ...source("tailscale"), availability: "initializing", observationTime: null }, context: context(START + 2000, true) }), `Tailscale: Waiting for the first reading. ${SECTION_EXPLANATIONS.routes}`);
 });
 
 test("a section message is tinted only when it carries a degraded source's own sentence", () => {

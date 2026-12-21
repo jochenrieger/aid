@@ -75,7 +75,7 @@ test("sameServicesSettings, save outcome mapping, and notices work cleanly", () 
   assert.equal(servicesSettingsSaveOutcome(409, "revision-conflict"), "conflict");
   assert.equal(servicesSettingsSaveOutcome(503, "services-settings-write-uncertain"), "uncertain");
   assert.equal(servicesSettingsSaveOutcome(422, "services-settings-invalid"), "refused");
-  assert.match(servicesSettingsNotice({ available: false, reason: "malformed" }, null), /malformed/);
+  assert.match(servicesSettingsNotice({ available: false, reason: "malformed" }, null), /unexpected format/);
 });
 
 test("disabled-in-settings source renders quietly with neutral tone", () => {

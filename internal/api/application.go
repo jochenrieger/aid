@@ -26,6 +26,7 @@ import (
 	"github.com/jochenrieger/aid/internal/model"
 	"github.com/jochenrieger/aid/internal/names"
 	"github.com/jochenrieger/aid/internal/platform"
+	"github.com/jochenrieger/aid/internal/privatestore"
 	"github.com/jochenrieger/aid/internal/servicesettings"
 	"github.com/jochenrieger/aid/internal/setupstore"
 	"github.com/jochenrieger/aid/internal/state"
@@ -102,6 +103,7 @@ type Application struct {
 	runner                *collect.Runner
 	scheduler             *collect.Scheduler
 	server                *http.Server
+	sessions              *authStore
 	listener              net.Listener
 	state                 *state.State
 	appConfig             ApplicationConfig
@@ -280,6 +282,12 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	// never reads, stats or creates work-preferences.json.
 	if mode == "fixture" {
 		a.WorkPreferences = workprefs.OpenMemory(private.HostID)
+		if config.Fixture == "healthy" {
+			// Sample favourites, so that Work opens on something to see.
+			if _, err := a.WorkPreferences.Save(fixturePreferences(), 0); err != nil {
+				return nil, err
+			}
+		}
 		a.ServicesSettings = servicesettings.OpenMemory(private.HostID)
 	} else {
 		a.WorkPreferences = workprefs.OpenFile(config.StateDirectory, private.HostID)
@@ -327,8 +335,6 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	if mode == "fixture" {
 		a.Setup.Store, a.Setup.Organization = setupstore.OpenMemory(setupConfig), workorg.OpenMemory(private.HostID)
 	} else {
-		reader, _ := platform.SystemDirectoryReader()
-		setupConfig.Source = &setupstore.SourceDependencies{Reader: reader, Authority: a.sourceAuthority}
 		if config.setupConfig != nil {
 			setupConfig = config.setupConfig(setupConfig)
 		} else {
@@ -479,10 +485,17 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 		}
 		a.scheduler.ReconcileSources()
 	}
-	handler, err := New(Config{Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
+	// Signed-in browsers are remembered under the same lock. Fixture mode keeps
+	// them in memory and never reads, stats or creates browser-sessions.json.
+	var sessions privatestore.Persistence
+	if mode != "fixture" {
+		sessions = openSessions(config.StateDirectory)
+	}
+	handler, err := New(Config{Sessions: sessions, Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
 	if err != nil {
 		return nil, err
 	}
+	a.sessions = handler.auth
 	a.server = &http.Server{Handler: handler, ErrorLog: log.New(io.Discard, "", 0), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	ok = true
 	return a, nil
@@ -530,6 +543,13 @@ func applicationControls(config ApplicationConfig, now time.Time) control.Provid
 		return config.Controls
 	}
 	return control.NewClient(config.StateDirectory)
+}
+
+// fixturePreferences are the synthetic favourites of the healthy preset: the
+// entries of the synthetic Work projection with a server or an address to try.
+func fixturePreferences() workprefs.Preferences {
+	return workprefs.Preferences{Pins: []string{"field-notes", "desk-clock", "northwind", "studio-atlas"},
+		View: "compact", Filters: workprefs.Filters{Group: "favourites"}, CollectionsVersion: workprefs.CollectionsVersion}
 }
 
 // fixtureControls are the synthetic local servers of a preset. They join the
@@ -628,14 +648,11 @@ func (a *Application) Close() {
 			a.workerCancel()
 		}
 		a.bgWG.Wait()
-		// Cancel and join source requests and setup mutations before joining
-		// in-flight activation and releasing any held reader, selection, worker
-		// or instance state. Lock order stays activateMu -> s.mutation -> workMu.
-		if a.Setup != nil {
-			a.Setup.closeSource()
-			if a.Setup.Store != nil {
-				a.Setup.Store.Close()
-			}
+		// Join setup mutations before joining in-flight activation and releasing
+		// any held reader, selection, worker or instance state. Lock order stays
+		// activateMu -> s.mutation -> workMu.
+		if a.Setup != nil && a.Setup.Store != nil {
+			a.Setup.Store.Close()
 		}
 		a.activateMu.Lock()
 		a.activateMu.Unlock()
@@ -678,6 +695,9 @@ func (a *Application) Close() {
 		}
 		if a.ServicesSettings != nil {
 			a.ServicesSettings.Close()
+		}
+		if a.sessions != nil {
+			a.sessions.close()
 		}
 		// Setup already stopped writes and joined the shared mutation lock.
 		if a.Setup != nil {

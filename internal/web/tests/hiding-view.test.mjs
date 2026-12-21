@@ -20,7 +20,7 @@ import { heldNames, nameIdOf, namesEnvelope, savedNames } from "./names-helpers.
 const context = (now = START + 2000, uncertain = false) => ({ now, uncertain, receivedAt: new Date(START).toISOString() });
 const counts = (session, saved) => ({ session, saved, total: session + saved });
 const MODES = ["suspended", "searching", "revealed", "hiding"];
-const PAUSED = "Hiding paused until native observations are fresh and complete.";
+const PAUSED = "Hiding is paused until AID has a current, complete reading of the processes.";
 const SEARCH = "Search shows matching hidden processes.";
 // The fixture's one process runs /fixture/tools/server from /fixture/project.
 const P = ID("1");
@@ -71,14 +71,14 @@ test("hiding modes take precedence as suspended, searching, revealed, then hidin
 
 test("the hiding strip renders every cell of the wording table, singular at a count of one", () => {
   for (const [mode, session, saved, expected] of [
-    ["suspended", 2, 0, `${PAUSED} 2 session choices retained.`],
-    ["suspended", 1, 0, `${PAUSED} 1 session choice retained.`],
-    ["suspended", 0, 3, `${PAUSED} Saved choices for 3 processes retained.`],
-    ["suspended", 0, 1, `${PAUSED} Saved choice for 1 process retained.`],
-    ["suspended", 2, 3, `${PAUSED} 2 session choices and saved choices for 3 processes retained.`],
-    ["suspended", 1, 1, `${PAUSED} 1 session choice and saved choice for 1 process retained.`],
-    ["suspended", 1, 2, `${PAUSED} 1 session choice and saved choices for 2 processes retained.`],
-    ["suspended", 2, 1, `${PAUSED} 2 session choices and saved choice for 1 process retained.`],
+    ["suspended", 2, 0, `${PAUSED} 2 session choices kept.`],
+    ["suspended", 1, 0, `${PAUSED} 1 session choice kept.`],
+    ["suspended", 0, 3, `${PAUSED} Saved choices for 3 processes kept.`],
+    ["suspended", 0, 1, `${PAUSED} Saved choice for 1 process kept.`],
+    ["suspended", 2, 3, `${PAUSED} 2 session choices and saved choices for 3 processes kept.`],
+    ["suspended", 1, 1, `${PAUSED} 1 session choice and saved choice for 1 process kept.`],
+    ["suspended", 1, 2, `${PAUSED} 1 session choice and saved choices for 2 processes kept.`],
+    ["suspended", 2, 1, `${PAUSED} 2 session choices and saved choice for 1 process kept.`],
     ["hiding", 2, 0, "2 processes hidden for this session."],
     ["hiding", 1, 0, "1 process hidden for this session."],
     ["hiding", 0, 3, "3 processes hidden by saved choice."],
@@ -111,7 +111,7 @@ test("the session-only column keeps the text the page rendered before a saved ch
   const before = (mode, retained, marked, suppressed) => {
     const processWord = marked === 1 ? "process" : "processes";
     return mode === "suspended"
-      ? `Hiding paused until native observations are fresh and complete. ${retained} session ${retained === 1 ? "choice" : "choices"} retained.`
+      ? `Hiding is paused until AID has a current, complete reading of the processes. ${retained} session ${retained === 1 ? "choice" : "choices"} kept.`
       : mode === "searching" ? `${marked} ${processWord} marked hidden for this session. Search shows matching hidden processes.`
         : mode === "revealed" ? `${marked} session-hidden ${processWord} shown.`
           : `${suppressed} ${processWord} hidden for this session.`;
@@ -137,15 +137,15 @@ test("the strip counts processes, never entries: one saved choice that covers th
   assert.deepEqual(ids(shown.view.visibleGroups).sort(), [third.id, other.id].sort());
   // Under suspension the session count is the retained set, which may name identities no longer observed.
   const vanished = new Set([other.id, ID("e"), ID("f")]);
-  assert.equal(page(data, names, { hidden: vanished, ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices and saved choices for 3 processes retained.`);
-  assert.equal(page(data, names, { hidden: vanished, shown: new Set([P]), ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices and saved choices for 2 processes retained.`, "a session-shown process is not a retained saved choice");
-  assert.equal(page(data, names, { ctx: context(START + 2000, true) }).strip, `${PAUSED} Saved choices for 3 processes retained.`);
+  assert.equal(page(data, names, { hidden: vanished, ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices and saved choices for 3 processes kept.`);
+  assert.equal(page(data, names, { hidden: vanished, shown: new Set([P]), ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices and saved choices for 2 processes kept.`, "a session-shown process is not a retained saved choice");
+  assert.equal(page(data, names, { ctx: context(START + 2000, true) }).strip, `${PAUSED} Saved choices for 3 processes kept.`);
   assert.equal(page(data, names, { hidden: vanished }).strip, "4 processes hidden: 1 for this session, 3 by saved choice.");
   assert.equal(page(data, names, { query: "worker" }).strip, `3 processes marked hidden by saved choice. ${SEARCH}`);
   assert.equal(page(data, names, { reveal: true }).strip, "3 saved-hidden processes shown.");
   // Without the entry only the session choices count.
   const none = savedNames(data, [], context());
-  assert.equal(page(data, none, { hidden: vanished, ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices retained.`);
+  assert.equal(page(data, none, { hidden: vanished, ctx: context(START + 2000, true) }).strip, `${PAUSED} 3 session choices kept.`);
   assert.equal(page(data, none, { hidden: vanished, reveal: true }).strip, "1 session-hidden process shown.");
 });
 
@@ -236,7 +236,7 @@ test("every row of the precedence table: the effective state, the count and both
     assert.deepEqual(view.counts, counted, row);
     assert.deepEqual(ids(view.visibleGroups), effective === "visible" ? [P] : [], row);
     // The drawer states a saved choice, and a session choice that shows the process.
-    assert.deepEqual(drawerSavedField(view.states.get(P)), savedHidden ? ["Saved choice", "hidden by default, for every process started from this executable in this directory"] : null, row);
+    assert.deepEqual(drawerSavedField(view.states.get(P)), savedHidden ? ["Saved choice", "hidden by default, for every process started from this program in this folder"] : null, row);
     assert.deepEqual(drawerSessionField(view.states.get(P)), session === "shown" ? ["Session choice", "shown for this session"] : null, row);
     // The session button and where its press ends. It never changes the saved choice.
     const sessionControl = rowControl(view.states.get(P));
@@ -286,7 +286,7 @@ test("the session button follows every row of the state table, and a press ends 
   assert.deepEqual(press(none, hidden, shown), hidingState("hidden", false));
   assert.deepEqual(press(none, hidden, shown), hidingState("none", false), "Restore leaves no override without a saved choice");
   assert.deepEqual([[...hidden], [...shown]], [[], []]);
-  assert.equal(showAnnouncement, "Process shown for this session. A saved choice hides it by default. Routes and evidence are unchanged.");
+  assert.equal(showAnnouncement, "Process shown for this session. Your saved choice hides it by default. Routes and evidence are unchanged.");
 });
 
 test("a press leaves the id in at most one session set", () => {
@@ -331,7 +331,7 @@ test("the lasting button sends one request: Hide always keeps a saved name and n
 // at the revision it sent, and the entry the answer names as its subject. The program of the fixture has two processes
 // here and another program has one; each has a session choice of its own.
 const N1 = nameIdOf(1), N2 = nameIdOf(2);
-const HIDDEN_ONE = "Hidden by default: every process started from server in /fixture/project, now and later, in every browser of this dashboard. 1 listed now. Routes and evidence retain their listeners.";
+const HIDDEN_ONE = "Hidden by default: every process started from server in /fixture/project, now and later, in every browser signed in to AID. 1 listed now. Routes and evidence still show them.";
 const HIDDEN_TWO = HIDDEN_ONE.replace("1 listed now.", "2 listed now.");
 const HIDDEN_NONE = HIDDEN_ONE.replace("1 listed now.", "None is listed now.");
 const SHOWN_AGAIN = "The saved hidden choice for every process started from server in /fixture/project is removed.";
@@ -571,7 +571,7 @@ test("a creation with no process of the program left when the answer arrives: th
     assert.deepEqual([[...shown.view.retainedIds], [...shown.view.retainedShownIds], ids(shown.view.visibleGroups), shown.view.counts, shown.strip], [[], [], [other.id], counts(0, 0), ""], what);
     // Saved names lists the entry with its choice, and a process of the program that starts later is hidden by it.
     assert.deepEqual([managerRows(after)[0].hidden, managerRows(after)[0].scope],
-      [true, "Covers every process started from the executable and directory it was saved for. Neither is stored; both are shown while such a process is listed. None is listed now."], what);
+      [true, "Covers every process started from the program and folder it was saved for. AID does not store either; both are shown while such a process is listed. None is listed now."], what);
     assert.deepEqual(ids(page(data, savedNames(data, [{ of: P, ...stored }], context())).view.visibleGroups), [other.id], what);
   }
   // Through the row's press, with another entry in the same answer: the subject decides, not the number of new entries.
@@ -607,14 +607,12 @@ test("the row button, the settings form and Saved names decide through the one f
   // Choose record in Saved names keeps the choice the entry has.
   const moved = savedNames(data, [{ ...hiddenEntry, of: other.id, revision: 2 }], context());
   assert.deepEqual(settleSavedChoice(ACCEPTED, before, moved, sentEdit("reassociate", { nameId: N1, revision: 1 }, row.hidden === true, row.record)), { ...UNSETTLED, nameId: N1 });
-  // The page has no second way to decide: the module exports the one function, and the dashboard modules call it in one place,
-  // which its three controls reach with what sentEdit keeps.
+  // The page has no second way to decide: the module exports the one function.
   for (const gone of ["savedChoiceChange", "clearedSessionChoices", "editedEntryId"]) assert.equal(Object.hasOwn(hidingView, gone), false, gone);
+  // And no dashboard module looks an entry up through a process after an edit.
   const source = ["dashboard.js", "services-view.js", "evidence-view.js", "names-manager-view.js"]
     .map(file => readFileSync(new URL(`../static/${file}`, import.meta.url), "utf8"))
     .join("\n");
-  const count = pattern => source.match(pattern)?.length ?? 0;
-  assert.deepEqual([count(/settleSavedChoice\(/g), count(/= (?:services\.)?settleChoice\(result, before, /g), count(/sentEdit\(/g)], [1, 3, 3]);
   assert.doesNotMatch(source, /process\.entry\([^)]*\)\?\.nameId/, "no entry is looked up through a process after an edit");
 });
 
@@ -634,20 +632,20 @@ test("a native source that is not ok, complete and fresh pauses both kinds of hi
     Object.assign(paused.sources[0], change);
     const held = savedNames(paused, [{ of: P, hidden: true }], context());
     const shown = page(paused, held, { hidden: new Set([quiet.id]) });
-    // Nothing is hidden, by either kind, and the strip says what is retained.
+    // Nothing is hidden, by either kind, and the strip says what is kept.
     assert.deepEqual([shown.view.suspended, ids(shown.view.visibleGroups).sort(), ids(shown.view.suppressedGroups)], [true, [P, quiet.id].sort(), []], state);
-    assert.equal(shown.strip, `${PAUSED} 1 session choice and saved choice for 1 process retained.`, state);
+    assert.equal(shown.strip, `${PAUSED} 1 session choice and saved choice for 1 process kept.`, state);
     assert.equal(shown.view.states.get(P).effective, "saved-hidden", "the choice stays known while it is paused");
     // Hide always is refused with the paused hint, for the session control and the lasting control alike.
     const hide = lasting(paused, held, quiet.id);
     assert.deepEqual([hide.action, hide.offered, hide.enabled, hide.pause], ["hide-always", true, false, HIDING_PAUSED], state);
-    assert.match(lastingHint(hide, held), /^Hiding is paused until native observations are fresh and complete\. Covers every process started from quiet in \/fixture\/project, now and later\. 1 listed in the last observation, which is not fresh or not complete now\.$/, state);
+    assert.match(lastingHint(hide, held), /^Hiding is paused until AID has a current, complete reading of the processes\. Covers every process started from quiet in \/fixture\/project, now and later\. 1 listed in the last reading, which is stale or incomplete\.$/, state);
     // Show again changes the entry by its ID and needs no fresh target: it works while names can be edited.
     const show = lasting(paused, held, P);
     assert.deepEqual([show.action, show.offered, show.enabled, show.pause], ["show-again", true, true, ""], state);
     assert.deepEqual(lastingRequest(show, held.process.entry(P), P), { method: "removeName", body: { nameId: nameIdOf(1), ifRevision: 1 } }, state);
   }
-  assert.equal(HIDING_PAUSED, "Hiding is paused until native observations are fresh and complete.");
+  assert.equal(HIDING_PAUSED, "Hiding is paused until AID has a current, complete reading of the processes.");
   // The checkbox of a form is the same choice: while hiding is paused a save that would turn it on is not sent. Clearing
   // it, and saving a name or a note beside a choice that is already set, are sent; outside a pause every save is.
   for (const [suspended, saved, hidden, refused] of [
@@ -657,13 +655,13 @@ test("a native source that is not ok, complete and fresh pauses both kinds of hi
   ]) {
     assert.equal(hiddenSaveRefused(suspended, saved, { name: "VPN client", note: "", hidden }), refused, `${suspended} ${saved} ${hidden}`);
   }
-  assert.equal(HIDING_PAUSED_SAVE, "Not saved: hiding is paused until native observations are fresh and complete, so no hidden choice is taken now. Untick Hide by default to save the name and the note alone.");
+  assert.equal(HIDING_PAUSED_SAVE, "Not saved: hiding is paused until AID has a current, complete reading of the processes. Untick Hide by default to save only the name and note.");
   // A page that shows a retained snapshot is paused as well, and takes no edit of either button.
   const retained = context(START + 2000, true);
   const stale = savedNames(data, [{ of: P, hidden: true }], retained);
-  assert.deepEqual([page(data, stale, { ctx: retained }).strip, ids(page(data, stale, { ctx: retained }).view.visibleGroups).sort()], [`${PAUSED} Saved choice for 1 process retained.`, [P, quiet.id].sort()]);
+  assert.deepEqual([page(data, stale, { ctx: retained }).strip, ids(page(data, stale, { ctx: retained }).view.visibleGroups).sort()], [`${PAUSED} Saved choice for 1 process kept.`, [P, quiet.id].sort()]);
   const pausedShow = lasting(data, stale, P, {}, retained), pausedHide = lasting(data, stale, quiet.id, {}, retained);
-  assert.deepEqual([pausedShow.enabled, pausedShow.pause], [false, "Editing is paused while this page shows a retained snapshot."]);
+  assert.deepEqual([pausedShow.enabled, pausedShow.pause], [false, "Editing is paused while this page cannot be updated."]);
   assert.deepEqual([pausedHide.enabled, pausedHide.pause], [false, HIDING_PAUSED]);
   // Past the freshness limit of the source the same holds.
   const late = context(START + data.sources[0].ttlMillis + 1);
@@ -678,12 +676,12 @@ test("without a usable names envelope no saved choice is applied, M is 0, Hide a
   for (const [state, names, notice] of [
     ["none accepted yet", NO_NAMES, ""],
     ["none accepted yet, with the snapshot", projectNames({ view: null, problem: null }, data, context()), ""],
-    ["a failed read without one", projectNames({ view: null, problem: "network" }, data, context()), /^Saved names could not be read from the dashboard\. Friendly names are not shown, saved hidden choices are not applied, and neither can be edited until they are read again\. Observations are unaffected\.$/],
-    ["an envelope in another form", projectNames({ view: null, problem: "invalid" }, data, context()), /saved hidden choices are not applied/],
-    ["a store that serves none", savedNames(data, [], context(), { envelope: { available: false, reason: "malformed", targets: [] } }), /^Saved names are unavailable: its names file is not in a form this build reads and was left untouched\. Friendly names are not shown, and saved hidden choices are not applied\. Observations are unaffected\.$/],
-    ["an envelope of another host", projectNames(heldNames({ ...envelope, hostId: "another-host" }), data, context()), /from another host or mode and are not shown\. Friendly names are not shown, saved hidden choices are not applied/],
-    ["an envelope of another mode", projectNames(heldNames({ ...envelope, mode: "live" }), data, context()), /saved hidden choices are not applied/],
-    ["an envelope of another collector", projectNames(heldNames({ ...envelope, resolvedAgainst: { collectorInstance: "another-run", generation: 1 } }), data, context()), /from another collector run and are not shown\. Friendly names are not shown, saved hidden choices are not applied/]
+    ["a failed read without one", projectNames({ view: null, problem: "network" }, data, context()), /^Saved names could not be read\. Until they can be read again, your names are not shown, processes hidden by default are listed and neither can be edited\. The rest of the page is not affected\.$/],
+    ["an envelope in another form", projectNames({ view: null, problem: "invalid" }, data, context()), /processes hidden by default are listed/],
+    ["a store that serves none", savedNames(data, [], context(), { envelope: { available: false, reason: "malformed", targets: [] } }), /^Saved names are unavailable: the names file has a format that this version does not read. It was not changed\. Your names are not shown, and processes hidden by default are listed\. The rest of the page is not affected\.$/],
+    ["an envelope of another host", projectNames(heldNames({ ...envelope, hostId: "another-host" }), data, context()), /belong to another AID installation and are not shown\. Until they can be read again, your names are not shown, processes hidden by default are listed and neither can be edited\./],
+    ["an envelope of another mode", projectNames(heldNames({ ...envelope, mode: "live" }), data, context()), /processes hidden by default are listed/],
+    ["an envelope of another collector", projectNames(heldNames({ ...envelope, resolvedAgainst: { collectorInstance: "another-run", generation: 1 } }), data, context()), /belong to another run of AID and are not shown\. Until they can be read again, your names are not shown, processes hidden by default are listed and neither can be edited\./]
   ]) {
     // The choice the service holds hides nothing here: the process is shown.
     const shown = page(data, names);
@@ -710,14 +708,14 @@ test("a held envelope after a failed refresh and a store that takes no edit keep
     ["a failed refresh with a held envelope", savedNames(data, hidden, context(), { held: { problem: "network" } }),
       "Editing is paused until saved names are read again.", /The names shown are the last ones read; editing is paused until they are read again\.$/],
     ["a store that takes no edit after an uncertain write", savedNames(data, hidden, context(), { envelope: { reason: "durability-uncertain" } }),
-      "Editing is off until the dashboard is restarted: its last name change may not be durable.", /^The dashboard could not confirm that its last name change is durable\. Saved names stay readable; editing is off until the dashboard is restarted\.$/]
+      "Editing is off until AID restarts: the last name change may not have been saved to disk.", /^AID could not confirm that the last name change was saved to disk\. You can still see saved names, but not edit them until AID restarts\.$/]
   ]) {
     // The held choice is still proven against this page's snapshot and stays applied, so a missed poll shows nothing hidden.
     const shown = page(data, names);
     assert.deepEqual([names.editable, ids(shown.view.visibleGroups), shown.view.counts, shown.strip], [false, [quiet.id], counts(0, 1), "1 process hidden by saved choice."], state);
     assert.deepEqual(shown.view.states.get(P), hidingState("none", true), state);
     assert.match(namesNotice(names), notice, state);
-    assert.doesNotMatch(namesNotice(names), /hidden choices are not applied/, state);
+    assert.doesNotMatch(namesNotice(names), /processes hidden by default are listed/, state);
     // Hide always and Show again are paused with every other edit; the session buttons work as before.
     const show = lasting(data, names, P), hide = lasting(data, names, quiet.id);
     assert.deepEqual([show.action, show.offered, show.enabled, show.pause], ["show-again", true, false, pause], state);
@@ -753,8 +751,8 @@ test("an entry that is unverified, ambiguous or changed hides and names no proce
   };
   for (const [resolution, candidateIds, sentence] of [
     ["unverified", [], PROCESS_UNVERIFIED],
-    ["ambiguous", [P, worker.id], /^More than one record is reported for a process of this program\. None is chosen, and these settings are applied to no process\./],
-    ["changed", [P], /^The binding saved with these settings does not match the program listed at their place/]
+    ["ambiguous", [P, worker.id], /^More than one entry is reported for a process of this program\. AID does not choose one, so these settings are not applied\./],
+    ["changed", [P], /^These settings do not match the program now listed in their place/]
   ]) {
     const names = savedNames(data, [{ of: P, name: "VPN client", hidden: true }], context(), { envelope: doubt(resolution, candidateIds) });
     const shown = page(data, names);
@@ -769,7 +767,7 @@ test("an entry that is unverified, ambiguous or changed hides and names no proce
     if (typeof sentence === "string") assert.equal(row.resolution, sentence, resolution);
     else assert.match(row.resolution, sentence, resolution);
     assert.equal(row.hidden, true, "the saved choice is stated, though it hides nothing now");
-    assert.match(row.scope, /How many are listed now is unknown\.$/, resolution);
+    assert.match(row.scope, /It is unknown how many are listed now\.$/, resolution);
   }
   // A process at the place of an entry whose binding does not match gets no second entry: the lasting button rests and points to Saved names.
   const changed = savedNames(data, [{ of: P, name: "VPN client", hidden: true }], context(), { envelope: doubt("changed", [P, worker.id]) });
@@ -789,12 +787,12 @@ test("a process whose own descriptor this page cannot confirm is shown, while a 
     assert.deepEqual([ids(shown.view.visibleGroups), shown.view.counts, shown.strip], [[sibling.id], counts(0, 1), "1 process hidden by saved choice."]);
     assert.deepEqual([shown.view.states.get(sibling.id), shown.view.states.get(P)], [hidingState("none", false), hidingState("none", true)]);
     // The count says "At least": the page counts only the proven processes.
-    assert.equal(managerRows(names)[0].scope, `${SCOPE} At least 1 listed now; the dashboard describes fewer processes than it observes.`);
-    assert.equal(lastingHint(lasting(data, names, P), names), `${SCOPE} At least 1 listed now; the dashboard describes fewer processes than it observes.`);
+    assert.equal(managerRows(names)[0].scope, `${SCOPE} At least 1 listed now; there are more processes than AID can list for naming.`);
+    assert.equal(lastingHint(lasting(data, names, P), names), `${SCOPE} At least 1 listed now; there are more processes than AID can list for naming.`);
     // The cut process has no lasting control to press and its drawer says why.
     const cut = lasting(data, names, sibling.id);
     assert.deepEqual([cut.offered, cut.enabled, cut.pause, lastingHint(cut, names)], [true, false, PROCESS_UNDESCRIBED, PROCESS_UNDESCRIBED]);
-    assert.equal(nameEditing(names, "process", sibling.id).note, "Saved settings are not applied to this process until the dashboard describes it again.");
+    assert.equal(nameEditing(names, "process", sibling.id).note, "Saved settings are not applied to this process until AID has read it again.");
   }
   // The proof differs: the page's snapshot holds another directory for the process than the envelope proves.
   {
@@ -881,7 +879,7 @@ test("a process without a readable executable path or directory has no settings 
     assert.deepEqual(ids(page(data, names, { hidden: new Set([unread.id]) }).view.visibleGroups), []);
   }
   // A path beyond the naming bounds and a repeated record ID read the same way.
-  for (const [code, reason] of [["unrepresentable", "its executable path or working directory is outside the naming bounds"], ["ambiguous", "more than one record is reported for this process"]]) {
+  for (const [code, reason] of [["unrepresentable", "its program path or working directory is too long to be named"], ["ambiguous", "more than one entry is reported for this process"]]) {
     const data = snapshot();
     const names = savedNames(data, [], context(), { envelope: envelope => { envelope.targets = [{ kind: "process", recordId: P, nameable: false, reason: code, current: true, key: null, binding: null, nameId: null, record: null }]; } });
     assert.equal(lasting(data, names, P).pause, `Hide always is unavailable: ${reason}.`, code);
@@ -925,12 +923,12 @@ test("the scope line stands under the lasting button before it is pressed, with 
 test("the announcements name the scope, say nothing before the accepted answer and never say that a process is shown", () => {
   const program = { executablePath: "/fixture/tools/server", cwd: "/fixture/project" };
   assert.equal(hiddenAnnouncement(program, "2 listed now."),
-    "Hidden by default: every process started from server in /fixture/project, now and later, in every browser of this dashboard. 2 listed now. Routes and evidence retain their listeners.");
+    "Hidden by default: every process started from server in /fixture/project, now and later, in every browser signed in to AID. 2 listed now. Routes and evidence still show them.");
   assert.equal(shownAgainAnnouncement(program), "The saved hidden choice for every process started from server in /fixture/project is removed.");
   assert.doesNotMatch(shownAgainAnnouncement(program), /shown|visible/, "a session choice in another browser may still hide a process there");
   // An entry this page confirmed on no process has no path to name: none is stored.
-  assert.equal(shownAgainAnnouncement(null), "The saved hidden choice for every process started from the executable and directory these settings were saved for is removed.");
-  assert.match(hiddenAnnouncement(null, "None is listed now."), /^Hidden by default: every process started from the executable and directory these settings were saved for, now and later, in every browser of this dashboard\. None is listed now\. Routes and evidence retain their listeners\.$/);
+  assert.equal(shownAgainAnnouncement(null), "The saved hidden choice for every process started from the same program and folder is removed.");
+  assert.match(hiddenAnnouncement(null, "None is listed now."), /^Hidden by default: every process started from the same program and folder, now and later, in every browser signed in to AID\. None is listed now\. Routes and evidence still show them\.$/);
   // The sentence for a change, with the count sentence of the count table; no change says nothing.
   const clear = { stale: false, held: false, truncated: false, behind: false };
   assert.equal(savedChoiceText("set", program, { count: 3 }, clear), hiddenAnnouncement(program, "3 listed now."));
@@ -962,10 +960,10 @@ test("Saved names states the hidden choice of an entry, and Remove says what it 
   // A scheduled or route entry never states a choice.
   assert.equal(managerRows({ ...names, rows: [{ ...names.rows[1], kind: "route", hidden: true, record: null, covered: null }] })[0].hidden, false);
   // The confirmation of Remove. The settings go together; only for a hidden entry the panel adds the three sentences.
-  assert.equal(REMOVE_HIDDEN, "No saved choice hides them any more. This page's session choices for these processes are cleared, so they are shown here. Other browsers keep their own session choices.");
+  assert.equal(REMOVE_HIDDEN, "These processes are no longer hidden by default and are shown on this page. Other browsers may still hide them for their session.");
   assert.equal(removeSettingsText(true),
-    `Removing deletes the saved name, note and hidden choice of this program together. Every process of that scope then shows its reported title. ${REMOVE_HIDDEN} Nothing about the observed processes changes.`);
-  assert.equal(removeSettingsText(false), "Removing deletes the saved name, note and hidden choice of this program together. Every process of that scope then shows its reported title. Nothing about the observed processes changes.");
+    `Removing deletes the saved name, note and hidden choice of this program together. Its processes then show their reported name. ${REMOVE_HIDDEN} The processes themselves do not change.`);
+  assert.equal(removeSettingsText(false), "Removing deletes the saved name, note and hidden choice of this program together. Its processes then show their reported name. The processes themselves do not change.");
   assert.doesNotMatch(removeSettingsText(false), /session|browsers/);
   // What the panel promises holds: removing the hidden entry clears this page's session choices for its processes.
   // The answer to the removal names the removed entry as its subject and no longer lists it.

@@ -30,7 +30,7 @@ const WORKTREE_STATUS_LABELS = {
 };
 
 function harnessLabel(name) {
-  return HARNESS_LABELS[name] || name || 'Harness';
+  return HARNESS_LABELS[name] || name || 'Coding tool';
 }
 
 export function summarizeHarnessRollups(rollups = []) {
@@ -65,8 +65,8 @@ export function renderHarnessRollups(rollups = [], { onCopyPath = () => {}, open
   const summary = el('summary', null, 'artifact-harness-summary');
   const titleWrap = el('span', null, 'artifact-harness-title-wrap');
   titleWrap.append(
-    el('strong', 'Harness & System Temp'),
-    el('span', 'Owner-managed · Read-only', 'artifact-pill artifact-harness-ro-pill')
+    el('strong', 'Coding tool folders and system temp'),
+    el('span', 'Read-only', 'artifact-pill artifact-harness-ro-pill')
   );
   if (totals.orphanedWorktrees > 0) {
     titleWrap.append(
@@ -88,7 +88,7 @@ export function renderHarnessRollups(rollups = [], { onCopyPath = () => {}, open
   const body = el('div', null, 'artifact-harness-body');
   const intro = el(
     'p',
-    'Owner-managed harness storage and shared temp directories stay read-only in AID. Clean them via the owning tool, or use Purge to clean orphaned Git worktrees directly.',
+    'AID only shows the size of these folders and never moves them. Use the tool that created them to clean them up.',
     'artifact-muted artifact-harness-intro'
   );
   const copyFeedback = el('p', '', 'artifact-copy-status artifact-harness-copy-status');
@@ -104,10 +104,10 @@ export function renderHarnessRollups(rollups = [], { onCopyPath = () => {}, open
     const headingWrap = el('div', null, 'artifact-harness-card-heading');
     headingWrap.append(
       el('h4', `${harnessLabel(r.harness)} · ${r.bucket}`),
-      el('span', 'Owner-managed · Read-only', 'artifact-pill artifact-harness-ro-pill')
+      el('span', 'Read-only', 'artifact-pill artifact-harness-ro-pill')
     );
     if (!r.complete) {
-      headingWrap.append(el('span', 'Partial rollup', 'artifact-warning'));
+      headingWrap.append(el('span', 'Partial', 'artifact-warning'));
     }
     const copyRootBtn = el('button', 'Copy path', 'artifact-harness-copy');
     copyRootBtn.type = 'button';
@@ -117,7 +117,7 @@ export function renderHarnessRollups(rollups = [], { onCopyPath = () => {}, open
     head.append(headingWrap, copyRootBtn);
 
     const pathLine = el('code', r.path, 'artifact-harness-path');
-    const totalsLine = el('p', `${fileCount(r.files)} · ${bytes(r.bytes)} logical bytes`, 'artifact-harness-totals');
+    const totalsLine = el('p', `${fileCount(r.files)} · ${bytes(r.bytes)} total file size`, 'artifact-harness-totals');
 
     const ages = el('dl', null, 'artifact-harness-ages');
     for (const [label, bucket] of [
@@ -152,7 +152,7 @@ export function renderHarnessRollups(rollups = [], { onCopyPath = () => {}, open
       }
       wtBox.append(wtCounts);
       if ((wt.orphaned || 0) > 0) {
-        wtBox.append(el('p', 'Purge can clean orphaned worktrees directly.', 'artifact-muted'));
+        wtBox.append(el('p', 'Orphaned worktrees no longer belong to a repository AID can find.', 'artifact-muted'));
       }
       card.append(wtBox);
     }

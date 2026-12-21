@@ -63,7 +63,7 @@ function recordItems(section, { snapshot, model, visibility, context, search, al
       const verdict = trace(snapshot, record, context);
       return {
         kind: "exposure", id: record.id, label: named ? record.naming.title : record.name,
-        meta: named ? `${record.naming.indicator} · Configured route: ${record.name} · ${record.address}` : record.address, section, record,
+        meta: named ? `${record.naming.indicator} · Route: ${record.name} · ${record.address}` : record.address, section, record,
         states: [{ label: verdict.label, tone: verdict.tone }],
         copy: { address: nonEmpty(record.raw.target), directory: routeDirectory(record, listeners, processes) }
       };
@@ -103,7 +103,7 @@ function recordItems(section, { snapshot, model, visibility, context, search, al
   // the palette carries the same three strings.
   return model.definitions.map(record => {
     const alias = aliases?.get(record.id) ?? null;
-    const declared = alias === null ? "" : `Declared label: ${unknown(record.raw.label)} · `;
+    const declared = alias === null ? "" : `Job label: ${unknown(record.raw.label)} · `;
     const observed = scheduledObservation(record.raw, snapshot, context);
     return {
       kind: "definition", id: record.id, label: alias === null ? record.name : safe(alias),
@@ -123,10 +123,10 @@ function workKindLabel(item, organization) {
   return !organization && item.collection === "helpers" ? "app" : "project";
 }
 function workCommandOf(item, blocked) {
-  if (blocked) return { value: null, label: "Copy declared command" };
+  if (blocked) return { value: null, label: "Copy command" };
   for (const entry of Array.isArray(item.run_commands) ? item.run_commands : []) {
     if (typeof entry?.command === "string" && entry.command.trim() !== "") {
-      return { value: entry.command, label: "Copy declared command" };
+      return { value: entry.command, label: "Copy command" };
     }
   }
   for (const entry of Array.isArray(item.entry_instructions) ? item.entry_instructions : []) {
@@ -134,7 +134,7 @@ function workCommandOf(item, blocked) {
       return { value: entry.name, label: "Copy skill call" };
     }
   }
-  return { value: null, label: "Copy declared command" };
+  return { value: null, label: "Copy command" };
 }
 function workHaystack(item) {
   const list = value => Array.isArray(value) ? value : [];
@@ -219,9 +219,9 @@ function bundleItems(bundles, query) {
 }
 // Why a query lists no bundles when the page holds no inventory to search.
 const BUNDLE_NOTES = {
-  pending: "Reading the artifact inventory…",
-  unread: "Artifact bundles are not searched: the inventory was not read.",
-  none: "Artifact bundles are not searched: no inventory is available."
+  pending: "Reading scan results…",
+  unread: "Artifact bundles are not searched: the scan results are not loaded.",
+  none: "Artifact bundles are not searched: there are no scan results."
 };
 
 // Cuts the non-empty groups to the limit in page order. Every group keeps its
@@ -299,7 +299,7 @@ export function paletteVerbs(item, { view, area = "services" } = {}) {
   // A Work entry opens its details sheet or copies its declared command. Nothing starts or stops any local server.
   if (item.kind === "work") return [
     { id: "open-work", label: "Open in Work", available: true, reason: null, entry: item.id },
-    copy("copy-work-command", item.copy.commandLabel || "Copy declared command", item.copy.command, "No command declared")
+    copy("copy-work-command", item.copy.commandLabel || "Copy command", item.copy.command, "No command known")
   ];
   // A bundle is shown by the artifacts desk; nothing about it is opened, moved or removed.
   if (item.kind === "bundle") return [

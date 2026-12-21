@@ -43,7 +43,7 @@ const noDirectory = { id: "copy-directory", label: "Copy working directory", ava
 // The rows the listbox draws: a heading, or an option with its meta, its disabled state, its badge and the states of its row.
 const heading = (label, className = "palette-group") => ({ option: false, label, className });
 const option = (label, meta, disabled = false, badge = "", states = []) => ({ option: true, label, meta, disabled, badge, states });
-const OBSERVED = [{ label: "Listener observed", tone: "ok" }];
+const OBSERVED = [{ label: "Listening", tone: "ok" }];
 const PAUSED = [{ label: "Paused", tone: "off" }];
 
 test("the views are the six page views in nav order", () => {
@@ -90,8 +90,8 @@ test("a query lists the matching views, then the model's matches in page order b
   }]);
   // The route is headed by the name its row shows, here the default from the matched process's directory.
   assert.deepEqual(items(results, "routes"), [{
-    kind: "exposure", id: ID("4"), label: "project", meta: `${model.routes[0].naming.indicator} · Configured route: fixture.example:8443/ · http://127.0.0.1:4317`, section: "routes", record: model.routes[0],
-    states: [{ label: "Compatible listener observed", tone: "ok" }], copy: { address: "http://127.0.0.1:4317", directory: "/fixture/project" }
+    kind: "exposure", id: ID("4"), label: "project", meta: `${model.routes[0].naming.indicator} · Route: fixture.example:8443/ · http://127.0.0.1:4317`, section: "routes", record: model.routes[0],
+    states: [{ label: "Matching listener found", tone: "ok" }], copy: { address: "http://127.0.0.1:4317", directory: "/fixture/project" }
   }]);
   assert.deepEqual(items(results, "processes"), [{
     kind: "process", id: ID("1"), label: "worker-preview", meta: "127.0.0.1:4317 TCP", section: "processes", hidden: false, group: model.processGroups[0],
@@ -332,7 +332,7 @@ test("record verbs are read-only, ordered, and say why a copy is unavailable", (
   const [raw] = data.launchdDefinitions;
   const definition = find(raw.id, "scheduled").find(item => item.id === raw.id);
   assert.deepEqual([definition.kind, definition.label, definition.section], ["definition", "sample.interval", "scheduled"]);
-  assert.equal(definition.meta, "PID 707 reported in caller context · No explicit override reported in GUI domain (UID 501) · Definition issues · Duplicate label");
+  assert.equal(definition.meta, "PID 707 reported by launchctl · No on/off setting in macOS (user ID 501) · Problems in the job file · Duplicate label");
   assert.equal(definition.meta, `${safe(scheduledObservation(raw, data, context()).caption)} · Duplicate label`, "the page's duplicate mark");
   assert.deepEqual(paletteVerbs(definition, { view: "overview" }), [
     row("jump", "Jump to row", "scheduled", raw.id), row("evidence", "Open evidence", "scheduled", raw.id), row("expand", "Expand row", "scheduled", raw.id),
@@ -464,7 +464,7 @@ test("a definition is labelled with its saved name like the page's row and keeps
   const results = paletteResults({ snapshot: data, model, visibility, query: "nightly", context: context(), aliases, limit: 50 });
   const item = items(results, "scheduled").find(candidate => candidate.id === raw.id);
   assert.equal(item.label, "<b>Nightly</b> & sync", "markup in a name is text");
-  assert.equal(item.meta, "Declared label: sample.interval · PID 707 reported in caller context · No explicit override reported in GUI domain (UID 501) · Definition issues · Duplicate label");
+  assert.equal(item.meta, "Job label: sample.interval · PID 707 reported by launchctl · No on/off setting in macOS (user ID 501) · Problems in the job file · Duplicate label");
   assert.equal(paletteResults({ snapshot: data, model, visibility, query: "nightly", context: context(), limit: Infinity }).truncated, false, "Infinity means no limit");
   // The second file that declares the same label is another record: it is neither named nor found by the name.
   const twin = data.launchdDefinitions[4];
@@ -481,11 +481,11 @@ test("a route is labelled as its row is headed and keeps its configured address,
     const visibility = processVisibility(data, model, query, context(), new Set());
     return items(paletteResults({ snapshot: data, model, visibility, query, context: context(), limit: 50 }), "routes");
   };
-  const configured = "Configured route: fixture.example:8443/ · http://127.0.0.1:4317";
+  const configured = "Route: fixture.example:8443/ · http://127.0.0.1:4317";
   const [byDefault] = find("fixture.example");
   assert.equal(byDefault.label, "project");
   assert.equal(byDefault.meta, `${byDefault.record.naming.indicator} · ${configured}`);
-  assert.match(byDefault.meta, /^Name from .*working directory · /);
+  assert.match(byDefault.meta, /^Name from the matching process's directory · /);
 
   const routeAliases = savedNames(data, "route", "Blog preview", proof).route;
   assert.deepEqual(find("project", routeAliases).map(item => item.label), ["Blog preview"], "the route is still found by what it was called before");
@@ -499,7 +499,7 @@ test("a route is labelled as its row is headed and keeps its configured address,
   assert.deepEqual(verb(named, "jump").target, { section: "routes", rowId: ID("4") });
   assert.equal(verb(named, "copy-address").value, "http://127.0.0.1:4317");
   assert.deepEqual(paletteRows(paletteState(), { query: "blog", groups: [{ section: "routes", label: "Forwards", items: [named] }], total: 1, truncated: false }, { view: "overview" }),
-    [heading("Forwards"), option("Blog preview", named.meta, false, "", [{ label: "Compatible listener observed", tone: "ok" }])]);
+    [heading("Forwards"), option("Blog preview", named.meta, false, "", [{ label: "Matching listener found", tone: "ok" }])]);
 
   // Without a name and without one process behind every candidate the label is the configured address alone.
   data.correlations[0].outcome = "indeterminate";
@@ -558,7 +558,7 @@ test("a hostile alias is labelled with its escaped text and never with the raw a
   assert.equal(item.label, "Night\\u202Ely\\u000Ajob");
   assert.equal(item.label, safe(alias));
   assert.notEqual(item.label, alias);
-  assert.ok(item.meta.startsWith("Declared label: sample.interval · "), "the declared label stays visible under the alias");
+  assert.ok(item.meta.startsWith("Job label: sample.interval · "), "the declared label stays visible under the alias");
   assert.doesNotMatch(`${item.label} ${item.meta}`, /[\p{Cc}\p{Cf}]/u);
   // The drawn rows carry the same escaped label, in the results and as the verbs heading.
   assert.ok(paletteRows(paletteState(), results, { view: "overview" }).some(row => row.option && row.label === safe(alias)));
@@ -642,16 +642,16 @@ test("a result shows the states of its row: separate container reports, both sch
     ["sample-cache", [{ label: "Exited", tone: "off" }]]
   ]);
   assert.deepEqual(found("sample.c", "scheduled"), [
-    ["sample.calendar", [{ label: "Not listed (caller context)", tone: "off" }, { label: "GUI: disabled", tone: "off" }]],
-    ["sample.conditions", [{ label: "Listed, no PID", tone: "present" }, { label: "GUI: enabled", tone: "ok" }]]
+    ["sample.calendar", [{ label: "Not listed (launchctl)", tone: "off" }, { label: "macOS: disabled", tone: "off" }]],
+    ["sample.conditions", [{ label: "Listed, no process ID", tone: "present" }, { label: "macOS: enabled", tone: "ok" }]]
   ]);
   // Past every freshness limit no result keeps green or red, and every label says it is dated.
   const stale = { ...context(), now: START + 90001 };
   assert.deepEqual(found("sample-api", "containers", stale), [["sample-api", [{ label: "Last reported: Running", tone: "attention" }, { label: "Last reported health: Unhealthy", tone: "attention" }]]]);
   assert.deepEqual(found("sample-project", "projects", stale), [["sample-project", [{ label: "Last known: Paused", tone: "attention" }]]]);
-  assert.deepEqual(found("worker-preview", "processes", stale), [["worker-preview", [{ label: "Last observed", tone: "attention" }]]]);
-  assert.deepEqual(found("sample.c", "scheduled", stale).map(([, states]) => states), Array(2).fill([{ label: "Runtime unknown", tone: "unknown" }]));
-  assert.deepEqual(found("fixture.example", "routes", { ...context(), uncertain: true })[0][1], [{ label: "Last known observation: Compatible listener observed", tone: "unknown" }]);
+  assert.deepEqual(found("worker-preview", "processes", stale), [["worker-preview", [{ label: "Last seen", tone: "attention" }]]]);
+  assert.deepEqual(found("sample.c", "scheduled", stale).map(([, states]) => states), Array(2).fill([{ label: "Status unknown", tone: "unknown" }]));
+  assert.deepEqual(found("fixture.example", "routes", { ...context(), uncertain: true })[0][1], [{ label: "Last known: Matching listener found", tone: "unknown" }]);
 });
 
 test("a container copy address brackets an IPv6 bind address as a listener's is bracketed", () => {
@@ -718,9 +718,9 @@ test("a bundle's name and path are escaped for display and copied raw", () => {
 
 test("a query that cannot search the bundles says why in one note; an empty query says nothing", () => {
   for (const [state, note] of [
-    ["pending", "Reading the artifact inventory…"],
-    ["unread", "Artifact bundles are not searched: the inventory was not read."],
-    ["none", "Artifact bundles are not searched: no inventory is available."]
+    ["pending", "Reading scan results…"],
+    ["unread", "Artifact bundles are not searched: the scan results are not loaded."],
+    ["none", "Artifact bundles are not searched: there are no scan results."]
   ]) {
     const results = searchBundles("pro", { state });
     assert.equal(results.note, note);
@@ -818,7 +818,7 @@ test("Work entries offer only read-only open and copy verbs, never start or stop
   const cmdItem = items(searchWork("command tool", { directory }), "work")[0];
   assert.deepEqual(paletteVerbs(cmdItem, { view: "overview", area: "services" }), [
     { id: "open-work", label: "Open in Work", available: true, reason: null, entry: "w-cmd" },
-    copied("copy-work-command", "Copy declared command", "aid status")
+    copied("copy-work-command", "Copy command", "aid status")
   ]);
 
   const skillItem = items(searchWork("skill helper", { directory }), "work")[0];
@@ -830,7 +830,7 @@ test("Work entries offer only read-only open and copy verbs, never start or stop
   const noneItem = items(searchWork("plain notes", { directory }), "work")[0];
   assert.deepEqual(paletteVerbs(noneItem, { view: "overview", area: "work" }), [
     { id: "open-work", label: "Open in Work", available: true, reason: null, entry: "w-none" },
-    { id: "copy-work-command", label: "Copy declared command", available: false, reason: "No command declared", value: null }
+    { id: "copy-work-command", label: "Copy command", available: false, reason: "No command known", value: null }
   ]);
 
   // Reducer carries open-work and copy-work-command cleanly and drops verbs if the entry disappears.

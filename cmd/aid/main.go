@@ -34,7 +34,8 @@ import (
 )
 
 const usage = `usage: aid setup [--workspace DIR] [--verbose] [--bundle DIR] [--port PORT] [--yes | --apply] [--no-open]
-       aid open [--port PORT] [--state-dir DIR] [--no-open]
+       aid demo [--port PORT] [--no-open]
+       aid open [--port PORT] [--state-dir DIR] [--revoke-all] [--no-open]
        aid workspace <add|list|remove> [DIR] [--port PORT] [--state-dir DIR]
        aid doctor [--capability core|work|artifacts|ddev|tailscale]... [--json]
        aid service <install|update|apply-setup|rollback|restart|remove|status> [options]
@@ -48,7 +49,7 @@ Internal plumbing commands (used by release verification):
 const (
 	doctorUsage       = "usage: aid doctor [--capability core|work|artifacts|ddev|tailscale]... [--json]"
 	setupUsage        = "usage: aid setup [--workspace DIR] [--verbose] [--bundle DIR] [--port PORT] [--yes | --apply] [--no-open]"
-	openUsage         = "usage: aid open [--port PORT] [--state-dir DIR] [--no-open]"
+	openUsage         = "usage: aid open [--port PORT] [--state-dir DIR] [--revoke-all] [--no-open]"
 	workspaceUsage    = "usage: aid workspace <add DIR|list|remove DIR_OR_ID> [--port PORT] [--state-dir DIR]"
 	releaseUsage      = "usage: aid release prepare --output DIR"
 	versionUsage      = "usage: aid version"
@@ -69,17 +70,20 @@ type environment struct {
 	operator     setupguide.Operator
 	opener       func(context.Context, string) error
 	bootstrap    func(ctx context.Context, port int, stateDir string) (string, error)
+	revokeAll    func(ctx context.Context, port int, stateDir string) error
 	checkPath    func(rawPath string, includeCheckout bool) production.PathInspection
 	workspaceAdd func(ctx context.Context, port int, stateDir, dirPath string, out io.Writer) error
 	input        io.Reader
 	interactive  bool
 	service      func(context.Context, production.Options, io.Writer) error
 	prepare      func(context.Context, string, io.Writer) error
+	demo         demoHost
 }
 
 func systemEnvironment() environment {
 	env := environment{host: prerequisites.NewSystem(), service: systemService, prepare: systemPrepare,
-		bootstrap: systemBootstrapURL, checkPath: systemCheckPath, workspaceAdd: workspaceAdd, input: os.Stdin, interactive: terminal(os.Stdin)}
+		bootstrap: systemBootstrapURL, revokeAll: systemRevokeAll, checkPath: systemCheckPath, workspaceAdd: workspaceAdd, input: os.Stdin, interactive: terminal(os.Stdin),
+		demo: demoHost{executable: os.Executable, run: systemDemoRun}}
 	env.operator = guideOperator{service: env.service, path: env.host.Getenv("PATH"), out: os.Stdout}
 	if runtime.GOOS == "darwin" {
 		env.opener = openURL
@@ -177,6 +181,8 @@ func run(ctx context.Context, args []string, env environment, out, errout io.Wri
 		return doctor(ctx, args[1:], env, out, errout)
 	case "setup":
 		return setup(ctx, args[1:], env, out, errout)
+	case "demo":
+		return demo(ctx, args[1:], env, out, errout)
 	case "open":
 		return openDashboard(ctx, args[1:], env, out, errout)
 	case "workspace":
@@ -364,7 +370,7 @@ func setup(ctx context.Context, args []string, env environment, out, errout io.W
 	flags.Var(&bundle, "bundle", "verified release bundle directory to install from")
 	port := flags.Int("port", production.Port, "loopback port for the dashboard (default 3140)")
 	yes := flags.Bool("yes", false, "accept setup confirmations non-interactively")
-	apply := flags.Bool("apply", false, "review and confirm an advanced catalogue change staged in Work settings")
+	apply := flags.Bool("apply", false, "confirm a new source for the project list, chosen in Work settings")
 	noOpen := flags.Bool("no-open", false, "do not open the page in a browser")
 	switch parse(flags, args, out, errout) {
 	case parseHelp:
@@ -378,7 +384,7 @@ func setup(ctx context.Context, args []string, env environment, out, errout io.W
 		return exitUsage
 	}
 	if *apply && *yes {
-		fmt.Fprintln(errout, "--apply requires interactive revision confirmation and cannot be combined with --yes")
+		fmt.Fprintln(errout, "--apply asks you to confirm the exact change and cannot be combined with --yes")
 		return exitUsage
 	}
 	portSet := false
@@ -472,6 +478,7 @@ func openDashboard(ctx context.Context, args []string, env environment, out, err
 	var stateDir singleStringFlag
 	flags.Var(&stateDir, "state-dir", "private state directory containing auth.token")
 	noOpen := flags.Bool("no-open", false, "print the one-time sign-in URL instead of opening a browser")
+	revokeAll := flags.Bool("revoke-all", false, "sign out every browser first, then sign in again here")
 	switch parse(flags, args, out, errout) {
 	case parseHelp:
 		return exitDone
@@ -501,6 +508,18 @@ func openDashboard(ctx context.Context, args []string, env environment, out, err
 	if env.bootstrap == nil {
 		fmt.Fprintln(errout, "aid open: bootstrap sign-in is unavailable.")
 		return exitFailed
+	}
+	if *revokeAll {
+		if env.revokeAll == nil {
+			fmt.Fprintln(errout, "aid open: signing out every browser is unavailable.")
+			return exitFailed
+		}
+		if err := env.revokeAll(ctx, targetPort, resolvedState); err != nil {
+			fmt.Fprintln(errout, "aid open:", prerequisites.HumanText(err.Error()))
+			return exitFailed
+		}
+		// stdout stays the bare URL under --no-open.
+		fmt.Fprintln(errout, "Signed out every browser.")
 	}
 	bootstrapURL, err := env.bootstrap(ctx, targetPort, resolvedState)
 	if err != nil {
@@ -542,9 +561,29 @@ func installedDashboardPort(host prerequisites.Host) int {
 }
 
 func systemBootstrapURL(ctx context.Context, port int, stateDir string) (string, error) {
-	if port <= 0 || port > 65535 {
-		port = production.Port
+	token, err := systemOperatorToken(stateDir)
+	if err != nil {
+		return "", err
 	}
+	return requestBootstrapURL(ctx, systemPort(port), token, nil)
+}
+
+func systemRevokeAll(ctx context.Context, port int, stateDir string) error {
+	token, err := systemOperatorToken(stateDir)
+	if err != nil {
+		return err
+	}
+	return requestRevokeAll(ctx, systemPort(port), token, nil)
+}
+
+func systemPort(port int) int {
+	if port <= 0 || port > 65535 {
+		return production.Port
+	}
+	return port
+}
+
+func systemOperatorToken(stateDir string) (string, error) {
 	if stateDir == "" {
 		if host, err := production.NewSystem(); err == nil {
 			stateDir = host.Paths.State
@@ -558,9 +597,9 @@ func systemBootstrapURL(ctx context.Context, port int, stateDir string) (string,
 	}
 	token, err := state.ReadOperatorToken(stateDir)
 	if err != nil {
-		return "", errors.New("could not read dashboard token from private state directory; ensure AID has started at least once")
+		return "", errors.New("could not read the AID token from the private state directory; ensure AID has started at least once")
 	}
-	return requestBootstrapURL(ctx, port, token, nil)
+	return token, nil
 }
 
 func computeBootstrapProof(token, domain, authority, nonce, detail string) []byte {
@@ -575,23 +614,59 @@ func computeBootstrapProof(token, domain, authority, nonce, detail string) []byt
 	return mac.Sum(nil)
 }
 
-// requestBootstrapURL authenticates mutually with the local dashboard using
+// requestBootstrapURL asks the local dashboard for a one-time sign-in code.
+func requestBootstrapURL(ctx context.Context, port int, token string, client *http.Client) (string, error) {
+	var payload struct {
+		Code  string `json:"code"`
+		Proof string `json:"proof"`
+	}
+	proven, err := postOperatorProof(ctx, port, token, client, "bootstrap", &payload)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(payload.Code) == "" || strings.TrimSpace(payload.Proof) == "" {
+		return "", errors.New("dashboard returned an invalid bootstrap response")
+	}
+	if err := proven(payload.Code, payload.Proof); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d/auth/bootstrap?code=%s", port, url.QueryEscape(payload.Code)), nil
+}
+
+// requestRevokeAll signs every browser out of the local dashboard.
+func requestRevokeAll(ctx context.Context, port int, token string, client *http.Client) error {
+	var payload struct {
+		OK    bool   `json:"ok"`
+		Proof string `json:"proof"`
+	}
+	proven, err := postOperatorProof(ctx, port, token, client, "revoke-all", &payload)
+	if err != nil {
+		return err
+	}
+	if !payload.OK {
+		return errors.New("dashboard did not confirm that every browser is signed out")
+	}
+	return proven("revoked", payload.Proof)
+}
+
+// postOperatorProof authenticates mutually with the local dashboard using
 // HMAC-SHA256 over a fresh nonce and timestamp. The permanent token is never
 // transmitted over TCP, and an unverified listener cannot forge the reply MAC.
-func requestBootstrapURL(ctx context.Context, port int, token string, client *http.Client) (string, error) {
+// The answer is untrusted until the returned function accepts its proof over
+// the given detail.
+func postOperatorProof(ctx context.Context, port int, token string, client *http.Client, operation string, payload any) (func(detail, proof string) error, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var nonceBytes [32]byte
 	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		return "", errors.New("randomness unavailable for bootstrap request")
+		return nil, errors.New("randomness unavailable for dashboard request")
 	}
 	nonce := base64.RawURLEncoding.EncodeToString(nonceBytes[:])
 	timestamp := time.Now().UTC().Format(time.RFC3339)
 	authority := fmt.Sprintf("127.0.0.1:%d", port)
 	origin := "http://" + authority
-	endpoint := origin + "/api/v1/auth/bootstrap"
 	proof := base64.RawURLEncoding.EncodeToString(
-		computeBootstrapProof(token, "aid-auth-bootstrap-v1", authority, nonce, timestamp),
+		computeBootstrapProof(token, "aid-auth-"+operation+"-v1", authority, nonce, timestamp),
 	)
 	reqBody, err := json.Marshal(map[string]string{
 		"nonce":     nonce,
@@ -599,11 +674,11 @@ func requestBootstrapURL(ctx context.Context, port int, token string, client *ht
 		"proof":     proof,
 	})
 	if err != nil {
-		return "", errors.New("could not encode bootstrap request")
+		return nil, errors.New("could not encode dashboard request")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/auth/"+operation, bytes.NewReader(reqBody))
 	if err != nil {
-		return "", errors.New("could not construct bootstrap request")
+		return nil, errors.New("could not construct dashboard request")
 	}
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Content-Type", "application/json")
@@ -618,29 +693,30 @@ func requestBootstrapURL(ctx context.Context, port int, token string, client *ht
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("dashboard is not reachable at %s", origin)
+		return nil, fmt.Errorf("dashboard is not reachable at %s", origin)
 	}
 	defer resp.Body.Close()
+	if operation == "revoke-all" && resp.StatusCode == http.StatusServiceUnavailable {
+		return nil, errors.New("the dashboard could not save that every browser is signed out; check free disk space and the permissions of browser-sessions.json in AID's private folder, then run it again")
+	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("dashboard refused sign-in bootstrap (HTTP %d)", resp.StatusCode)
+		return nil, fmt.Errorf("dashboard refused sign-in %s (HTTP %d)", operation, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if err != nil {
-		return "", errors.New("could not read bootstrap response")
+		return nil, errors.New("could not read dashboard response")
 	}
-	var payload struct {
-		Code  string `json:"code"`
-		Proof string `json:"proof"`
+	if err := json.Unmarshal(body, payload); err != nil {
+		return nil, fmt.Errorf("dashboard returned an invalid %s response", operation)
 	}
-	if err := json.Unmarshal(body, &payload); err != nil || strings.TrimSpace(payload.Code) == "" || strings.TrimSpace(payload.Proof) == "" {
-		return "", errors.New("dashboard returned an invalid bootstrap response")
-	}
-	gotProof, err := base64.RawURLEncoding.Strict().DecodeString(payload.Proof)
-	expectedProof := computeBootstrapProof(token, "aid-auth-bootstrap-ok-v1", authority, nonce, payload.Code)
-	if err != nil || !hmac.Equal(gotProof, expectedProof) {
-		return "", fmt.Errorf("listener at %s failed AID identity verification", origin)
-	}
-	return fmt.Sprintf("%s/auth/bootstrap?code=%s", origin, url.QueryEscape(payload.Code)), nil
+	return func(detail, proof string) error {
+		got, err := base64.RawURLEncoding.Strict().DecodeString(proof)
+		expected := computeBootstrapProof(token, "aid-auth-"+operation+"-ok-v1", authority, nonce, detail)
+		if err != nil || !hmac.Equal(got, expected) {
+			return fmt.Errorf("listener at %s failed AID identity verification", origin)
+		}
+		return nil
+	}, nil
 }
 
 // systemService is lazy: version, capabilities, usage and all injected CLI

@@ -30,10 +30,43 @@ const CODE = /^[a-z0-9_]{0,64}$/;
 const OPAQUE = /^[\x21-\x7e]{0,96}$/;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/;
 const UNAVAILABLE = {
-  supervisor_absent: "AID's supervisor is not running",
-  supervisor_busy: "AID's supervisor is busy",
-  protocol_unsupported: "AID's supervisor speaks another protocol version"
+  supervisor_absent: "AID's control service is not running",
+  supervisor_busy: "AID's control service is busy",
+  protocol_unsupported: "AID's control service has a version that does not match this page"
 };
+
+// What the page says for the reason codes of a server. The service's own sentence, which must match its code word for
+// word, is kept for a code this page does not know.
+const REASONS = {
+  setup_needs_review: "A startup file changed since this server was set up",
+  ownership_unknown: "AID cannot tell whether an earlier run has ended. It does not start or stop anything here until that is clear",
+  port_busy: "The local address is already in use",
+  prerequisite_missing: "Something this server needs is missing or has changed",
+  engine_unverified: "AID could not check the local container engine",
+  admission_incomplete: "AID could not read the current state completely",
+  start_failed: "The start ended without a running server",
+  stop_failed: "The stop ended, but not everything that belongs to this server is gone",
+  endpoint_unattributed: "The address answers, but AID cannot tell whether this server is the one answering",
+  partial: "The environment runs, but a later step failed",
+  persist_failed: "AID could not save the state of this run",
+  busy: "AID is already starting or stopping this server",
+  unknown_enrollment: "AID does not know this server",
+  root_busy: "Another server of this project is starting, running or in an unclear state",
+  source_unavailable: "The server settings of this project are missing or cannot be used"
+};
+const reasonWords = entry => Object.hasOwn(REASONS, entry.reason) ? `${REASONS[entry.reason]}.` : entry.message;
+// A project's .aid.yml that offers no controls comes as an entry that can do nothing. No declared server can have this ID.
+const MANIFEST_SURFACE = ".aid.yml";
+export const serversOnly = list => list.filter(shown => shown.surface !== MANIFEST_SURFACE);
+// The sentence for such an entry: that the file was not used, and the one fixed reason that came with it.
+export function manifestWords(list) {
+  const shown = list.find(each => each.surface === MANIFEST_SURFACE);
+  if (!shown) return "";
+  const what = `${manifestLine(shown, list.length > 1)} ${shown.notes[0] ?? shown.message}`.trim();
+  return shown.known ? `${what} AID checks it again within about 30 seconds.` : what;
+}
+// Without a status from the control service this is only what it said last, and nothing is read again.
+const manifestLine = (shown, partly = false) => `${shown.known ? "" : "Last known: "}AID could not use ${partly ? "part of " : ""}${shown.label}.`;
 
 export class ControlsDataError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -116,7 +149,7 @@ export function controlAction({ id, action, epoch, revision, run_id }) {
 
 export const inTransition = entry => entry.state === "starting" || entry.state === "stopping";
 export const pollDelay = (entries, pending = false) => pending || entries.some(inTransition) ? POLL_TRANSITION : POLL_IDLE;
-export const unavailableWords = reason => UNAVAILABLE[reason] ?? "AID's supervisor could not be reached or verified";
+export const unavailableWords = reason => UNAVAILABLE[reason] ?? "AID's control service could not be reached or verified";
 
 // A server started outside AID is running as any other: its state, its readiness and what the server permits are
 // what the page shows. Where it came from is the server's business; a refused Stop names its reason.
@@ -160,10 +193,10 @@ export function presentLocal(entry, { available = true, problem = "", pending = 
   // A start that runs in phases names the one under way.
   const phase = entry.state === "starting" && entry.phases.length > 1 ? entry.phases.find(each => each.state === "starting") : null;
   const said = !available ? `Unknown · ${lost}` : phase ? `Starting · ${phase.label || phase.id}` : stateWords(entry.state, entry.readiness);
-  const message = available ? entry.message : "";
-  const why = !available ? lost : pending ? "Another action is in progress" : busy ? said : entry.message || "Not available in this state";
+  const message = available ? reasonWords(entry) : "";
+  const why = !available ? lost : pending ? "Another action is in progress" : busy ? said : reasonWords(entry) || "Not available in this state";
   const url = available && RUNS.includes(entry.state) && entry.readiness === "ready" ? entry.url : "";
-  const openReason = url ? "" : !available ? lost : !entry.url ? "No local address is declared"
+  const openReason = url ? "" : !available ? lost : !entry.url ? "No local address is set"
     : RUNS.includes(entry.state) ? "Not ready yet" : entry.state === "starting" ? "Opens once the server is ready" : "Not running";
   return {
     id: entry.id, surface: entry.surface_id, label: entry.label || entry.surface_id || "Local server", tone: available ? stateTone(entry.state, entry.readiness) : "unknown",
@@ -174,8 +207,8 @@ export function presentLocal(entry, { available = true, problem = "", pending = 
     message, changedAt: available ? entry.changed_at : "", note,
     button: { verb, label: verb === "stop" ? "Stop" : "Start", enabled: action !== null, action, busy, reason: action !== null ? "" : why },
     url, address: entry.url, host: hostOf(url || entry.url), openReason,
-    phases: entry.phases.map(each => ({ id: each.id, label: each.label || each.id, tone: available ? stateTone(each.state, each.readiness) : "unknown", words: available ? stateWords(each.state, each.readiness) : "Unknown", message: available ? each.message : "" })),
-    notes: entry.notes,
+    phases: entry.phases.map(each => ({ id: each.id, label: each.label || each.id, tone: available ? stateTone(each.state, each.readiness) : "unknown", words: available ? stateWords(each.state, each.readiness) : "Unknown", message: available ? reasonWords(each) : "" })),
+    notes: entry.notes, known: available,
     evidence: !available || ["failed", "unknown"].includes(entry.state)
   };
 }
@@ -235,7 +268,8 @@ export function replacesPrimary(list, primary) {
 export const publicSite = action => action?.type === "open" && typeof action.url === "string" && action.url !== "" && safeLocalUrl(action.url) === null;
 // Enter and Option+digit on a record whose servers replace the primary action: what the bar's Open opens now for the
 // chosen server, else the details. Never a Start or a Stop. null leaves the press to the launcher.
-export function localLaunch(list, primary, chosen = "") {
+export function localLaunch(all, primary, chosen = "") {
+  const list = serversOnly(all);
   if (!replacesPrimary(list, primary)) return null;
   // The same server the bar shows: the dev-first order decides which one is first.
   const current = chosenLocal(orderedLocal(list).list, chosen);
@@ -245,13 +279,13 @@ export function localLaunch(list, primary, chosen = "") {
 // ended: a poll that changes nothing says nothing.
 export function announcement(previous, next, name) {
   if (!previous || !inTransition(previous) || inTransition(next)) return "";
-  return `${[name, next.label].filter(Boolean).join(", ")}: ${stateWords(next.state, next.readiness)}${next.message && next.state !== "external" ? `. ${next.message}` : ""}`;
+  return `${[name, next.label].filter(Boolean).join(", ")}: ${stateWords(next.state, next.readiness)}${next.message && next.state !== "external" ? `. ${reasonWords(next)}` : ""}`;
 }
 // What the page says after an action's answer that changed nothing.
 export function outcomeNote(outcome, action) {
   const verb = action === "stop" ? "stopped" : "started";
   if (outcome === "conflict") return `Not ${verb}: the server's state had changed. The current state is shown.`;
-  if (outcome === "unavailable") return `Not ${verb}: AID's supervisor is not available.`;
+  if (outcome === "unavailable") return `Not ${verb}: AID's control service is not available.`;
   if (outcome === "refused") return `Not ${verb}: AID refused the request.`;
   if (outcome === "busy") return `Not ${verb}: another action is in progress.`;
   if (outcome === "unknown") return "AID did not confirm the action. The current state is shown once it is read.";
@@ -385,7 +419,7 @@ function patchExtra(entry, shown, now) {
   next.dataset.signature = signature;
   if (shown.message) next.append(make("p", "work-local-message", shown.message));
   const facts = make("dl", "dir-detail-facts"), address = make("dd");
-  address.append(shown.address ? make("code", null, shown.address) : "Not declared");
+  address.append(shown.address ? make("code", null, shown.address) : "Not set");
   facts.append(make("dt", null, "Address"), address);
   for (const phase of shown.phases) {
     const value = make("dd", "work-local-phase");
@@ -398,7 +432,7 @@ function patchExtra(entry, shown, now) {
   next.append(facts);
   if (shown.notes.length) { const notes = make("ul", "work-local-notes"); for (const note of shown.notes) notes.append(make("li", null, note)); next.append(notes); }
   if (shown.evidence) {
-    const pointer = make("small", null, "What runs on this machine is listed in ");
+    const pointer = make("small", null, "What runs on this Mac is listed in ");
     const link = make("a", null, "Services"); link.href = "#services";
     pointer.append(link, ".");
     next.append(pointer);
@@ -408,17 +442,26 @@ function patchExtra(entry, shown, now) {
 // Shows the given servers (results of presentLocal) in a slot, keeping the bars, chips and buttons it already
 // holds. chosen is the server picked on this page for a row or a card, if any.
 export function patchLocalSlot(slot, shown, now = new Date(), chosen = "") {
-  const { pair, list } = orderedLocal(shown);
-  slot.hidden = list.length === 0;
+  const { pair, list } = orderedLocal(serversOnly(shown)), manifest = manifestWords(shown);
+  slot.hidden = shown.length === 0;
   if (slot.dataset.place !== "detail") {
     const [modes, bar, note] = slot.children, current = chosenLocal(list, chosen);
     patchModes(slot, modes, list, current, pair);
+    bar.hidden = !current;
     if (current) { patchBar(slot, bar, current); say(note, current.note); }
+    else { say(note, manifest ? `${manifestLine(shown[0])} Open the details to see why.` : ""); }
     return;
   }
   say(slot.firstElementChild, list.length > 1 ? "Local servers" : "Local server");
   const held = new Map(Array.from(slot.querySelectorAll(".work-local-entry")).map(entry => [entry.dataset.id, entry]));
-  let before = slot.firstElementChild;
+  let before = slot.firstElementChild, problem = slot.querySelector(":scope > .work-local-manifest");
+  if (!manifest) problem?.remove();
+  else {
+    if (!problem) problem = make("p", "work-local-note work-local-manifest");
+    say(problem, manifest);
+    if (before.nextElementSibling !== problem) before.after(problem);
+    before = problem;
+  }
   for (const shown of list) {
     let entry = held.get(shown.id);
     held.delete(shown.id);

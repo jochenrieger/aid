@@ -13,8 +13,8 @@ export const ARTIFACTS_ROOT_MODES = Object.freeze([
 
 export const ARTIFACTS_ROOT_MODE_LABELS = Object.freeze({
   discover: "Discover projects",
-  bundles: "Artifact bundles",
-  shallow: "Shallow (top-level)",
+  bundles: "Folder of outputs",
+  shallow: "Top level only",
   protected: "Protected (read-only)"
 });
 
@@ -177,20 +177,20 @@ export function artifactsConfigSaveOutcome(status, code) {
 }
 
 export function artifactsConfigNotice(envelope, problem) {
-  if (problem === "schema") return "Artifacts config format changed; reload this page.";
+  if (problem === "schema") return "AID was updated; reload this page.";
   if (problem === "timeout") return "Loading Artifacts settings timed out. Close and reopen to try again.";
-  if (problem === "network" || problem === "data") return "Could not read Artifacts settings from the dashboard.";
+  if (problem === "network" || problem === "data") return "The Artifacts settings could not be read.";
   if (!envelope) return "";
   if (!envelope.available) {
-    if (envelope.reason === "artifacts-config-invalid") return `AID could not read the configuration in ${envelope.configPath}. Check the file format, then reopen settings.`;
+    if (envelope.reason === "artifacts-config-invalid") return `AID could not read the settings in ${envelope.configPath}. Check the file format, then reopen settings.`;
     if (envelope.reason === "artifacts-config-unsafe") return `Check ownership and access permissions for ${envelope.configPath} and its parent folders, then reopen settings.`;
     return "AID could not open Artifacts settings.";
   }
   const parts = [];
-  if (envelope.legacySource) parts.push("Loaded from legacy ~/.config/agent-artifacts/roots.json. Saving will migrate to ~/.config/aid/artifacts.json.");
+  if (envelope.legacySource) parts.push("These settings come from the older file ~/.config/agent-artifacts/roots.json. When you save, AID writes them to ~/.config/aid/artifacts.json.");
   if (!envelope.exists) parts.push("Keep the suggested folders or change them, then select Save Artifacts settings.");
-  if (envelope.customHarnessRoots) parts.push("Custom harness_roots are configured in your file; built-in harness presets are overridden and preserved on save.");
-  if (!envelope.persistent) parts.push("Artifacts settings stay in memory for this session (fixture mode).");
+  if (envelope.customHarnessRoots) parts.push("Your settings file lists its own coding tool folders (harness_roots). They replace the ones below and are kept when you save.");
+  if (!envelope.persistent) parts.push("Sample data: changes to these settings are lost when AID stops.");
   return parts.join(" ");
 }
 

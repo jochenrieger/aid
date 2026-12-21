@@ -1,6 +1,8 @@
 // Pure transport and validation rules for Global Services settings
 // (aid.services-settings/1). No browser state, credentials, or DOM access.
 
+import { storeWords } from "./setup-model.js";
+
 export const SERVICES_SETTINGS_SCHEMA = "aid.services-settings/1";
 export const SERVICES_SETTINGS_LIMIT = 16384;
 
@@ -129,12 +131,12 @@ export function servicesSettingsSaveOutcome(status, code) {
 }
 
 export function servicesSettingsNotice(envelope, problem) {
-  if (problem === "schema") return "Dashboard settings format changed; reload this page.";
+  if (problem === "schema") return "AID was updated; reload this page.";
   if (problem === "timeout") return "Loading settings timed out. Close and reopen to try again.";
-  if (problem === "network" || problem === "data") return "Could not read Services settings from the dashboard.";
+  if (problem === "network" || problem === "data") return "The Services settings could not be read.";
   if (!envelope) return "";
-  if (!envelope.available) return `Services settings are unavailable (${envelope.reason}).`;
-  if (envelope.reason === "durability-uncertain") return "The last settings write could not confirm disk durability. Settings are read-only until AID restarts.";
-  if (!envelope.persistent) return "Settings stay in memory for this session (fixture or non-persistent mode).";
+  if (!envelope.available) return `The Services settings are not available: ${storeWords(envelope.reason)}.`;
+  if (envelope.reason === "durability-uncertain") return "AID could not confirm that the last change was saved to disk. Settings cannot be changed until AID restarts.";
+  if (!envelope.persistent) return "Changes to these settings are kept in memory only and are lost when AID stops.";
   return "";
 }

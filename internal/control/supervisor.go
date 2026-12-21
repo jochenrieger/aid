@@ -73,6 +73,9 @@ type Supervisor struct {
 	// current its records.
 	digests map[string]string
 	current map[string]Installed
+	// problems are the project manifests that offer no controls, by ID. They
+	// are shown only: no entry, action or run ever refers to one.
+	problems map[string]shownProblem
 	// unreadable names receipts whose run and root cannot be established.
 	// While one exists, no declared command starts anywhere.
 	unreadable    map[string]bool
@@ -99,6 +102,12 @@ type Supervisor struct {
 	lock     *os.File
 	listener *listener
 	work     sync.WaitGroup
+}
+
+// shownProblem is one unusable project manifest and when this note was first seen.
+type shownProblem struct {
+	record Installed
+	since  time.Time
 }
 
 // entry is the ephemeral operation state of one enrollment. It is separate
@@ -492,7 +501,7 @@ func (s *Supervisor) refreshSourceLocked(ctx context.Context, force bool, proof 
 			s.config.Log("declarations unavailable: " + s.sourceFailure)
 		}
 		// Nothing is current: no start, and every owned Stop stays.
-		s.digests, s.current = nil, map[string]Installed{}
+		s.digests, s.current, s.problems = nil, map[string]Installed{}, nil
 		for _, e := range s.entries {
 			if e.origin == originSource && e.block != ReasonSourceUnavailable {
 				e.generation++
@@ -504,8 +513,16 @@ func (s *Supervisor) refreshSourceLocked(ctx context.Context, force bool, proof 
 	}
 	s.sourceFailure = ""
 	s.stateVersion++
-	digests, current := map[string]string{}, map[string]Installed{}
+	digests, current, problems := map[string]string{}, map[string]Installed{}, map[string]shownProblem{}
 	for _, record := range records {
+		if record.problem != "" {
+			seen, held := s.problems[record.ID]
+			if !held || seen.record.problem != record.problem {
+				seen.since = started
+			}
+			problems[record.ID] = shownProblem{record: record, since: seen.since}
+			continue
+		}
 		digests[record.ID], current[record.ID] = record.Snapshot, record
 		e := s.entries[record.ID]
 		switch {
@@ -533,7 +550,7 @@ func (s *Supervisor) refreshSourceLocked(ctx context.Context, force bool, proof 
 			}
 		}
 	}
-	s.digests, s.current = digests, current
+	s.digests, s.current, s.problems = digests, current, problems
 	for id, e := range s.entries {
 		if _, declared := digests[id]; e.origin != originSource || declared {
 			continue

@@ -1,0 +1,130 @@
+# Testing
+
+Verification cost follows what a change can break. A docs or stylesheet edit
+is checked in seconds. Everything runs once per pull request, on its final
+commit.
+
+## The three gates
+
+| Gate | Command | Who and when |
+| --- | --- | --- |
+| Changed | `./scripts/verify.sh --changed` | The author, before each commit |
+| Merge | `./scripts/verify.sh --merge` | The merge owner, once, on the pull request's final commit |
+| Release | The [CI workflow](CI.md) dispatched on the release commit | The release owner, before tagging |
+
+- **The author runs the changed gate and hands over.** The merge owner runs
+  the merge gate. Nobody runs everything per commit.
+- **A docs-only pull request skips the merge gate.** If the pull request
+  changes only `docs/**`, `*.md` or `LICENSE`, its changed gate and the green
+  Documentation check on GitHub are its gate.
+- **Report the gate line.** Every run ends with one line naming the gate, the
+  commit, the checks it ran and the result. Put it in the pull request.
+- **A red gate is investigated.** Do not rerun it until it turns green.
+- **Looking is a separate step.** For a visible change, open the affected
+  page in a disposable fixture and look at it. No gate replaces that.
+
+  ```sh
+  make build
+  bin/dashboard serve --fixture healthy --port 0 --state-dir "$(mktemp -d)"
+  ```
+
+`./scripts/verify.sh` without `--changed` or `--merge` runs every check
+unconditionally, with `--docs` and `--browser` adding those two. `make verify`
+runs it with `--docs` and then builds the binaries.
+
+## What the changed gate selects
+
+It compares the working tree with `HEAD`, including staged and untracked
+files. `./scripts/verify.sh --changed --dry-run` prints what it would run.
+
+- **Docs** (`docs/**`, `*.md` that no package embeds, `LICENSE`): the docs
+  check and whitespace, and for `README.md` the prerequisite table test.
+- **Any code change** also runs the web unit tests, which take a second.
+- **Go**: `go test -race` and `go vet` for the changed package and every
+  package that depends on it, including through tests. A `_test.go` file or
+  test data selects only its own package. Build-constrained files and
+  commands add the Linux and Windows cross-builds.
+- **The web client** (`internal/web/static/`): a stylesheet or image runs the
+  Go tests of `internal/web`; scripts and markup also run its dependents.
+  Every such change runs the layout area of the browser suite, which takes
+  seconds. Add `--browser` to run the whole suite; an edited browser test
+  runs its own area.
+- **Scripts** run their own `scripts/NAME.test.mjs`.
+- **Anything it does not recognise, and the gate's own files, run every
+  check** (the browser suite only with `--browser`). Workflows under
+  `.github/` run only in CI.
+
+One dependency is declared by hand: a test in `cmd/aid` builds and runs
+`cmd/dashboard`, which neither the import graph nor Go's test cache can see.
+`HIDDEN_DEPENDENCIES` in [`scripts/select-checks.mjs`](../scripts/select-checks.mjs)
+lists it; add to it when a test starts building another command.
+
+## One heavy run at a time
+
+Several checkouts on one machine share its cores. A heavy run takes a
+per-user lock and a second one waits, printing who holds it. The operating
+system releases the lock when the holder exits, however it exits.
+
+- **Heavy:** everything, a selection of more than six Go packages, or any
+  browser area other than layout.
+- **Light:** the rest. It starts at once, also during a heavy run, and limits
+  Go to four packages in parallel.
+
+## What each gate contains
+
+| Check | Changed | Merge | Release |
+| --- | --- | --- | --- |
+| Docs check, whitespace | Selected | Yes | Yes |
+| Web unit tests, script tests, JavaScript syntax | Selected | Yes | Yes |
+| Go tests with the race detector, vet | Selected | Yes | Yes |
+| Portable no-cgo tests, macOS no-cgo tests | Selected | Yes | Yes |
+| Linux and Windows cross-builds of every command | Selected | Yes | Yes |
+| Browser suite, layout area | On client changes | Yes | Yes |
+| Browser suite, other areas | With `--browser`, or when their test changed | Yes | Yes |
+| Native binaries built | No | Yes | Yes |
+| Vulnerability scan, bundled onboarding, native Artifacts browser test, install on a hosted Mac | No | No | Yes |
+
+Go tests run once, with the race detector: the race build runs the same tests
+as a plain build. The merge gate refuses uncommitted changes and fails if the
+checkout changes while it runs, so its line describes one commit.
+
+## Browser areas
+
+`npm run test:browser` runs the whole suite. Name areas to run only those,
+for example `npm run test:browser -- layout` or `-- work shell`.
+
+| Area | What it covers |
+| --- | --- |
+| `renderer` | The launcher renderer, without a server |
+| `layout` | Sign-in and every workspace view at 1280 and 390 pixels wide: no horizontal overflow, no console or page error, no failed request, no error response |
+| `work` | The Work shell: launcher, catalogue, local servers, preferences, setup |
+| `shell` | Sign-in, Services, the command palette, settings, dialogs |
+| `session` | Staying signed in across reloads and a dashboard restart |
+| `triage` | The Artifacts triage desk |
+
+A fixture cannot prove a runtime, so it answers `GET /api/v1/setup/runtime`
+with 503 by design. The layout area allows exactly that response.
+
+## Native browser tests
+
+Two browser tests are Go tests behind an environment variable, because they
+need a native macOS build and Node with the pinned Playwright. The macOS CI
+job runs both.
+
+| Test in `./internal/api` | Driver | Gate |
+| --- | --- | --- |
+| `TestSetupBundledOnboardingBrowser` | `setup-onboarding-native.mjs` | `AID_TEST_SETUP_ONBOARDING=1` and a prepared bundle; see [CI](CI.md) |
+| `TestArtifactsNativeBrowser` | `artifacts-native.mjs` | `AID_TEST_ARTIFACT_BROWSER=1` and `AID_TEST_ARTIFACT_BINARY`, the absolute path of a native `agent-artifacts` build in a directory only you can write to |
+
+## Choosing a test to write
+
+Pick the cheapest check that reliably detects the failure. A new test must
+protect something an existing one does not.
+
+| What could fail | Check |
+| --- | --- |
+| A calculation, parser or rule in the client | A web unit test in `internal/web/tests` |
+| A Go function, store or adapter | A Go test in its package, with synthetic fixtures |
+| The contract between the API and the client | The shaped JSON fixtures both sides read |
+| Navigation, focus, dialogs, client and server together | The browser suite, for journeys that matter |
+| Layout and appearance | Look at the page; add a browser assertion once the check has proven stable |

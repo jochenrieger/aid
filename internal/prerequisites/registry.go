@@ -150,11 +150,11 @@ func Requirements() []Requirement {
 		},
 		{
 			ID: "work.catalogue", Capability: Work, Level: Optional,
-			Title:     "Fixed Work catalogue",
-			Feature:   "installations that pin a catalogue with --work-catalogue",
+			Title:     "Fixed project list",
+			Feature:   "installations that read a project list set with --work-catalogue",
 			Supported: "a configured directory holding directory.json",
-			Check:     "the installed dashboard’s --work-catalogue argument and file metadata; bundled workspace discovery is checked in Work",
-			Remedy:    "Check the installed dashboard definition and its configured catalogue path if you use a fixed catalogue.",
+			Check:     "the installed dashboard’s --work-catalogue argument and file metadata; projects found by AID are checked in Work",
+			Remedy:    "If you use a fixed project list, check its folder in the installed dashboard definition.",
 			check:     checkWorkCatalogue,
 		},
 		{
@@ -806,20 +806,20 @@ func checkTailscale(in *inspection) outcome {
 func checkWorkCatalogue(in *inspection) outcome {
 	args, note := in.installedArguments()
 	if args == nil {
-		return outcome{state: NeedsSetup, observed: "cannot check the fixed catalogue: " + note}
+		return outcome{state: NeedsSetup, observed: "cannot check the fixed project list: " + note}
 	}
 	directory := flagValue(args, "--work-catalogue")
 	if directory == "" {
-		return outcome{state: Unused, observed: "no fixed catalogue configured; see Work for workspace projects"}
+		return outcome{state: Unused, observed: "no fixed project list configured; see Work for the projects AID finds"}
 	}
 	if entry, err := in.host.Lstat(directory); err != nil || entry.Kind != Directory {
-		return outcome{state: NeedsSetup, observed: "the configured catalogue directory " + directory + " is missing or not a directory"}
+		return outcome{state: NeedsSetup, observed: "the configured project list folder " + directory + " is missing or not a directory"}
 	}
 	if entry, err := in.host.Lstat(filepath.Join(directory, "directory.json")); err != nil || entry.Kind != Regular {
 		return outcome{state: NeedsSetup, observed: directory + " holds no directory.json yet",
-			remedy: "Let the configured catalogue’s producer publish directory.json."}
+			remedy: "Run the program that creates this project list, so that it writes directory.json."}
 	}
-	return outcome{state: Ready, observed: directory + " holds directory.json; content and freshness are checked by the page, not here"}
+	return outcome{state: Ready, observed: directory + " holds directory.json; the page checks its content and age, not this command"}
 }
 
 func goVersionAtLeast(v string, wantMajor, wantMinor int) bool {

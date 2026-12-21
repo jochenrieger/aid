@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -181,7 +182,7 @@ func readRootRegularFile(ctx context.Context, dirs platform.DirectoryReader, roo
 			return nil, errMissing
 		}
 		if outcome != platform.Found || opened == nil {
-			return nil, errUnsafe
+			return nil, errRootUnsafe
 		}
 		defer opened.Close()
 		if cat, ok := opened.(platform.CatalogueDirectory); ok {
@@ -224,6 +225,10 @@ func readCommandManifest(file *os.File, limit int64, scratch []byte) ([]byte, er
 	return data, nil
 }
 
+// errRootUnsafe is errUnsafe for the project folder itself: whether it holds
+// the named file is then unknown.
+var errRootUnsafe = fmt.Errorf("project root: %w", errUnsafe)
+
 type aidServerDecl struct {
 	id           string
 	label        string
@@ -246,6 +251,41 @@ type aidManifest struct {
 	disabled bool
 	servers  []aidServerDecl
 	usable   bool
+	// problem is the fixed note of an unusable manifest that is more precise
+	// than noteManifestInvalid, or "".
+	problem string
+}
+
+// Fixed notes of a manifest, or of a server in it, that offers no controls.
+// They name the kind of problem only: no field, value, path or server name of
+// the file is ever part of one.
+const (
+	noteProjectFolder    = "AID could not open it safely, so it did not look for server settings."
+	noteManifestFile     = "It must be a regular file that you own and that others cannot change."
+	noteManifestSyntax   = "It is not valid YAML."
+	noteManifestField    = "It contains a field that AID does not know."
+	noteManifestInvalid  = "It has a missing, repeated or invalid setting."
+	noteManifestDecoder  = "Its format was not accepted."
+	noteManifestCwd      = "The cwd folder of a server is missing or not inside this project."
+	noteManifestAddress  = "The url or health address of a server is not a valid local address."
+	noteManifestManager  = "A server command names DDEV. Use type: ddev instead."
+	noteManifestTooLarge = "It declares too many addresses, or a command that is too long."
+)
+
+// projectFolderLabel stands for the file name when the folder of a project
+// could not be opened, so that no file is named that nobody found.
+const projectFolderLabel = "the project folder"
+
+// manifestProblem is the record of a project whose manifest offers no controls
+// for a reason the user can fix. It is shown and never enters the supervisor's
+// entries, so nothing can be started or stopped through it. Its surface ID is
+// no valid declared ID.
+func manifestProblem(project ProjectRoot, file, note string) Installed {
+	return Installed{
+		ID:         EnrollmentID(project.RecordKey, aidManifestPrimary),
+		Enrollment: Enrollment{RecordKey: project.RecordKey, SurfaceID: aidManifestPrimary, Label: file, Manager: ManagerCommand},
+		problem:    note,
+	}
 }
 
 func aidYAMLPlain(node *yaml.Node, depth int) bool {
@@ -303,7 +343,7 @@ func yamlInt(node *yaml.Node, minVal, maxVal int) (int, bool) {
 // the whole manifest unusable so nothing half-parsed is ever executed.
 func parseAidManifest(data []byte) aidManifest {
 	if !utf8.Valid(data) {
-		return aidManifest{}
+		return aidManifest{problem: noteManifestSyntax}
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var document yaml.Node
@@ -311,11 +351,11 @@ func parseAidManifest(data []byte) aidManifest {
 		if errors.Is(err, io.EOF) {
 			return aidManifest{usable: true}
 		}
-		return aidManifest{}
+		return aidManifest{problem: noteManifestSyntax}
 	}
 	var trailing yaml.Node
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return aidManifest{}
+		return aidManifest{problem: noteManifestSyntax}
 	}
 	if document.Kind == 0 {
 		return aidManifest{usable: true}
@@ -335,7 +375,7 @@ func parseAidManifest(data []byte) aidManifest {
 		switch key {
 		case "schema", "disabled", "servers":
 		default:
-			return aidManifest{}
+			return aidManifest{problem: noteManifestField}
 		}
 	}
 	if node := top["schema"]; node != nil {
@@ -369,7 +409,7 @@ func parseAidManifest(data []byte) aidManifest {
 			switch key {
 			case "id", "label", "type", "disabled", "url", "command", "cwd", "env", "health", "start_seconds", "stop_seconds", "web_command", "skip_hooks":
 			default:
-				return aidManifest{}
+				return aidManifest{problem: noteManifestField}
 			}
 		}
 		decl := aidServerDecl{serverType: ManagerCommand, skipHooks: true}
@@ -621,26 +661,46 @@ func (p aidManifestProvider) Surfaces(ctx context.Context, project ProjectRoot, 
 	if foundFile == "" {
 		return nil, false, nil
 	}
+	if errors.Is(err, errRootUnsafe) {
+		return []Installed{manifestProblem(project, projectFolderLabel, noteProjectFolder)}, true, nil
+	}
 	if err != nil {
 		// Present but unreadable/unsafe: claim the root so lower-priority
 		// providers never execute around a broken .aid.yml.
-		return nil, true, nil
+		return []Installed{manifestProblem(project, foundFile, noteManifestFile)}, true, nil
 	}
 	if p.decode != nil {
 		data, err = p.decode(data)
 		if err != nil || len(data) > maxManifestBytes {
-			return nil, true, nil
+			return []Installed{manifestProblem(project, foundFile, noteManifestDecoder)}, true, nil
 		}
 	}
 	manifest := parseAidManifest(data)
-	if !manifest.usable || manifest.disabled {
+	if !manifest.usable {
+		note := manifest.problem
+		if note == "" {
+			note = noteManifestInvalid
+		}
+		return []Installed{manifestProblem(project, foundFile, note)}, true, nil
+	}
+	if manifest.disabled {
 		return nil, true, nil
 	}
-	records := buildAidRecords(project, manifest, env)
+	records, problem := buildAidRecords(project, manifest, env)
+	if problem != "" {
+		records = append(records, manifestProblem(project, foundFile, problem))
+	}
 	return records, true, nil
 }
 
-func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceContext) []Installed {
+// buildAidRecords returns the records of the usable servers and the fixed note
+// of the first one that had to be left out, or "".
+func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceContext) (out []Installed, problem string) {
+	leaveOut := func(note string) {
+		if problem == "" {
+			problem = note
+		}
+	}
 	allCommandEndpoints := []Endpoint{}
 	addEndpoint := func(list []Endpoint, address string) []Endpoint {
 		for _, known := range list {
@@ -676,14 +736,17 @@ func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceCont
 				allCommandEndpoints = addEndpoint(allCommandEndpoints, addr)
 			}
 			if decl.command != "" && ddevIntent(decl.command) {
+				leaveOut(noteManifestManager)
 				continue
 			}
 			cwd, ok := resolveAidCwd(project.Root, decl.cwd, project.NestedRoots)
 			if !ok {
+				leaveOut(noteManifestCwd)
 				continue
 			}
 			cmdCandidates = append(cmdCandidates, cmdCandidate{decl: decl, cwd: cwd, health: health})
 		} else {
+			leaveOut(noteManifestAddress)
 			for _, addr := range append([]string{decl.url}, healthInput...) {
 				if strings.HasPrefix(addr, "/") {
 					continue
@@ -695,8 +758,10 @@ func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceCont
 		}
 	}
 
-	out := []Installed{}
-	if len(cmdCandidates) > 0 && len(allCommandEndpoints) <= maxProjectEndpoints {
+	out = []Installed{}
+	if len(cmdCandidates) > 0 && len(allCommandEndpoints) > maxProjectEndpoints {
+		leaveOut(noteManifestTooLarge)
+	} else if len(cmdCandidates) > 0 {
 		addresses := make([]string, 0, len(allCommandEndpoints))
 		for _, ep := range allCommandEndpoints {
 			addresses = append(addresses, ep.URL)
@@ -727,6 +792,7 @@ func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceCont
 				Env:       envPairs,
 			})
 			if err != nil || len(probePayload)+4096 > maxAnchorSpec {
+				leaveOut(noteManifestTooLarge)
 				continue
 			}
 			startSec := decl.startSeconds
@@ -781,7 +847,7 @@ func buildAidRecords(project ProjectRoot, manifest aidManifest, env *SurfaceCont
 			}
 		}
 	}
-	return out
+	return out, problem
 }
 
 func buildAidDDEVRecord(project ProjectRoot, decl aidServerDecl, facts adapters.DDEVSourceFacts, env *SurfaceContext) Installed {

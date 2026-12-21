@@ -2,7 +2,7 @@
 // inline friendly-name / process-settings forms.
 import {
   SOURCE_NAMES, AVAILABILITY, safe, unknown, timestamp, freshnessLabel, coverageLabel,
-  records, projectState, projectDerived, correlationPresentation,
+  records, projectState, projectUndecided, projectDerived, correlationPresentation,
   missingSelectionMessage, exposurePresentation, sourceTones, recordTone,
   containerStatus, containerState, containerHealth, containerPortsMessage
 } from "./model.js";
@@ -24,7 +24,7 @@ import {
 
 // The third form is the settings of a program: a name, a note and the hidden choice, saved together from the drawer of a confirmed process.
 const NAME_FORMS = {
-  definition: { kind: "scheduled", prefix: "scheduled", kept: "The declared label stays visible." },
+  definition: { kind: "scheduled", prefix: "scheduled", kept: "The job label stays visible." },
   exposure: { kind: "route", prefix: "route", kept: "The configured host, port, mount and target stay visible." },
   process: { kind: "process", prefix: "process", kept: "The reported labels stay visible.", settings: true }
 };
@@ -54,101 +54,102 @@ export function mountEvidence(ui, { client, services, historySection, getState, 
     const names = getNames();
     const source = sourceFor(record, snapshot);
     const raw = record.raw;
-    const identity = [["Record ID", literal(record.id)], ["Type", record.kind === "listener" ? "Native listener" : record.kind === "project" ? "DDEV project" : record.kind === "container" ? "Engine-reported container" : record.kind === "definition" ? "LaunchAgents definition" : "Configured Tailscale route"]];
+    const identity = [["Record ID", literal(record.id)], ["Type", record.kind === "listener" ? "Listening process" : record.kind === "project" ? "DDEV project" : record.kind === "container" ? "Container" : record.kind === "definition" ? "Scheduled job file (LaunchAgent)" : "Tailscale route"]];
     const sections = [];
     if (record.kind === "listener") {
-      identity.push(["Reported name", literal(unknown(raw.reportedName, raw.reportedNameReason))], ["Name provenance", literal(safe(raw.reportedNameProvenance))]);
+      identity.push(["Reported name", literal(unknown(raw.reportedName, raw.reportedNameReason))], ["Name from", literal(safe(raw.reportedNameProvenance))]);
       if (record.process) {
         const process = record.process;
         identity.push(
-          ["Process ID", literal(process.id)], ["PID / PPID", literal(`${process.pid} / ${unknown(process.ppid)}`)],
-          ["UID", literal(String(process.uid))], ["Identity", process.identityAuthoritative ? "Confirmed process identity" : "Unconfirmed; PID alone does not establish ownership"],
+          ["Process record ID", literal(process.id)], ["PID / PPID", literal(`${process.pid} / ${unknown(process.ppid)}`)],
+          ["UID", literal(String(process.uid))], ["Identity", process.identityAuthoritative ? "Confirmed process" : "Not confirmed: a PID alone does not identify a process"],
           ["argv[0] label", literal(unknown(process.displayLabel, process.displayLabelReason))],
-          ["Label provenance", literal(safe(process.displayLabelProvenance))], ["Label truncated", process.displayLabelTruncated ? "Yes" : "No"],
+          ["Label from", literal(safe(process.displayLabelProvenance))], ["Label shortened", process.displayLabelTruncated ? "Yes" : "No"],
           ["Executable path", literal(unknown(process.executablePath, process.executablePathReason))],
           ["Working directory", literal(unknown(process.cwd, process.cwdReason))],
           ["Process start", process.startTime === null ? unknown(null, process.startTimeReason) : timestamp(process.startTime, context.now)],
-          ["Boot ID", literal(unknown(process.bootId))], ["Process observed", timestamp(process.observedAt, context.now)]
+          ["Boot ID", literal(unknown(process.bootId))], ["Process last seen", timestamp(process.observedAt, context.now)]
         );
-      } else identity.push(["Process ownership", unknown(null, raw.processReason)]);
+      } else identity.push(["Process", unknown(null, raw.processReason)]);
       sections.push(["Listener", [["Address", literal(record.address)], ["Address family", literal(safe(raw.family))], ["Protocol", literal(safe(raw.protocol))], ["Port", literal(String(raw.port))]]]);
-      sections.push(["Explanation", [["Observation", "A listener was observed. Application health and reachability were not tested."], ["Name limits", "The kernel process name and argv[0] are reported labels. Neither establishes an executable path. The executable path is the kernel's report for the running process; the file was not read."]]]);
+      sections.push(["Explanation", [["What AID saw", "AID saw this process listening. It did not test whether the application works or can be reached."], ["Name limits", "The process name and argv[0] are labels and can differ from the program file. The executable path comes from macOS; AID did not read the file."]]]);
     } else if (record.kind === "container") {
-      identity.push(["Engine namespace", literal(raw.engineId)], ["Complete container ID", literal(raw.containerId)],
+      identity.push(["Container engine ID", literal(raw.engineId)], ["Container ID", literal(raw.containerId)],
         ["Reported names", literal(raw.names.length ? raw.names.map(safe).join("\n") : "Unknown")]);
       const status = containerStatus(record, snapshot, context);
-      sections.push(["Engine report", [["Reported state", toned(containerState(raw), status.state.tone)], ["Reported health status", toned(containerHealth(raw), status.health.tone)],
-        ["Raw health status", raw.reportedHealth === null ? "Unknown" : literal(raw.reportedHealth)],
+      sections.push(["Reported by the engine", [["Reported state", toned(containerState(raw), status.state.tone)], ["Health reported by the engine", toned(containerHealth(raw), status.health.tone)],
+        ["Health code", raw.reportedHealth === null ? "Unknown" : literal(raw.reportedHealth)],
         ["Port entries", literal(containerPortsMessage(raw, source, context))]]]);
       sections.push(["Limits", [["AID health check", "Not tested"], ["Reachability", "Not tested"],
-        ["Publication", "A reported published port is configuration. It does not establish reachability or Internet access. A missing bind address stays unknown."],
-        ["Identity", "The complete container ID is scoped to the verified engine namespace. No native process or project ownership is inferred."],
-        ["Health report", "Health is reported by the engine. A missing report is unknown; none does not establish application health."]]]);
+        ["Published ports", "A published port is a setting. It does not mean the port is reachable, also not from the Internet. A missing address is shown as unknown."],
+        ["Identity", "The container ID is unique within this engine. AID does not link the container to a process or project."],
+        ["Health report", "The health comes from the engine, not from AID. A container without a health check has none to report."]]]);
     } else if (record.kind === "definition") {
       const alias = names.scheduled.get(record.id);
-      if (alias !== null) identity.push(["Friendly name", literal(safe(alias))], ["Friendly name storage", nameStorageText(names)]);
-      identity.push(["Declared label", literal(unknown(raw.label))], ["Label ambiguity", record.ambiguous || raw.issues.includes("definition-label-ambiguous") ? "More than one definition declares this label. Records remain separate." : "No duplicate label reported in this observation"]);
-      sections.push(["Declarations and observations", definitionDetails(record, source, snapshot, context)]);
+      if (alias !== null) identity.push(["Friendly name", literal(safe(alias))], ["Where the name is kept", nameStorageText(names)]);
+      identity.push(["Job label", literal(unknown(raw.label))], ["Same label elsewhere", record.ambiguous || raw.issues.includes("definition-label-ambiguous") ? "More than one job file uses this label. Each is listed separately." : "No other job file read here uses this label"]);
+      sections.push(["Job file, status and on/off state", definitionDetails(record, source, snapshot, context)]);
       sections.push(["Limits", [
-        ["Coverage", "Direct current-user LaunchAgents definitions only. Other users, system jobs, app-bundled jobs and cron are outside this scope."],
-        ["Loading default", "Disabled is the definition's loading default. The explicit GUI override is observed separately. Effective enablement remains unknown."],
-        ["Runtime context", "The caller's inherited launchd context is not verified as the GUI domain. A PID is a launchctl report, without a process-start identity or native-process join."],
-        ["Historical exits", "Last exit is launchctl's historical value, without an exit time. Zero does not establish execution or health; negative values are signal numbers."],
-        ["Timers", "Calendar components are declarations; omitted components are wildcards. Interval firings can be missed while asleep or already running; calendar wake events can coalesce. No next execution is calculated."],
-        ["Other triggers", "No listed interval or calendar timer does not mean a job cannot run. KeepAlive condition values and other trigger keys are omitted."],
-        ["Identity", "An opaque ID identifies a definition location within its verified scope. Only its bounded basename is published. Full paths and contents are omitted; matching labels do not establish which file was loaded."]
+        ["What is listed", "Only job files directly in ~/Library/LaunchAgents. Jobs of other users, system jobs, jobs inside apps and cron are not listed."],
+        ["Disabled", "The Disabled key in the job file is only a default. macOS can override it, which is shown as the on/off state. AID does not work out which one wins."],
+        ["Status", "The status is what launchctl reports to AID. AID has not verified that it asks in the same session as your desktop, and it does not match the process ID with the list of processes."],
+        ["Last exit code", "The last value launchctl knows, without a time. Zero does not prove that the job ran or works. Negative values are signal numbers."],
+        ["Schedule", "The schedule is what the job file says; a missing calendar field means any value. Runs can be skipped or combined while the Mac sleeps or the job is already running. AID does not calculate the next run."],
+        ["Other triggers", "A job without an interval or calendar can still run. KeepAlive values and other triggers in the file are not shown."],
+        ["Job file", "AID shows the filename only, not the full path or contents. A matching label does not show which file macOS loaded."]
       ]]);
     } else if (record.kind === "project") {
       const derived = projectDerived(raw);
-      identity.push([derived ? "Name" : "Reported name", literal(safe(raw.name))], [derived ? "Project directory" : "Reported root", literal(safe(raw.root))]);
-      const projectStateFields = [["State", toned(projectState(raw), recordTone(record, snapshot, context))], [derived ? "Derived DDEV status" : "Raw state", literal(raw.reportedState ? safe(raw.reportedState) : derived ? "Not decided" : "")]];
-      if (raw.stateReason !== null) projectStateFields.push(["State reason", literal(safe(raw.stateReason))]);
-      projectStateFields.push([derived ? "URLs" : "Reported URLs", literal(raw.urls.length ? raw.urls.map(safe).join("\n") : derived ? "Not derived" : "None reported")], ["Locality", literal(safe(raw.locality))], ["Project coverage", literal(safe(raw.coverage))]);
-      sections.push([derived ? "Derived project state" : "Reported project", projectStateFields]);
+      identity.push([derived ? "Name" : "Reported name", literal(safe(raw.name))], [derived ? "Project directory" : "Reported directory", literal(safe(raw.root))]);
+      const projectStateFields = [["State", toned(projectState(raw), recordTone(record, snapshot, context))], [derived ? "DDEV status" : "State code", literal(raw.reportedState ? safe(raw.reportedState) : derived ? "Could not be determined" : "")]];
+      if (projectUndecided(raw)) projectStateFields.push(["Why", projectUndecided(raw)]);
+      if (raw.stateReason !== null) projectStateFields.push(["State reason code", literal(safe(raw.stateReason))]);
+      projectStateFields.push([derived ? "URLs" : "Reported URLs", literal(raw.urls.length ? raw.urls.map(safe).join("\n") : derived ? "Not read" : "None reported")], ["Location code", literal(safe(raw.locality))], ["Coverage code", literal(safe(raw.coverage))]);
+      sections.push([derived ? "Project state" : "Reported project", projectStateFields]);
       sections.push(["Explanation", [["Limits", derived
-        ? "The state is derived from DDEV's project registry and the local engine's container list by DDEV's rules. It is not output of ddev list, and it does not establish a native listener or application health."
-        : "Reported DDEV state does not establish a native listener or application health."]]]);
+        ? "AID works out the state from DDEV's project registry and the container engine, following DDEV's rules. It does not run ddev list. The state does not show whether the application works."
+        : "The DDEV state does not show whether the application works."]]]);
     } else {
       const fields = exposurePresentation(raw);
       // The name the row shows, where it comes from and what the default would be. A selection that left the snapshot is read
       // as uncertain and is no record of the current snapshot, so it shows neither a derived default nor a saved name.
       const alias = names.route.get(record.id);
       const naming = routeNaming(record, snapshot, context, alias);
-      identity.push(["Displayed name", literal(naming.title)], ["Name source", naming.provenance]);
-      if (alias !== null) identity.push(["Friendly name storage", nameStorageText(names)]);
-      identity.push(["Derived default name", naming.derived.name === null ? naming.derived.detail : literal(naming.derived.name)]);
-      if (naming.derived.name !== null) identity.push(["Derived name provenance", naming.derived.detail]);
-      identity.push(["Configured route", literal(record.name)], ["Scope", literal(fields.scope)], ["Scope ID", literal(fields.scopeId)]);
+      identity.push(["Name shown", literal(naming.title)], ["Name from", naming.provenance]);
+      if (alias !== null) identity.push(["Where the name is kept", nameStorageText(names)]);
+      identity.push(["Automatic name", naming.derived.name === null ? naming.derived.detail : literal(naming.derived.name)]);
+      if (naming.derived.name !== null) identity.push(["Automatic name from", naming.derived.detail]);
+      identity.push(["Route", literal(record.name)], ["Scope", literal(fields.scope)], ["Scope ID", literal(fields.scopeId)]);
       sections.push(["Route and target", [
         ["Route host", literal(fields.host)], ["Route port", literal(fields.port)], ["Mount point", literal(fields.mount)],
         ["Listener mode", literal(fields.listenerMode)], ["Target type", literal(fields.targetType)], ["Target", literal(fields.target)],
-        ["Configured exposure", raw.funnel === true ? "Public" : raw.funnel === false ? "Tailnet" : "Unknown"],
+        ["Configured access", raw.funnel === true ? "Public (Funnel)" : raw.funnel === false ? "Tailnet only" : "Unknown"],
         ["Funnel flag", raw.funnel === null ? "Unknown" : raw.funnel ? "true" : "false"],
         ["Target support", fields.support],
         ["Reachability", "Not tested"]
       ]]);
       const correlation = record.correlation;
       const presentation = correlationPresentation(correlation, snapshot, context);
-      const explanation = [["Outcome", toned(presentation.label, recordTone(record, snapshot, context))], ["Current assessment", presentation.detail]];
+      const explanation = [["Outcome", toned(presentation.label, recordTone(record, snapshot, context))], ["Details", presentation.detail]];
       // The row's directory, with the reason when there is none to show.
       explanation.push(["Target working directory", record.directory ? literal(record.directory) : correlation?.outcome === "matched"
-        ? "Not shown: the matched listeners' processes have no single confirmed working directory other than /"
+        ? "Not shown: the matching processes have no single confirmed working directory"
         : "None: the route has no current match"]);
       if (correlation) explanation.push(
-        ["Correlation ID", literal(correlation.id)], ["Method", literal(safe(correlation.method))],
-        ["Explanation", safe(correlation.explanation)], ["Coverage scope", literal(safe(correlation.coverage))],
-        ["Listener IDs", literal(correlation.listenerIds.length ? correlation.listenerIds.join("\n") : "None supplied")],
-        ["Process IDs", literal(correlation.processIds.length ? correlation.processIds.join("\n") : "None supplied")],
-        ["Project IDs", literal(correlation.projectIds.length ? correlation.projectIds.join("\n") : "None supplied")]
+        ["Match ID", literal(correlation.id)], ["Match method code", literal(safe(correlation.method))],
+        ["Explanation", safe(correlation.explanation)], ["Scope code", literal(safe(correlation.coverage))],
+        ["Listener IDs", literal(correlation.listenerIds.length ? correlation.listenerIds.join("\n") : "None")],
+        ["Process IDs", literal(correlation.processIds.length ? correlation.processIds.join("\n") : "None")],
+        ["Project IDs", literal(correlation.projectIds.length ? correlation.projectIds.join("\n") : "None")]
       );
-      sections.push(["Match explanation", explanation]);
+      sections.push(["How the route was matched", explanation]);
       if (correlation) for (const evidence of correlation.evidence) {
         // The freshness is the entry's own, as the plot's evidence line reads it: evidence of an earlier observation is dated whatever its source says now.
         const shown = evidencePresentation(evidence, snapshot, context);
-        sections.push([`${SOURCE_NAMES[evidence.sourceId]} match evidence`, [
-          ["Source ID", literal(evidence.sourceId)], ["Generation", literal(String(evidence.generation))],
-          ["Observed", timestamp(evidence.observedAt, context.now)], ["Freshness", toned(shown.freshness, shown.freshnessTone)],
-          ["API evidence state", safe(evidence.freshness)]
+        sections.push([`${SOURCE_NAMES[evidence.sourceId]} used for the match`, [
+          ["Source ID", literal(evidence.sourceId)], ["Reading number", literal(String(evidence.generation))],
+          ["Last seen", timestamp(evidence.observedAt, context.now)], ["Freshness", toned(shown.freshness, shown.freshnessTone)],
+          ["Freshness code", safe(evidence.freshness)]
         ]]);
       }
     }
@@ -156,15 +157,15 @@ export function mountEvidence(ui, { client, services, historySection, getState, 
     const tones = sourceTones(source, context);
     return [
       ["Identity", identity],
-      ["Source and timing", [
+      ["Where and when AID read this", [
         ["Source", SOURCE_NAMES[source.id]], ["Source ID", literal(source.id)],
-        ["Record observed", timestamp(raw.observedAt, context.now)], ["Source observed", timestamp(source.observationTime, context.now)],
-        ["Source generation", literal(String(source.observationGeneration))], ["Freshness", toned(freshnessLabel(source, context), tones.freshness)],
-        ["Collector instance", literal(safe(snapshot.collectorInstance))], ["Snapshot generation", literal(String(snapshot.generation))],
-        ["Snapshot generated", timestamp(snapshot.generatedAt, context.now)]
+        ["Entry last seen", timestamp(raw.observedAt, context.now)], ["Source last read", timestamp(source.observationTime, context.now)],
+        ["Reading number", literal(String(source.observationGeneration))], ["Freshness", toned(freshnessLabel(source, context), tones.freshness)],
+        ["AID run ID", literal(safe(snapshot.collectorInstance))], ["Update number", literal(String(snapshot.generation))],
+        ["Updated", timestamp(snapshot.generatedAt, context.now)]
       ]],
       ...sections,
-      ["Coverage and limits", [["Availability", toned(AVAILABILITY[source.availability], tones.availability)], ["Coverage", toned(coverageLabel(source), tones.coverage)], ["Reported scope", literal(safe(source.coverage))], ["API mode", snapshot.mode === "fixture" ? "Synthetic fixture data" : "Live observations"], ["Diagnostics", literal(source.diagnostics.length ? source.diagnostics.map(d => `${safe(d.code)}: ${safe(d.message)}`).join("\n") : "None reported")]]]
+      ["Completeness and problems", [["Availability", toned(AVAILABILITY[source.availability], tones.availability)], ["Completeness", toned(coverageLabel(source), tones.coverage)], ["Scope code", literal(safe(source.coverage))], ["Data", snapshot.mode === "fixture" ? "Sample data" : "Live data from this Mac"], ["Diagnostics", literal(source.diagnostics.length ? source.diagnostics.map(d => `${safe(d.code)}: ${safe(d.message)}`).join("\n") : "None reported")]]]
     ];
   }
 
@@ -179,49 +180,49 @@ export function mountEvidence(ui, { client, services, historySection, getState, 
       // gone missing keeps its last evidence but shows no saved or session choice.
       const hidingState = services.processProjection.states.get(record.id);
       const choices = [drawerSavedField(hidingState), drawerSessionField(hidingState)].filter(Boolean);
-      sections[0][1].unshift(["Selected process group", literal(record.id)], ["Grouping", record.confirmed ? "Confirmed process identity" : "Unconfirmed identity; this listener is not grouped with others"], ...choices);
+      sections[0][1].unshift(["Process group ID", literal(record.id)], ["Grouping", record.confirmed ? "Confirmed process" : "Process not confirmed; this listener is listed on its own"], ...choices);
       // The saved name and note of the program, where the page confirmed them on this process. The reported name and the
       // argv[0] label stay below. A selection that left the snapshot keeps the settings it was last shown with.
-      if (record.named) sections[0][1].push(["Friendly name", literal(record.name)], ["Friendly name storage", nameStorageText(names)]);
+      if (record.named) sections[0][1].push(["Friendly name", literal(record.name)], ["Where the name is kept", nameStorageText(names)]);
       if (record.note) sections[0][1].push(["Note", literal(record.note)]);
       // Where a confirmed process has no settings form, the Identity section says why.
       if (record.confirmed && !nameEditor) {
-        const note = selected.missing ? "Unavailable: this process is not in the current snapshot. Saved names lists every entry." : nameEditing(names, "process", record.id).note;
+        const note = selected.missing ? "Not available: this process is not in the latest reading. Saved names lists every entry." : nameEditing(names, "process", record.id).note;
         if (note) sections[0][1].push(["Saved settings", note]);
       }
-      sections.push(["All observed listeners", record.rows.map(row => [row.id, literal(row.address)])]);
+      sections.push(["All listeners", record.rows.map(row => [row.id, literal(row.address)])]);
       for (const row of record.rows.slice(1)) sections.push([`Listener ${row.id}`, [
         ["Record ID", literal(row.id)], ["Address", literal(row.address)], ["Family", safe(row.raw.family)],
         ["Protocol", safe(row.raw.protocol)], ["Reported name", literal(unknown(row.raw.reportedName, row.raw.reportedNameReason))],
-        ["Name provenance", literal(safe(row.raw.reportedNameProvenance))],
-        ["Process ID", literal(unknown(row.raw.processId, row.raw.processReason))], ["Observed", timestamp(row.raw.observedAt, context.now)]
+        ["Name from", literal(safe(row.raw.reportedNameProvenance))],
+        ["Process ID", literal(unknown(row.raw.processId, row.raw.processReason))], ["Last seen", timestamp(row.raw.observedAt, context.now)]
       ]]);
       // One field per listener, labelled with its address; an address that repeats in the group also carries the record ID.
       // A group can leave the snapshot while one of its listeners stays under another group, so only a listener that left too reads as missing.
       const present = selected.missing ? new Set(records(state.snapshot, "services").map(row => row.id)) : null;
       const repeated = address => record.rows.filter(row => row.address === address).length > 1;
-      sections.push(["Retained history", record.rows.map(row => [repeated(row.address) ? `${row.address} · ${row.id}` : row.address,
+      sections.push(["Saved history", record.rows.map(row => [repeated(row.address) ? `${row.address} · ${row.id}` : row.address,
         historySection.trendDetail(row, "listener", selected.missing && !present.has(row.id), state.snapshot)])]);
       return sections;
     }
     const sections = evidenceData(record, selected.snapshot, context);
     // Where a record of a nameable kind has no name form, the Identity section says why.
     if (NAME_FORMS[record.kind] && !nameEditor) {
-      const note = selected.missing ? "Unavailable: this record is not in the current snapshot. Saved names lists every name." : nameEditing(names, NAME_FORMS[record.kind].kind, record.id).note;
-      if (note) sections[0][1].push(["Friendly name editing", note]);
+      const note = selected.missing ? "Not available: this entry is not in the latest reading. Saved names lists every name." : nameEditing(names, NAME_FORMS[record.kind].kind, record.id).note;
+      if (note) sections[0][1].push(["Changing the name", note]);
     }
     if (record.kind === "exposure") {
       const result = trace(selected.snapshot, record, context);
-      sections.push(["Trace assessment", [["Outcome", toned(result.label, result.tone)], ["Evidence state", toned(result.evidenceState, result.evidenceTone)],
+      sections.push(["Route match", [["Outcome", toned(result.label, result.tone)], ["Evidence", toned(result.evidenceState, result.evidenceTone)],
         ["Limits", LIMITS]]]);
       for (const candidate of result.candidates) {
         for (const [title, fields] of evidenceData(candidate, selected.snapshot, context)) {
-          sections.push([`Candidate ${candidate.id}: ${title}`, fields]);
+          sections.push([`Matching listener ${candidate.id}: ${title}`, fields]);
         }
       }
     }
     // The last section of the drawer. Scheduled work has none, and neither have a route's candidates.
-    if (historySection.hasTrendNoun(record.kind)) sections.push(["Retained history", [[`This ${historySection.trendNoun(record.kind)}`, historySection.trendDetail(record, record.kind, selected.missing, state.snapshot)]]]);
+    if (historySection.hasTrendNoun(record.kind)) sections.push(["Saved history", [[`This ${historySection.trendNoun(record.kind)}`, historySection.trendDetail(record, record.kind, selected.missing, state.snapshot)]]]);
     return sections;
   }
 
@@ -324,7 +325,7 @@ export function mountEvidence(ui, { client, services, historySection, getState, 
     text(editor.hint, [nameStorageText(names), editor.scope, editor.kept].filter(Boolean).join(" "));
     const paused = target === null ? editing.note || editingPause(names, state.uncertain)
       : !names.editable ? editingPause(names, state.uncertain)
-        : target.current ? "" : "Saving here needs a fresh observation of this record. Saved names lists every name for renaming and removal.";
+        : target.current ? "" : "Saving here needs a current reading of this entry. In Saved names you can rename or remove every name.";
     editor.pause.hidden = paused === "";
     text(editor.pause, paused);
     text(editor.message, [editor.diverged ? divergedText(editor.shown, editor.kind) : "", editor.note].filter(Boolean).join(" "));
@@ -426,8 +427,8 @@ export function mountEvidence(ui, { client, services, historySection, getState, 
       const latestSource = state?.snapshot?.sources.find(source => source.id === missingRecord.sourceId);
       reasons.push(`${missingSelectionMessage(missingRecord, latestSource, context)} Last received ${timestamp(selected.receivedAt, context.now)}.`);
     }
-    else if (selected.outsideFilter) reasons.push("Selected observation is outside this search.");
-    if (context.uncertain) reasons.push("Last received evidence; current observations unknown.");
+    else if (selected.outsideFilter) reasons.push("This entry does not match the search.");
+    if (context.uncertain) reasons.push("This is the last data received. The current state is unknown.");
     note.hidden = reasons.length === 0;
     text(note, reasons.join(" "));
     // The form is settled before the sections, which say why a record has none.

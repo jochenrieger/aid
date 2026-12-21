@@ -62,7 +62,7 @@ test("the default name prefers the app bundle, falls back to the directory and o
   assert.deepEqual(derived(validateSnapshot(data)), { name: "Example", provenance: "app-bundle", reason: null });
   let naming = routeOf(data).naming;
   assert.deepEqual([naming.title, naming.source, naming.label, naming.configured], ["Example", "app-bundle", `Example (${CONFIGURED})`, CONFIGURED]);
-  assert.match(naming.derived.detail, /app bundle/);
+  assert.match(naming.derived.detail, /name of the app/);
   assert.equal(routeOf(data).name, CONFIGURED, "the record keeps the configured address as its name");
   data.processes[0].displayLabel = "/usr/local/bin/node";
   for (const cwd of ["/", "/Users/alice", "/home/alice", null]) {
@@ -131,7 +131,7 @@ test("the compact process column shortens the label and the directory and keeps 
   const candidateOf = data => trace(data, routeOf(data), context()).candidates[0];
   const data = snapshot();
   assert.deepEqual(processSummary(candidateOf(data), true), { value: "worker-preview · PID 101", meta: "Directory project" });
-  assert.equal(processSummary(candidateOf(data), false).meta, "Last observed · Directory project", "retained evidence says so");
+  assert.equal(processSummary(candidateOf(data), false).meta, "Last seen · Directory project", "retained evidence says so");
   Object.assign(data.processes[0], { displayLabel: APP, cwd: "/Users/alice/dev/site" });
   assert.deepEqual(processSummary(candidateOf(data), true), { value: "Example · PID 101", meta: "Directory site" });
   const [lane] = tracePlot(data, routeOf(data), context()).lanes;
@@ -147,7 +147,7 @@ test("the compact process column shortens the label and the directory and keeps 
     assert.deepEqual(processSummary(candidateOf(data), true), { value, meta }, JSON.stringify(change));
   }
   data.processes[0].identityAuthoritative = false;
-  assert.deepEqual(processSummary(candidateOf(data), true), { value: "Identity unconfirmed", meta: "No process attribution" });
+  assert.deepEqual(processSummary(candidateOf(data), true), { value: "Process not confirmed", meta: "Process unknown" });
 });
 
 test("a saved name wins over the derived one, says who gave it and keeps the configured address", () => {
@@ -158,13 +158,13 @@ test("a saved name wins over the derived one, says who gave it and keeps the con
   const route = routeOf(data, context(), names), naming = route.naming;
   assert.deepEqual([naming.title, naming.source, naming.dated, naming.configured, naming.label], ["Blog preview", "saved", false, CONFIGURED, `Blog preview (${CONFIGURED})`]);
   assert.match(naming.indicator, /^Named by you/);
-  assert.match(naming.provenance, /not an observation/);
+  assert.match(naming.provenance, /A name you gave/);
   assert.deepEqual([naming.derived.name, naming.derived.provenance], ["project", "working-directory"], "the default is still stated beside the name");
   assert.deepEqual([route.name, route.address, route.raw], [CONFIGURED, "http://127.0.0.1:4317", data.exposures[0]], "host, port, mount and target stay as configured");
   assert.equal(routeOf(data).naming.title, "project", "without saved names the default heads the route");
   assert.deepEqual(data, original, "a name never changes the snapshot");
   // The identity the list states for the route is its reported configuration.
-  assert.deepEqual(routeIdentity(proofOf(data.exposures[0])), { title: CONFIGURED, detail: "Target http://127.0.0.1:4317 · Configured tailnet exposure · node scope · HTTPS" });
+  assert.deepEqual(routeIdentity(proofOf(data.exposures[0])), { title: CONFIGURED, detail: "Target http://127.0.0.1:4317 · Configured access: tailnet only · node scope · HTTPS" });
 });
 
 test("a name is shown only on the exact configured route and never by a port, a host or an ID alone", () => {
@@ -213,8 +213,8 @@ test("a name on dated route evidence says so, offers no edit there, and outlives
     const names = project(view, data, ctx);
     const naming = routeOf(data, ctx, names).naming;
     assert.deepEqual([naming.title, naming.source, naming.dated, naming.derived.name], ["Blog preview", "saved", true, null]);
-    assert.match(naming.indicator, /last observed/);
-    assert.match(naming.provenance, /last observed/);
+    assert.match(naming.indicator, /last seen/);
+    assert.match(naming.provenance, /last seen/);
     // The service's answer was current when it was given; this page's own evidence is not, so the record is no target.
     assert.equal(names.target("route", id).current, false);
   }

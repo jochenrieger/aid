@@ -1,8 +1,13 @@
 // Pure transport and presentation rules. No browser state, credentials or logging.
-export const SOURCE_NAMES = { native: "Native listeners", tailscale: "Tailscale", ddev: "DDEV", containers: "Containers", "launchd-definitions": "Scheduled definitions", "launchd-runtime": "Caller runtime", "launchd-disabled": "GUI overrides" };
+export const SOURCE_NAMES = { native: "Listening processes", tailscale: "Tailscale", ddev: "DDEV", containers: "Containers", "launchd-definitions": "Scheduled job files", "launchd-runtime": "Scheduled job status", "launchd-disabled": "Scheduled job on/off state" };
+// The icon of each source. Every source in SOURCE_NAMES has one.
+export const SOURCE_ICONS = {
+  native: "cpu", tailscale: "route", ddev: "folder", containers: "cube",
+  "launchd-definitions": "calendar", "launchd-runtime": "terminal", "launchd-disabled": "toggle"
+};
 export const AVAILABILITY = {
-  initializing: "Initializing", ok: "OK", partial: "Partial", unavailable: "Unavailable",
-  unsupported: "Unsupported", "out-of-scope": "Out of scope"
+  initializing: "Waiting", ok: "OK", partial: "Partial", unavailable: "Unavailable",
+  unsupported: "Not supported", "out-of-scope": "Not covered"
 };
 const FRESHNESS = ["unknown", "fresh", "stale"];
 const OUTCOMES = ["matched", "no-compatible-listener-observed", "indeterminate", "unsupported"];
@@ -88,29 +93,29 @@ const containerFields = {
   ports: v => Array.isArray(v) && v.length <= 256 && v.every(value => row(value, containerPortFields))
 };
 export const DEFINITION_ISSUES = Object.freeze({
-  "definition-binary-unsupported": "Binary definition could not be parsed",
-  "definition-calendar-invalid": "Calendar declaration is invalid",
-  "definition-calendar-limit": "Calendar entry limit reached",
-  "definition-canceled": "Observation was canceled",
-  "definition-depth-limit": "Definition nesting limit reached",
-  "definition-disabled-invalid": "Loading default is invalid",
-  "definition-duplicate-key": "Definition contains duplicate keys",
-  "definition-file-limit": "Definition byte limit reached",
-  "definition-keep-alive-invalid": "KeepAlive declaration is invalid",
-  "definition-keep-alive-omitted": "Other KeepAlive condition kinds were omitted",
-  "definition-label-invalid": "Definition label is missing or invalid",
-  "definition-malformed": "Definition could not be parsed",
-  "definition-network-state-unimplemented": "NetworkState is declared but is not implemented by launchd",
-  "definition-run-at-load-invalid": "RunAtLoad declaration is invalid",
-  "definition-start-interval-invalid": "Interval declaration is invalid",
-  "definition-token-limit": "Definition structure limit reached",
-  "definition-file-unavailable": "Candidate definition could not be read",
-  "definition-file-not-regular": "Candidate is not a regular definition file",
-  "definition-file-changed": "Candidate changed during observation",
-  "definition-total-byte-limit": "Total definition byte limit reached",
-  "definition-file-byte-limit": "Definition byte limit reached",
-  "definition-label-ambiguous": "More than one definition declares this label",
-  "definition-filename-invalid": "Candidate basename is outside the supported format"
+  "definition-binary-unsupported": "The file is a binary property list, which AID does not read",
+  "definition-calendar-invalid": "The calendar schedule is invalid",
+  "definition-calendar-limit": "The file has more calendar entries than AID reads",
+  "definition-canceled": "Reading was canceled",
+  "definition-depth-limit": "The file is nested too deeply for AID to read",
+  "definition-disabled-invalid": "The Disabled key is invalid",
+  "definition-duplicate-key": "The file repeats a key",
+  "definition-file-limit": "The file is larger than AID reads",
+  "definition-keep-alive-invalid": "The KeepAlive setting is invalid",
+  "definition-keep-alive-omitted": "Some KeepAlive conditions are not shown",
+  "definition-label-invalid": "The job label is missing or invalid",
+  "definition-malformed": "The job file could not be read as a property list",
+  "definition-network-state-unimplemented": "NetworkState is set, but macOS does not implement it",
+  "definition-run-at-load-invalid": "The RunAtLoad setting is invalid",
+  "definition-start-interval-invalid": "The interval is invalid",
+  "definition-token-limit": "The file has more entries than AID reads",
+  "definition-file-unavailable": "The file could not be read",
+  "definition-file-not-regular": "This is not a regular file",
+  "definition-file-changed": "The file changed while AID read it",
+  "definition-total-byte-limit": "All job files together are larger than AID reads",
+  "definition-file-byte-limit": "The file is larger than AID reads",
+  "definition-label-ambiguous": "More than one job file uses this label",
+  "definition-filename-invalid": "The filename is not supported"
 });
 const unique = values => new Set(values).size === values.length;
 const exactRow = (value, fields) => row(value, fields) && Object.keys(value).length === Object.keys(fields).length;
@@ -339,12 +344,12 @@ export function effectiveFreshness(source, context) {
 }
 export function freshnessLabel(source, context) {
   if (context.uncertain) return `Unknown: not refreshed since ${absolute(context.receivedAt)}`;
-  return { unknown: "Unknown", fresh: "Fresh", stale: "Stale" }[effectiveFreshness(source, context)];
+  return { unknown: "Unknown", fresh: "Current", stale: "Stale" }[effectiveFreshness(source, context)];
 }
 export function coverageLabel(source) {
-  if (source.availability === "ok" && source.complete) return `Complete for ${safe(source.coverage)}`;
-  if (source.availability === "partial" && !source.complete) return `Partial for ${safe(source.coverage)}`;
-  return "Coverage unknown";
+  if (source.availability === "ok" && source.complete) return "Complete";
+  if (source.availability === "partial" && !source.complete) return "Partial";
+  return "Completeness unknown";
 }
 export function observationKnown(source) { return source?.observationTime !== null && source?.observationTime !== undefined; }
 export function isSourceDisabledInSettings(source) {
@@ -353,17 +358,17 @@ export function isSourceDisabledInSettings(source) {
 export function sourceMessage(source, mode, type, context = null) {
   const name = SOURCE_NAMES[source.id];
   if (isSourceDisabledInSettings(source)) return `${name}: Disabled in Settings`;
-  if (mode === "live" && source.id === "ddev" && source.availability === "unsupported") return "DDEV is not observed on this system.";
-  if (source.availability === "initializing") return `${name}: Waiting for the first observation`;
-  if (source.availability === "unavailable") return `${name} is unavailable`;
-  if (source.availability === "unsupported") return `${name}: Unsupported`;
-  if (source.availability === "out-of-scope") return `${name}: Out of scope`;
-  if (source.availability === "partial") return `${name}: Some observations may be missing`;
-  if (!observationKnown(source)) return `${name}: Waiting for the first observation`;
-  if (!source.complete) return `${name}: Coverage unknown; observations may be missing`;
-  const empty = type === "listeners" ? `No listeners observed in ${safe(source.coverage)} scope.` : type === "routes" ? "No Serve routes configured" : type === "containers" ? "No containers reported by the verified local engine" : type === "definitions" ? "No candidate files observed in the current user's LaunchAgents scope. This does not establish loaded jobs elsewhere." : "No projects registered";
+  if (mode === "live" && source.id === "ddev" && source.availability === "unsupported") return "AID does not read DDEV on this Mac.";
+  if (source.availability === "initializing") return `${name}: Waiting for the first reading`;
+  if (source.availability === "unavailable") return `${name}: Could not be read`;
+  if (source.availability === "unsupported") return `${name}: Not supported`;
+  if (source.availability === "out-of-scope") return `${name}: Not covered`;
+  if (source.availability === "partial") return `${name}: Some entries may be missing`;
+  if (!observationKnown(source)) return `${name}: Waiting for the first reading`;
+  if (!source.complete) return `${name}: AID cannot tell whether this list is complete`;
+  const empty = type === "listeners" ? "No listening processes found for your account." : type === "routes" ? "No Tailscale Serve routes configured" : type === "containers" ? "The container engine reports no containers" : type === "definitions" ? "No job files found in ~/Library/LaunchAgents. Jobs defined elsewhere are not listed here." : "No DDEV projects registered";
   const fresh = context ? effectiveFreshness(source, context) : source.freshness;
-  return !context?.uncertain && fresh !== "fresh" ? `Last observation (${fresh}): ${empty}` : empty;
+  return !context?.uncertain && fresh !== "fresh" ? `Last reading (${fresh}): ${empty}` : empty;
 }
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 // One spelling of a host and of a host with its port for displayed and copied
@@ -456,7 +461,7 @@ export function containerStatus(record, snapshot, context) {
 // An observed listener is presence and is stated as that.
 export function listenerStatus(record, snapshot, context) {
   const tone = recordTone(record, snapshot, context);
-  return { label: tone === "ok" ? "Listener observed" : "Last observed", tone };
+  return { label: tone === "ok" ? "Listening" : "Last seen", tone };
 }
 // The listener count of a process stands for all its listeners, which only a
 // complete observation supports: a fresh partial one keeps each listener's
@@ -472,6 +477,20 @@ const PROJECT_REASONS = {
   "project-directory-missing": "Directory missing", "config-missing": "Configuration missing",
   "engine-unavailable": "Unknown: engine not available"
 };
+// Why a live state could not be determined. The code itself stays in the evidence.
+const PROJECT_UNDECIDED = {
+  "engine-unavailable": "The container engine did not answer.",
+  "container-state-unmapped": "A container is in a state that DDEV's rules do not cover.",
+  "container-duplicate": "More than one container claims the same role.",
+  "health-unavailable": "The container engine did not report the health of a running container.",
+  "db-omission-undetermined": "There is no database container, and AID cannot tell whether the project leaves it out on purpose.",
+  "identity-conflict": "More than one project uses the same name or folder.",
+  "global-overrides-unsupported": "DDEV has global override files, which AID does not read.",
+  "global-directory-incomplete": "AID could not read DDEV's global settings completely.",
+  "global-directory-unavailable": "AID could not read DDEV's global settings.",
+  "global-directory-changed": "DDEV's global settings changed while AID read them."
+};
+export const projectUndecided = project => project.state === "unknown" && Object.hasOwn(PROJECT_UNDECIDED, project.stateReason) ? PROJECT_UNDECIDED[project.stateReason] : "";
 export function projectDerived(project) {
   return ["derived-registry-engine", "registry-only", "engine-only"].includes(project.coverage);
 }
@@ -479,21 +498,21 @@ export function projectState(project) {
   const labels = { running: "Running", paused: "Paused", stopped: "Stopped" };
   if (Object.hasOwn(labels, project.state)) return labels[project.state];
   if (string(project.stateReason) && project.stateReason !== "") {
-    return Object.hasOwn(PROJECT_REASONS, project.stateReason) ? PROJECT_REASONS[project.stateReason] : `Unknown: not decided (${safe(project.stateReason)})`;
+    return Object.hasOwn(PROJECT_REASONS, project.stateReason) ? PROJECT_REASONS[project.stateReason] : "Unknown: could not be determined";
   }
-  return `Unrecognised state (${safe(project.reportedState || project.state)})`;
+  return `Unknown state (${safe(project.reportedState || project.state)})`;
 }
 export function missingSelectionMessage(record, source = null, context = null) {
   if (record.kind === "definition") {
     const eligible = source?.availability === "ok" && source.complete && context && effectiveFreshness(source, context) === "fresh";
     return source?.availability === "partial" || source?.availability === "ok" && !source.complete
-      ? "Not included in this partial observation. Current definition presence is unknown. Retaining the dated evidence until closed."
-      : eligible ? "Not included in the current complete definitions observation. This does not establish loaded jobs elsewhere. Retaining the dated evidence until closed."
-        : "Current definition presence is unknown. Retaining the dated evidence until closed.";
+      ? "Not in the latest reading, which was incomplete, so the job file may still be there. The older evidence stays here until you close it."
+      : eligible ? "The job file is not in the current complete reading. A job loaded from elsewhere may still exist. The older evidence stays here until you close it."
+        : "AID cannot tell whether the job file is still there. The older evidence stays here until you close it.";
   }
   return record.kind === "listener" && record.raw.processId === null
-    ? "Ownership unconfirmed; this observation ID is not stable across scans. Retaining the dated evidence until closed."
-    : "No longer in the current snapshot. Retaining the dated evidence until closed.";
+    ? "AID could not confirm which process owns this port, so it cannot follow it from one reading to the next. The older evidence stays here until you close it."
+    : "No longer in the latest reading. The older evidence stays here until you close it.";
 }
 // A row may drop its repeated identity only directly below a shown row of the
 // same confirmed process that displays the same name and meta.
@@ -509,18 +528,18 @@ export function exposurePresentation(exposure) {
     mount: field(exposure.mount), listenerMode: field(exposure.listenerMode, true),
     targetType: field(exposure.targetType, true), target: field(exposure.target),
     scope: field(exposure.scope, true), scopeId: field(exposure.scopeId),
-    support: exposure.supported ? "Supported for this slice" : `Unsupported (${safe(reason)})`
+    support: exposure.supported ? "Supported" : `Unsupported (${safe(reason)})`
   };
   result.name = exposure.host && exposure.port && exposure.mount
     ? `${result.host}:${result.port}${result.mount}`
     : `Host ${result.host} · Port ${result.port} · Mount ${result.mount}`;
   const mode = exposure.listenerMode && exposure.listenerMode !== "unknown" ? result.listenerMode.toUpperCase() : result.listenerMode;
-  result.meta = `Configured ${exposure.funnel === true ? "public" : exposure.funnel === false ? "tailnet" : "unknown"} exposure · ${result.scope} scope · ${mode}`;
+  result.meta = `Configured access: ${exposure.funnel === true ? "public" : exposure.funnel === false ? "tailnet only" : "unknown"} · ${result.scope} scope · ${mode}`;
   return result;
 }
 export function correlationPresentation(correlation, snapshot, context) {
-  if (!correlation) return { label: "Indeterminate", detail: "No correlation evidence supplied", current: false };
-  const labels = { matched: "Compatible listener observed", "no-compatible-listener-observed": "No compatible listener observed", indeterminate: "Indeterminate", unsupported: "Unsupported" };
+  if (!correlation) return { label: "Match unclear", detail: "No match information", current: false };
+  const labels = { matched: "Matching listener found", "no-compatible-listener-observed": "No matching listener found", indeterminate: "Match unclear", unsupported: "Not supported" };
   const sources = new Map(snapshot.sources.map(v => [v.id, v]));
   const complete = ["native", "tailscale"].every(id => {
     const s = sources.get(id);
@@ -529,9 +548,9 @@ export function correlationPresentation(correlation, snapshot, context) {
       e && e.freshness === "fresh" && e.generation === s.observationGeneration && e.observedAt === s.observationTime;
   });
   if ((correlation.outcome === "matched" || correlation.outcome === "no-compatible-listener-observed") && !complete) {
-    return { label: `Last known observation: ${labels[correlation.outcome]}`, detail: "Current correlation indeterminate", current: false };
+    return { label: `Last known: ${labels[correlation.outcome]}`, detail: "Current match unknown", current: false };
   }
-  if (context.uncertain) return { label: `Last received: ${labels[correlation.outcome]}`, detail: "Current correlation indeterminate", current: false };
+  if (context.uncertain) return { label: `Last received: ${labels[correlation.outcome]}`, detail: "Current match unknown", current: false };
   return { label: labels[correlation.outcome], detail: safe(correlation.explanation), current: complete };
 }
 // The working directory of a listener's process tells where a local server was
@@ -563,14 +582,14 @@ export function containerHealth(container) {
 }
 export function containerPort(mapping) {
   const privatePort = `${mapping.privatePort}/${mapping.protocol.toUpperCase()}`;
-  if (mapping.publicPort === null) return `${privatePort} · Container port only`;
-  const bind = mapping.bindAddress === null ? "Unknown bind address" : bracketHost(mapping.bindAddress, mapping.bindAddress.includes(":"));
+  if (mapping.publicPort === null) return `${privatePort} · Not published`;
+  const bind = mapping.bindAddress === null ? "Unknown address" : bracketHost(mapping.bindAddress, mapping.bindAddress.includes(":"));
   return `${bind}:${mapping.publicPort} → ${privatePort} · Published`;
 }
 export function containerPortsMessage(container, source, context) {
   if (container.ports.length) return container.ports.map(containerPort).join("\n");
   return source.availability === "ok" && source.complete && effectiveFreshness(source, context) === "fresh"
-    ? "No port mappings reported" : "Port coverage unknown; no valid port entries in this observation";
+    ? "No port mappings reported" : "Ports unknown: no usable port entries in this reading";
 }
 const unreadableDefinitionIssues = new Set([
   "definition-binary-unsupported", "definition-canceled", "definition-depth-limit", "definition-duplicate-key",
@@ -578,46 +597,46 @@ const unreadableDefinitionIssues = new Set([
   "definition-file-not-regular", "definition-file-changed", "definition-total-byte-limit", "definition-file-byte-limit"
 ]);
 function absentDeclaration(definition, fieldIssues) {
-  if (definition.definitionPresent === null || definition.issues.some(code => unreadableDefinitionIssues.has(code))) return "Unknown: declarations could not be read";
-  return definition.issues.some(code => fieldIssues.includes(code)) ? "Unknown: supplied declaration is invalid" : "Not specified";
+  if (definition.definitionPresent === null || definition.issues.some(code => unreadableDefinitionIssues.has(code))) return "Unknown: the job file could not be read";
+  return definition.issues.some(code => fieldIssues.includes(code)) ? "Unknown: the setting is invalid" : "Not specified";
 }
 export function definitionCurrent(definition, source, context) {
   return ["ok", "partial"].includes(source.availability) && effectiveFreshness(source, context) === "fresh" &&
     definition.observedAt === source.observationTime;
 }
 export function definitionPresence(definition, source, context) {
-  if (definition.definitionPresent === null) return "Presence unknown";
+  if (definition.definitionPresent === null) return "Unknown whether the file is there";
   const current = definitionCurrent(definition, source, context);
-  return current ? definition.parseStatus === "empty-dictionary" ? "File read" : "Definition read" : "Last read; current presence unknown";
+  return current ? definition.parseStatus === "empty-dictionary" ? "File read" : "Job file read" : "Read earlier; unknown whether it is still there";
 }
 export function definitionPresentation(definition) {
-  const boolean = (value, codes) => value === null ? absentDeclaration(definition, codes) : value ? "Yes, as declared" : "No, as declared";
+  const boolean = (value, codes) => value === null ? absentDeclaration(definition, codes) : value ? "Yes, as set in the job file" : "No, as set in the job file";
   const interval = definition.startInterval === null ? absentDeclaration(definition, ["definition-start-interval-invalid"])
-    : `Every ${definition.startInterval} ${definition.startInterval === 1 ? "second" : "seconds"}, as declared`;
+    : `Every ${definition.startInterval} ${definition.startInterval === 1 ? "second" : "seconds"}`;
   const calendar = definition.startCalendarInterval === null ? absentDeclaration(definition, ["definition-calendar-invalid", "definition-calendar-limit"])
     : definition.startCalendarInterval.length ? definition.startCalendarInterval.map((entry, index) =>
       `Entry ${index + 1}: ${Object.keys(calendarFields).map(key => `${key[0].toUpperCase() + key.slice(1)} ${entry[key] === null ? "any (wildcard)" : entry[key]}`).join(" · ")}`).join("\n")
-      : "No calendar entries declared";
+      : "No calendar entries";
   const kinds = {
-    SuccessfulExit: "Successful-exit condition", Crashed: "Crash condition", PathState: "Path-state condition",
-    OtherJobEnabled: "Other-job-enabled condition", NetworkState: "Network-state condition (unimplemented)"
+    SuccessfulExit: "Last exit was successful", Crashed: "Job crashed", PathState: "A path exists",
+    OtherJobEnabled: "Another job is enabled", NetworkState: "Network state (not implemented by macOS)"
   };
   const keepAlive = definition.keepAlive;
   const keepAliveLabel = keepAlive === null ? absentDeclaration(definition, ["definition-keep-alive-invalid"])
     : keepAlive.kind === "boolean" ? boolean(keepAlive.value, [])
-      : `${keepAlive.conditions.length ? `Conditions declared: ${keepAlive.conditions.map(kind => kinds[kind]).join(", ")}` : "No recognized condition kinds declared"}. Condition values are omitted.${keepAlive.omitted ? " Other condition kinds are omitted." : ""}`;
+      : `${keepAlive.conditions.length ? `Conditions: ${keepAlive.conditions.map(kind => kinds[kind]).join(", ")}` : "No known conditions"}. Their values are not shown.${keepAlive.omitted ? " Other conditions are not shown." : ""}`;
   const timers = [];
   if (definition.startInterval !== null) timers.push(interval);
-  if (definition.startCalendarInterval !== null) timers.push(`${definition.startCalendarInterval.length} calendar ${definition.startCalendarInterval.length === 1 ? "entry" : "entries"} declared`);
+  if (definition.startCalendarInterval !== null) timers.push(`${definition.startCalendarInterval.length} calendar ${definition.startCalendarInterval.length === 1 ? "entry" : "entries"}`);
   const summary = timers.length ? timers.join("\n")
     : absentDeclaration(definition, ["definition-start-interval-invalid", "definition-calendar-invalid", "definition-calendar-limit"]).startsWith("Unknown")
-      ? "Timer declarations unknown" : "No listed interval or calendar timer";
+      ? "Schedule unknown" : "No interval or calendar schedule";
   return {
     disabled: boolean(definition.disabled, ["definition-disabled-invalid"]), interval, calendar,
     runAtLoad: boolean(definition.runAtLoad, ["definition-run-at-load-invalid"]), keepAlive: keepAliveLabel, summary,
-    loaded: "Unknown: loaded jobs are not observed", runtimePID: "Unknown: runtime is not observed",
-    effectiveEnabled: "Unknown: caller runtime and GUI overrides do not establish composite enablement",
-    nextRun: "Unknown: declarations do not report future execution"
+    loaded: "Unknown: AID does not read loaded jobs", runtimePID: "Unknown: the job status was not read",
+    effectiveEnabled: "Unknown: the job status and on/off state do not settle this",
+    nextRun: "Unknown: the job file does not say when it runs next"
   };
 }
 // Exact names are associated only within the captured definitions scope and
@@ -640,39 +659,39 @@ export function scheduledObservation(definition, snapshot, context) {
   const disabled = observation("launchdDisabled", "launchd-disabled", row => ["enabled", "disabled"].includes(row.overrideState));
   runtime.current &&= runtime.row.listed !== null;
   disabled.current &&= disabled.row.overrideState !== "unknown";
-  const runtimeValue = row => row?.listed === true ? row.pid === null ? "Listed; no PID reported in caller context" : `PID ${row.pid} reported in caller context`
-    : row?.listed === false ? "Not listed in caller context" : "No runtime tuple reported";
-  const overrideValue = row => row?.overrideState === "disabled" ? `Disabled override in GUI domain (UID ${row.uid})`
-    : row?.overrideState === "enabled" ? `Enabled override in GUI domain (UID ${row.uid})`
-      : row?.overrideState === "not-reported" ? `No explicit override reported in GUI domain (UID ${row.uid})` : "No GUI override observation";
-  const historical = (item, format) => item.row ? `${item.current ? "" : "Last observed: "}${format(item.row)}` : "No observation available";
+  const runtimeValue = row => row?.listed === true ? row.pid === null ? "Listed by launchctl, no process ID" : `PID ${row.pid} reported by launchctl`
+    : row?.listed === false ? "Not listed by launchctl" : "No status reported";
+  const overrideValue = row => row?.overrideState === "disabled" ? `Disabled in macOS (user ID ${row.uid})`
+    : row?.overrideState === "enabled" ? `Enabled in macOS (user ID ${row.uid})`
+      : row?.overrideState === "not-reported" ? `No on/off setting in macOS (user ID ${row.uid})` : "On/off state not read";
+  const historical = (item, format) => item.row ? `${item.current ? "" : "Last seen: "}${format(item.row)}` : "Not read";
   const empty = definition.parseStatus === "empty-dictionary";
   const readCurrent = definitionCurrent(definition, definitions, context);
-  const classification = empty ? "Empty dictionary; no job definition" : definition.parseStatus === "unparsed" ? "Definition could not be parsed"
-    : definition.label === null ? "Definition label is missing or invalid" : definition.issues.length ? "Parsed with definition issues" : "Parsed definition";
-  const captions = [empty ? `${readCurrent ? "" : "Last read: "}Empty dictionary · no job definition` : runtime.current ? runtimeValue(runtime.row) : "Runtime unknown"];
+  const classification = empty ? "Empty file; no job" : definition.parseStatus === "unparsed" ? "The job file could not be read as a property list"
+    : definition.label === null ? "The job label is missing or invalid" : definition.issues.length ? "Read, with problems in the file" : "Read";
+  const captions = [empty ? `${readCurrent ? "" : "Last read: "}Empty file · no job` : runtime.current ? runtimeValue(runtime.row) : "Status unknown"];
   if (!empty && disabled.current) captions.push(overrideValue(disabled.row));
-  if (definition.issues.length) captions.push("Definition issues");
+  if (definition.issues.length) captions.push("Problems in the job file");
   // The row's badges. The first states the current caller-context report and
   // nothing else: a PID is reported activity, a listed label without one is
   // not disabled, and a last exit decides nothing. The second exists only for
   // a current explicit GUI override and is never merged with the first: an
   // enabled override is green for the override alone, never for the job.
-  const status = empty ? { label: `${readCurrent ? "" : "Last read: "}No job definition`, tone: readCurrent ? "off" : "unknown" }
-    : !runtime.current ? { label: "Runtime unknown", tone: "unknown" }
-      : runtime.row.listed === false ? { label: "Not listed (caller context)", tone: "off" }
-        : runtime.row.pid === null ? { label: "Listed, no PID", tone: "present" } : { label: "Running (caller context)", tone: "ok" };
+  const status = empty ? { label: `${readCurrent ? "" : "Last read: "}No job`, tone: readCurrent ? "off" : "unknown" }
+    : !runtime.current ? { label: "Status unknown", tone: "unknown" }
+      : runtime.row.listed === false ? { label: "Not listed (launchctl)", tone: "off" }
+        : runtime.row.pid === null ? { label: "Listed, no process ID", tone: "present" } : { label: "Running (launchctl)", tone: "ok" };
   const explicit = !empty && disabled.current && ["enabled", "disabled"].includes(disabled.row.overrideState);
   const overrideTone = empty ? status.tone : !disabled.current ? "unknown" : disabled.row.overrideState === "enabled" ? "ok" : "off";
-  const gui = explicit ? { label: `GUI: ${disabled.row.overrideState}`, tone: overrideTone } : null;
+  const gui = explicit ? { label: `macOS: ${disabled.row.overrideState}`, tone: overrideTone } : null;
   return {
     runtime, disabled, status, gui, overrideTone, classification: `${readCurrent ? "" : "Last read: "}${classification}`, caption: captions.join(" · "),
-    loaded: empty ? "Not applicable: no job definition" : runtime.current ? runtimeValue(runtime.row) : "Unknown: no current matching caller-context observation",
-    runtimePID: runtime.current ? runtime.row.pid === null ? "No running PID reported" : String(runtime.row.pid) : "Unknown",
+    loaded: empty ? "Not applicable: the file defines no job" : runtime.current ? runtimeValue(runtime.row) : "Unknown: no current status for this job",
+    runtimePID: runtime.current ? runtime.row.pid === null ? "No running process reported" : String(runtime.row.pid) : "Unknown",
     runtimeEvidence: historical(runtime, runtimeValue), overrideEvidence: historical(disabled, overrideValue),
-    override: empty ? "Not applicable: no job definition" : disabled.current ? overrideValue(disabled.row) : "Unknown: no current matching GUI observation",
-    lastExit: runtime.row?.lastExit === null || !runtime.row ? "No last-exit value available" :
-      `${runtime.row.lastExit < 0 ? `Signal ${-runtime.row.lastExit} (${runtime.row.lastExit})` : runtime.row.lastExit} as last reported; exit time is not supplied${runtime.current ? "" : " (dated runtime evidence)"}`
+    override: empty ? "Not applicable: the file defines no job" : disabled.current ? overrideValue(disabled.row) : "Unknown: no current on/off state for this job",
+    lastExit: runtime.row?.lastExit === null || !runtime.row ? "No last exit reported" :
+      `${runtime.row.lastExit < 0 ? `Signal ${-runtime.row.lastExit} (${runtime.row.lastExit})` : runtime.row.lastExit}, as launchctl last reported it; the time is not known${runtime.current ? "" : " (older reading)"}`
   };
 }
 export function definitionIssueLabels(record) {
@@ -685,7 +704,7 @@ export function records(snapshot, view) {
     const labels = new Map();
     for (const definition of snapshot.launchdDefinitions) if (definition.label !== null) labels.set(definition.label, (labels.get(definition.label) || 0) + 1);
     return snapshot.launchdDefinitions.map(definition => {
-      const name = safe(definition.label ?? definition.fileName ?? "Unidentified definition candidate");
+      const name = safe(definition.label ?? definition.fileName ?? "Unidentified job file");
       const ambiguous = definition.issues.includes("definition-label-ambiguous") || definition.label !== null && labels.get(definition.label) > 1;
       const presentation = definitionPresentation(definition);
       const record = { id: definition.id, kind: "definition", sourceId: definition.sourceId, raw: definition, name, ambiguous };
@@ -719,7 +738,7 @@ export function records(snapshot, view) {
   const listeners = snapshot.listeners.map(listener => {
     const process = processes.get(listener.processId);
     const name = listener.reportedName ? safe(listener.reportedName) : process?.identityAuthoritative && process.displayLabel ? safe(process.displayLabel) : "Unknown";
-    const meta = process ? `PID ${process.pid}${process.identityAuthoritative ? "" : " · Identity unconfirmed"}` : "Ownership unknown";
+    const meta = process ? `PID ${process.pid}${process.identityAuthoritative ? "" : " · Process not confirmed"}` : "Owner unknown";
     const location = address(listener);
     const directory = workingDirectory(process);
     return { id: listener.id, kind: "listener", sourceId: listener.sourceId, raw: listener, process, name, address: location, meta, directory, search: `${name} ${location} ${meta} ${directory}`.toLowerCase() };
@@ -745,15 +764,15 @@ export function countLabel(snapshot, view, all, shown, query, uncertain) {
       const visible = shown.filter(v => v.kind === "listener");
       const processes = new Set(listeners.filter(v => v.process?.identityAuthoritative).map(v => v.process.id));
       const n = hasFilter ? `${visible.length} of ${listeners.length}` : String(listeners.length);
-      parts.push(`${n} observed ${listeners.length === 1 ? "listener" : "listeners"} across ${processes.size} identified ${processes.size === 1 ? "process" : "processes"}`);
+      parts.push(`${n} ${listeners.length === 1 ? "listener" : "listeners"} across ${processes.size} identified ${processes.size === 1 ? "process" : "processes"}`);
     }
     if (observationKnown(snapshot.sources.find(v => v.id === "ddev"))) {
       const n = all.filter(v => v.kind === "project").length;
       const visible = shown.filter(v => v.kind === "project").length;
-      parts.push(`${hasFilter ? `${visible} of ${n}` : n} observed DDEV ${n === 1 ? "project" : "projects"}`);
+      parts.push(`${hasFilter ? `${visible} of ${n}` : n} DDEV ${n === 1 ? "project" : "projects"}`);
     }
   } else if (observationKnown(snapshot.sources.find(v => v.id === "tailscale"))) {
-    parts.push(`${hasFilter ? `${shown.length} of ${all.length}` : all.length} observed ${all.length === 1 ? "route" : "routes"}`);
+    parts.push(`${hasFilter ? `${shown.length} of ${all.length}` : all.length} ${all.length === 1 ? "route" : "routes"}`);
   }
-  return parts.length ? prefix + parts.join(" · ") : "Counts unknown until sources are observed";
+  return parts.length ? prefix + parts.join(" · ") : "Counts appear after the first reading";
 }

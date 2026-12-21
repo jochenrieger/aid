@@ -30,12 +30,12 @@ type object = map[string]any
 // metadata older than StaleAfter is offline with the last-good data.
 func (p projection) connection(now time.Time) Connection {
 	if p.attemptFailed {
-		return Connection{State: "offline", Message: "The catalogue collector failed. Showing its last-good metadata; Reload reads the saved copy."}
+		return Connection{State: "offline", Message: "The last update of the project list failed. Showing the last good list."}
 	}
 	if now.Sub(p.metadataAt) > StaleAfter {
-		return Connection{State: "offline", Message: "Metadata has not advanced for over 15 minutes. The catalogue collector may be stopped. Reload reads the saved copy."}
+		return Connection{State: "offline", Message: "The project list has not been updated for over 15 minutes. Its source may have stopped."}
 	}
-	return Connection{State: "connected", Message: "Catalogue metadata is current. Reload reads the saved copy."}
+	return Connection{State: "connected", Message: "The saved project list is current."}
 }
 
 // timestamp reads the ISO forms the former host's date parser took: with an

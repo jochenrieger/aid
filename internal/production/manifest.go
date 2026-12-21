@@ -70,6 +70,10 @@ var collectorFiles = []string{"agent-artifacts", "agent_artifacts.py", "report.h
 var coreBinaries = []string{"aid", "dashboard", "aid-control"}
 var nativeBinaries = []string{"aid", "dashboard", "aid-control", "agent-artifacts"}
 
+// licenseFiles travel with an exported bundle. The manifest does not list them
+// and installation does not copy them.
+var licenseFiles = []string{"LICENSE", "THIRD_PARTY_LICENSES"}
+
 func (m Manifest) nativeArtifacts() bool {
 	for _, file := range m.Files {
 		if file.Path == "bin/agent-artifacts" {

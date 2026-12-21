@@ -64,7 +64,7 @@ export function previewErrorLabel(errorCode, status) {
   if (errorCode === 'preview-changed' || status === 409) return 'File changed since last scan. Rescan to preview.';
   if (errorCode === 'preview-too-large' || status === 413) return 'Preview skipped: file exceeds preview size limit.';
   if (errorCode === 'preview-binary' || errorCode === 'preview-unsupported' || status === 415) return 'Preview not shown for this file type.';
-  if (errorCode === 'preview-not-found' || status === 404) return 'Preview unavailable for this member.';
+  if (errorCode === 'preview-not-found' || status === 404) return 'Preview unavailable for this file.';
   if (errorCode === 'timeout') return 'Preview timed out.';
   return 'Preview unavailable.';
 }
@@ -449,7 +449,7 @@ export function renderMemberList(container, bundle, { session }) {
   let query = '';
 
   const head = el('div', null, 'artifact-section-head');
-  head.append(el('h4', 'Members'));
+  head.append(el('h4', 'Files'));
   const summary = el('span', '', 'artifact-muted');
   head.append(summary);
   section.append(head);
@@ -459,8 +459,8 @@ export function renderMemberList(container, bundle, { session }) {
     const filterWrap = el('div', null, 'artifact-member-filter-wrap');
     filterInput = el('input', null, 'artifact-member-filter');
     filterInput.type = 'search';
-    filterInput.placeholder = 'Filter indexed members';
-    filterInput.setAttribute('aria-label', 'Filter indexed members');
+    filterInput.placeholder = 'Filter files';
+    filterInput.setAttribute('aria-label', 'Filter files');
     filterInput.autocomplete = 'off';
     filterInput.spellcheck = false;
     filterWrap.append(filterInput);
@@ -488,7 +488,7 @@ export function renderMemberList(container, bundle, { session }) {
     const box = existing || el('div', null, 'artifact-snippet-box');
     box.replaceChildren();
     if (state.loading) {
-      box.append(el('p', 'Loading snippet…', 'artifact-muted'));
+      box.append(el('p', 'Loading preview…', 'artifact-muted'));
     } else if (state.error) {
       box.append(el('p', state.error, 'artifact-muted'));
     } else if (state.text) {
@@ -509,7 +509,7 @@ export function renderMemberList(container, bundle, { session }) {
   }
 
   function updateToggleButton(toggle, rel, open) {
-    toggle.textContent = open ? 'Hide snippet' : 'Preview';
+    toggle.textContent = open ? 'Hide preview' : 'Preview';
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', `${open ? 'Hide' : 'Preview'} ${rel}`);
   }
@@ -527,8 +527,8 @@ export function renderMemberList(container, bundle, { session }) {
     const shown = expanded || q ? matching : matching.slice(0, INITIAL_MEMBER_ROWS);
     const truncatedByServer = totalCount > members.length;
     summary.textContent = truncatedByServer
-      ? `${shown.length.toLocaleString()} shown of ${members.length.toLocaleString()} indexed (${totalCount.toLocaleString()} total). Paths are text only.`
-      : `${shown.length.toLocaleString()} shown of ${totalCount.toLocaleString()} members. Paths are text only.`;
+      ? `${shown.length.toLocaleString()} shown of ${members.length.toLocaleString()} listed (${totalCount.toLocaleString()} in total).`
+      : `${shown.length.toLocaleString()} shown of ${totalCount.toLocaleString()} files.`;
 
     for (const { member, index } of shown) {
       const li = el('li', null, 'artifact-member-item');
@@ -591,7 +591,7 @@ export function renderMemberList(container, bundle, { session }) {
         row.append(pathCode, meta, toggle);
       } else {
         const noteText = bundle.protected
-          ? 'Protected bundle: preview disabled'
+          ? 'Protected: no preview'
           : isImage
             ? 'Shown in image previews above'
             : 'Preview not shown for this file type';
@@ -607,15 +607,15 @@ export function renderMemberList(container, bundle, { session }) {
     }
 
     if (!shown.length) {
-      list.append(el('li', q ? 'No indexed members match this filter.' : 'No member details available.', 'artifact-muted'));
+      list.append(el('li', q ? 'No files match this filter.' : 'No files listed.', 'artifact-muted'));
     }
 
     const remaining = matching.length - shown.length;
     if (!expanded && !q && remaining > 0) {
-      expandBtn.textContent = `Show all ${matching.length.toLocaleString()} indexed members`;
+      expandBtn.textContent = `Show all ${matching.length.toLocaleString()} files`;
       expandBtn.hidden = false;
     } else if (expanded && !q && matching.length > INITIAL_MEMBER_ROWS) {
-      expandBtn.textContent = `Show fewer members`;
+      expandBtn.textContent = `Show fewer files`;
       expandBtn.hidden = false;
     } else {
       expandBtn.hidden = true;

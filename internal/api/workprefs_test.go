@@ -480,7 +480,7 @@ func TestApplicationFixtureWorkPreferencesStayInMemory(t *testing.T) {
 	if err := os.WriteFile(file, placed, 0600); err != nil {
 		t.Fatal(err)
 	}
-	app, err := NewApplication(ApplicationConfig{StateDirectory: dir, Fixture: "healthy", Assets: assets})
+	app, err := NewApplication(ApplicationConfig{StateDirectory: dir, Fixture: "partial", Assets: assets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +528,7 @@ func TestApplicationFixtureWorkPreferencesStayInMemory(t *testing.T) {
 	}
 
 	// The preferences lived in that process only.
-	again, err := NewApplication(ApplicationConfig{StateDirectory: dir, Fixture: "healthy", Assets: assets})
+	again, err := NewApplication(ApplicationConfig{StateDirectory: dir, Fixture: "partial", Assets: assets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,6 +537,27 @@ func TestApplicationFixtureWorkPreferencesStayInMemory(t *testing.T) {
 		t.Fatal("fixture preferences outlived their process", code)
 	}
 	untouched()
+}
+
+// The healthy preset, which aid demo serves, opens Work on synthetic
+// favourites. Every one of them is an entry of the synthetic project list.
+func TestApplicationHealthyFixtureHoldsSampleFavourites(t *testing.T) {
+	assets := fstest.MapFS{"index.html": {Data: []byte("public")}}
+	app, err := NewApplication(ApplicationConfig{StateDirectory: privateTemp(t), Fixture: "healthy", Assets: assets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	code, seen := applicationPreferences(t, app, "GET", workPreferencesPath, "")
+	if code != 200 || seen.Persistent || seen.Preferences == nil || len(seen.Preferences.Pins) != 4 || seen.Preferences.Filters.Group != "favourites" {
+		t.Fatal("no sample favourites", code, seen)
+	}
+	directory := string(app.Work.View().Directory)
+	for _, pin := range seen.Preferences.Pins {
+		if !strings.Contains(directory, `"id":"`+pin+`"`) {
+			t.Error("a sample favourite is not in the sample project list:", pin)
+		}
+	}
 }
 
 func TestOpenAPIWorkPreferencesConstraints(t *testing.T) {

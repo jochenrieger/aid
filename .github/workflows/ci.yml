@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 env:
-  RELEASE_GO: "1.27.4"
+  RELEASE_GO: "1.27.5"
   GOTOOLCHAIN: local
 
 permissions:
@@ -67,26 +67,83 @@ jobs:
             -run '^TestSetupBundledOnboardingBrowser$' ./internal/api
           echo "bundle=$fixture/bundle" >> "$GITHUB_OUTPUT"
 
-      - name: Install, authenticate and remove LaunchAgents on the hosted Mac
+      - name: Run the native Artifacts browser test
+        run: |
+          fixture=$(mktemp -d "$HOME/aid-ci.XXXXXXXX")
+          AID_GO="$(go env GOROOT)/bin/go"
+          export AID_GO
+          ./scripts/go.sh build -o "$fixture/agent-artifacts" ./cmd/agent-artifacts
+          AID_TEST_ARTIFACT_BROWSER=1 AID_TEST_ARTIFACT_BINARY="$fixture/agent-artifacts" \
+            ./scripts/go.sh test -count=1 \
+            -run '^TestArtifactsNativeBrowser$' ./internal/api
+
+      - name: Test the installer without installing
+        run: node --test scripts/install.test.mjs
+
+      - name: Install with scripts/install.sh, authenticate and remove on the hosted Mac
         if: github.event_name == 'workflow_dispatch'
         env:
           BUNDLE: ${{ steps.onboarding.outputs.bundle }}
         run: |
-          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-          bin/aid setup --bundle "$BUNDLE" --port 43140 --yes --no-open
-          launchctl print "gui/$(id -u)/local.aid.dashboard" > /dev/null
-          launchctl print "gui/$(id -u)/local.aid.control" > /dev/null
-          bin/aid open --port 43140 --no-open > /dev/null
-          bin/aid service remove
+          AID_GO="$(go env GOROOT)/bin/go"
+          export AID_GO PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          releases="$(dirname "$BUNDLE")/releases"
+          AID_VERSION="v$(plutil -extract version raw -o - "$BUNDLE/manifest.json")-ci"
+          AID_RELEASES_BASE_URL="file://$releases"
+          export AID_VERSION AID_RELEASES_BASE_URL
+          publish() {
+            mkdir -p "$releases/download/$2"
+            ./scripts/pack-release.sh "$1" "$2" "$releases/download/$2"
+            (cd "$releases/download/$2" && shasum -a 256 -- *.tar.gz > SHA256SUMS)
+          }
+          publish "$BUNDLE" "$AID_VERSION"
+          # An update needs a different revision. This commit stays on the runner.
+          git -c user.name=CI -c user.email=ci@example.invalid commit --quiet --allow-empty -m "Update test"
+          bin/aid release prepare --output "$BUNDLE-next"
+          publish "$BUNDLE-next" "$AID_VERSION.next"
+          next=$(git rev-parse --short=12 HEAD)
+
           domain="gui/$(id -u)"
-          launchctl print "$domain" > /dev/null
-          for label in local.aid.dashboard local.aid.control; do
-            if launchctl print "$domain/$label" > /dev/null 2>&1; then
-              echo "$label is still loaded after removal" >&2
-              exit 1
-            fi
-            test ! -e "$HOME/Library/LaunchAgents/$label.plist"
-          done
+          check_and_remove() {
+            launchctl print "$domain/local.aid.dashboard" > /dev/null
+            launchctl print "$domain/local.aid.control" > /dev/null
+            test -z "$(find "$HOME/Library/Caches" -maxdepth 1 -name '.aid-install.*')"
+            "$HOME/.local/bin/aid" open --port 43140 --no-open > /dev/null
+            "$HOME/.local/bin/aid" service remove
+            launchctl print "$domain" > /dev/null
+            for label in local.aid.dashboard local.aid.control; do
+              if launchctl print "$domain/$label" > /dev/null 2>&1; then
+                echo "$label is still loaded after removal" >&2
+                exit 1
+              fi
+              test ! -e "$HOME/Library/LaunchAgents/$label.plist"
+            done
+          }
+
+          # Attended: the script arrives on a pipe, so aid setup must ask on /dev/tty.
+          expect -c '
+            set timeout 300
+            spawn /bin/sh -c {cat scripts/install.sh | sh -s -- --allow-test-source --port 43140 --no-open}
+            expect {
+              -re {\[y/N\] $} { send "y\r" }
+              timeout { puts "no confirmation prompt"; exit 1 }
+              eof { puts "ended before the confirmation prompt"; exit 1 }
+            }
+            expect {
+              timeout { puts "setup did not finish"; exit 1 }
+              eof {}
+            }
+            exit [lindex [wait] 3]
+          '
+          check_and_remove
+
+          # Unattended, then the documented update path.
+          sh -s -- --allow-test-source --port 43140 --yes --no-open < scripts/install.sh
+          sh scripts/install.sh --allow-test-source --version "$AID_VERSION.next" --download-only "$releases/update" | tee "$releases/update.log"
+          grep -q 'service update --bundle' "$releases/update.log"
+          "$releases/update/bin/aid" service update --bundle "$releases/update"
+          "$HOME/.local/bin/aid" version | grep -F "$next"
+          check_and_remove
 
   verify-linux-portable:
     runs-on: ubuntu-latest
@@ -111,3 +168,10 @@ jobs:
         run: |
           ./scripts/go.sh test ./internal/platform/... ./internal/artifactscan/... ./internal/catalogue/...
           ./scripts/go.sh vet ./...
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run the tests of the verification gate
+        run: node --test scripts/select-checks.test.mjs scripts/verify.test.mjs scripts/check-docs.test.mjs

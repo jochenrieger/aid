@@ -285,7 +285,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
     // Clicking Ephemeral in fixture mode shows explicit 503 refusal message (fixture mode never silently succeeds).
     await page.locator(".artifact-decide-btn[data-decide-choice='ephemeral']").click();
     await page.locator(".artifact-decide-error").waitFor();
-    assert.match(await page.locator(".artifact-decide-error").textContent(), /unavailable/i);
+    assert.match(await page.locator(".artifact-decide-error").textContent(), /cannot be saved here/);
 
     // Switch to SQL bundle -> previous blob thumbnails are revoked and text snippet renders via textContent
     await page.locator(".artifact-row").filter({ hasText: "sql-investigation" }).click();
@@ -432,7 +432,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         assert.match(await page.locator(".artifact-stale-age").textContent(), /Scanned 5 weeks ago/);
         assert.equal(await page.locator(".artifact-scan.is-stale").count(), 1);
 
-        // Verify all 6 scope tabs + Purge queue honest wording + Purge confirmation dialog,
+        // Verify all 6 scope tabs + Trash queue honest wording + Purge confirmation dialog,
         // Escape focus return, confirmed Moved to Trash receipt, and refused-item messaging.
         const purgeBodies = [];
         await context.route("**/api/v1/artifacts/purge", async route => {
@@ -487,8 +487,8 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
           });
         });
 
-        const scopes = page.getByRole("group", { name: "Artifact scope" });
-        await scopes.getByRole("button", { name: /^Purge queue/ }).click();
+        const scopes = page.getByRole("group", { name: "Show bundles" });
+        await scopes.getByRole("button", { name: /^Trash queue/ }).click();
         const purgeBanner = page.locator(".artifact-purge-banner:visible");
         await purgeBanner.waitFor();
         const bannerText = await purgeBanner.textContent();
@@ -505,7 +505,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         const dlgText = await purgeDialog.textContent();
         assert.match(dlgText, /\/private\/tmp\/verify-old-shots/);
         assert.match(dlgText, /0 Git-tracked files verified/);
-        assert.match(dlgText, /Moved items can be recovered from macOS Trash/);
+        assert.match(dlgText, /You can drag moved items back from the Trash/);
         assert.doesNotMatch(dlgText, /Native Finder Undo/i);
         assert.doesNotMatch(dlgText, /\bfreed\b|\breclaimed\b/i);
 
@@ -541,7 +541,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         assert.equal(purgeBodies[1].confirm, true);
         assert.equal(purgeBodies[1].overrideCooldown, true);
         assert.equal(purgeBodies[1].cooldownChallenge, "challenge-browser-1");
-        assert.equal(await page.locator(".artifact-row").count(), 0, "Purge queue refreshed immediately after move");
+        assert.equal(await page.locator(".artifact-row").count(), 0, "Trash queue refreshed immediately after move");
 
         // Verify file-group with >20 members (25 files, inline capped at 20) fetches
         // GET /api/v1/artifacts/bundles/{id}/members, keeps Confirm disabled until loaded,
@@ -621,14 +621,14 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         });
 
         state.inventory.bundles.push(fgBundle);
-        await page.locator(".artifact-toolbar button[aria-label='Refresh inventory']").click();
+        await page.locator(".artifact-toolbar button[aria-label='Refresh results']").click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 1);
 
         await purgeBtn.click();
         await purgeDialog.waitFor();
         // Confirm button MUST stay disabled while paginated 25-member list is loading!
         await page.waitForFunction(() => document.querySelector(".artifact-purge-dialog-confirm")?.disabled === true);
-        assert.match(await purgeDialog.locator(".artifact-purge-dialog-confirm").textContent(), /Loading full file list/);
+        assert.match(await purgeDialog.locator(".artifact-purge-dialog-confirm").textContent(), /Loading the file list/);
         releaseMembersPage1();
         await page.waitForFunction(() => document.querySelector(".artifact-purge-dialog-confirm")?.disabled === false);
         assert.equal(membersFetchCount, 2, "dialog must paginate across multiple pages of /members for >20 file-group");
@@ -745,21 +745,21 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await purgeDialog.locator(".artifact-purge-dialog-confirm").click();
         await purgeDialog.waitFor({ state: "hidden" });
         // Confirm real 503 path cleared inventory and returned to the saved layout
-        // (the Purge queue the user chose), while the receipt + exact Trash
+        // (the Trash queue the user chose), while the receipt + exact Trash
         // destination remain visible in the DOM!
-        await page.waitForFunction(() => document.querySelector(".artifact-purge-receipt:not([hidden])")?.textContent?.includes("identity anomaly"));
+        await page.waitForFunction(() => document.querySelector(".artifact-purge-receipt:not([hidden])")?.textContent?.includes("not verified"));
         assert.equal(await page.locator(".artifact-row").count(), 0, "503 clears the inventory rows");
-        assert.equal(await scopes.getByRole("button", { name: /^Purge queue/ }).getAttribute("aria-pressed"), "true", "503 keeps the saved scope");
+        assert.equal(await scopes.getByRole("button", { name: /^Trash queue/ }).getAttribute("aria-pressed"), "true", "503 keeps the saved scope");
         assert.equal(await receipt.isVisible(), true, "anomaly receipt MUST remain visible even when 503 clears inventory");
         const anomalyReceiptText = await receipt.textContent();
-        assert.match(anomalyReceiptText, /moved with identity anomaly \(inspect in macOS Trash\)/i);
+        assert.match(anomalyReceiptText, /moved, but not verified \(check the Trash\)/i);
         assert.match(anomalyReceiptText, /\/Users\/synthetic\/\.Trash\/shot-00\.png/);
-        assert.doesNotMatch(anomalyReceiptText, /left untouched/i, "post-move identity anomaly must NEVER say left untouched");
+        assert.doesNotMatch(anomalyReceiptText, /(was|were) not moved|left untouched/i, "post-move identity anomaly must NEVER say left untouched");
 
-        // Refresh inventory back and return to Purge queue (earlier anomaly STILL un-dismissed).
-        await page.locator(".artifact-toolbar button[aria-label='Refresh inventory']").click();
+        // Refresh results back and return to Trash queue (earlier anomaly STILL un-dismissed).
+        await page.locator(".artifact-toolbar button[aria-label='Refresh results']").click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length > 0);
-        await scopes.getByRole("button", { name: /^Purge queue/ }).click();
+        await scopes.getByRole("button", { name: /^Trash queue/ }).click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 1);
 
         // Re-open dialog -> fgPurgeCall === 2 returns cooldown refusal with cooldownChallenge.
@@ -807,9 +807,9 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         const partialReceiptText = await receipt.textContent();
         assert.match(partialReceiptText, /Moved 1 file \(4 KiB\) from 1 partial bundle to Trash/);
         assert.match(partialReceiptText, /Moved 1 of 25 files to Trash/);
-        assert.doesNotMatch(partialReceiptText, /left untouched/i, "partial move must never claim bundle was left untouched");
+        assert.doesNotMatch(partialReceiptText, /(was|were) not moved|left untouched/i, "partial move must never claim bundle was left untouched");
         // Un-dismissed anomaly warning + exact Trash destination MUST survive a subsequent purge until explicit Dismiss!
-        assert.match(partialReceiptText, /moved with identity anomaly \(inspect in macOS Trash\)/i, "pending anomaly warning must persist across subsequent purges");
+        assert.match(partialReceiptText, /moved, but not verified \(check the Trash\)/i, "pending anomaly warning must persist across subsequent purges");
         assert.match(partialReceiptText, /\/Users\/synthetic\/\.Trash\/shot-00\.png/, "exact anomaly Trash destination must persist across subsequent purges");
         await receipt.locator(".artifact-purge-receipt-dismiss").click();
         await receipt.waitFor({ state: "hidden" });
@@ -818,7 +818,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         // retains its per-entry purge-log.jsonl recovery guidance across a
         // subsequent normal purge until explicit Dismiss!
         state.inventory.bundles.push(makeRichInventory().inventory.bundles[4]);
-        await page.locator(".artifact-toolbar button[aria-label='Refresh inventory']").click();
+        await page.locator(".artifact-toolbar button[aria-label='Refresh results']").click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 1);
         await context.unroute("**/api/v1/artifacts/purge");
         let limitStepCall = 0;
@@ -833,7 +833,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
                 error: "purge-receipt-exceeded-response-limit",
                 batchId: "prg-browser-limit-88",
                 hasAnomalies: true,
-                message: "Purge receipt with identity anomalies exceeded response limit; inspect purge-log.jsonl and macOS Trash."
+                message: "Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl."
               })
             });
             return;
@@ -869,10 +869,10 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await purgeDialog.locator(".artifact-purge-dialog-confirm").click();
         await purgeDialog.waitFor({ state: "hidden" });
         await page.waitForFunction(() => document.querySelector(".artifact-purge-receipt:not([hidden])")?.textContent?.includes("prg-browser-limit-88"));
-        // Refresh inventory back and run a subsequent normal purge while limit anomaly is STILL un-dismissed.
-        await page.locator(".artifact-toolbar button[aria-label='Refresh inventory']").click();
+        // Refresh results back and run a subsequent normal purge while limit anomaly is STILL un-dismissed.
+        await page.locator(".artifact-toolbar button[aria-label='Refresh results']").click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length > 0);
-        await scopes.getByRole("button", { name: /^Purge queue/ }).click();
+        await scopes.getByRole("button", { name: /^Trash queue/ }).click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 1);
         await purgeBtn.click();
         await purgeDialog.waitFor();
@@ -887,10 +887,10 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
 
         // Bundle 5 is already in state for the remaining All/filter assertions below.
 
-        await scopes.getByRole("button", { name: /^Task \/ Expiring/ }).click();
+        await scopes.getByRole("button", { name: /^Task & deferred/ }).click();
         assert.equal(await page.locator(".artifact-row").count(), 1);
         // Verify declared provenance and branch status render in the detail pane
-        await page.locator(".artifact-detail").getByText("Declared provenance").waitFor();
+        await page.locator(".artifact-detail").getByText("Where it comes from").waitFor();
         assert.match(await page.locator(".artifact-detail").textContent(), /PR #24 Playwright verification traces/);
         assert.match(await page.locator(".artifact-detail").textContent(), /feat\/plan-032-06/);
 
@@ -900,24 +900,24 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
 
         await scopes.getByRole("button", { name: /^Protected/ }).click();
         assert.equal(await page.locator(".artifact-row").count(), 1);
-        // Plan 032-06: Collapsible read-only Harness & System Temp section in Protected scope
+        // Plan 032-06: Collapsible read-only Coding tool folders and system temp section in Protected scope
         const harnessSection = page.locator(".artifact-harness-section");
         await harnessSection.waitFor();
         assert.equal(await harnessSection.evaluate(el => el.open), false, "Harness section starts collapsed");
         await harnessSection.locator(".artifact-harness-summary").click();
         assert.equal(await harnessSection.evaluate(el => el.open), true, "Harness section expands on click");
         const harnessText = await harnessSection.textContent();
-        assert.match(harnessText, /Owner-managed · Read-only/);
+        assert.match(harnessText, /Read-only/);
         assert.match(harnessText, /1 orphaned worktree/);
         assert.match(harnessText, /<7d/);
         assert.match(harnessText, /7-30d/);
         assert.match(harnessText, />30d/);
-        assert.match(harnessText, /Purge can clean orphaned worktrees directly/);
+        assert.match(harnessText, /Orphaned worktrees no longer belong to a repository AID can find/);
         assert.equal(await harnessSection.locator("button").filter({ hasText: /delete|purge|trash|remove/i }).count(), 0, "Zero delete or purge buttons in Harness section");
         await harnessSection.locator(".artifact-harness-copy").first().click();
         assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "/synthetic/home/.t3/worktrees");
         const overflowHarness = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-        assert.equal(overflowHarness, true, `${label}: no horizontal overflow with Harness & System Temp expanded`);
+        assert.equal(overflowHarness, true, `${label}: no horizontal overflow with Coding tool folders and system temp expanded`);
         // Collapse it back cleanly
         await harnessSection.locator(".artifact-harness-summary").click();
         // Finding 3: Protected bundle disables ephemeral/task/preserve while keeping Keep and Defer enabled (server parity).
@@ -929,15 +929,15 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         assert.equal(await page.locator(".artifact-decide-combo.is-disabled").count(), 1, "disabled Task split button carries unified disabled styling");
         assert.equal(await page.locator(".artifact-decide-combo .artifact-select-wrap .artifact-select-chevron").count(), 2, "Task and Defer dropdowns use styled SVG chevron wrapper");
 
-        // Switch to All + By Project grouping & collapse/expand all + scoped project rescan
+        // Switch to All + By project grouping & collapse/expand all + scoped project rescan
         await scopes.getByRole("button", { name: /^All / }).click();
         assert.equal(await page.locator(".artifact-row").count(), 6);
         assert.equal(await page.locator(".artifact-collapse-all").isVisible(), false, "Collapse all hidden in Flat list mode");
-        await page.getByRole("button", { name: "By Project", exact: true }).click();
+        await page.getByRole("button", { name: "By project", exact: true }).click();
         const groups = page.locator(".artifact-project-group");
         assert.equal(await groups.count(), 4, "2 projects + /private/tmp + .agent-runtime");
 
-        // Collapse all / Expand all toggle in By Project view
+        // Collapse all / Expand all toggle in By project view
         const collapseAllBtn = page.locator(".artifact-collapse-all");
         await collapseAllBtn.waitFor({ state: "visible" });
         assert.equal(await collapseAllBtn.textContent(), "Collapse all");
@@ -961,7 +961,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         assert.equal(await page.locator(".artifact-row[data-bundle-id='aa-0000000000000002']").getAttribute("aria-pressed"), "true");
 
         // Wait until any refresh started by opening the Command Palette settles before installing the hold.
-        await page.waitForFunction(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh inventory']")?.getAttribute("aria-disabled") === "false");
+        await page.waitForFunction(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh results']")?.getAttribute("aria-disabled") === "false");
 
         // Trigger a deterministic unchanged-inventory GET /api/v1/artifacts while row 2 is focused;
         // verify the old DOM row detaches on redraw and focus is preserved on the replacement row.
@@ -980,7 +980,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         };
         await context.route("**/api/v1/artifacts", heldArtifactsRoute);
         const heldRequest = page.waitForRequest(req => new URL(req.url()).pathname === "/api/v1/artifacts" && req.method() === "GET");
-        await page.evaluate(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh inventory']")?.click());
+        await page.evaluate(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh results']")?.click());
         await heldRequest;
         let routeTimer;
         try {
@@ -1019,7 +1019,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await firstToggle.click();
         assert.equal(await firstToggle.getAttribute("aria-expanded"), "true");
 
-        // Sort selector also orders project groups in By Project mode (e.g. Largest first vs Name vs Oldest first)
+        // Sort selector also orders project groups in By project mode (e.g. Largest first vs Name vs Oldest first)
         const sortSelect = page.locator(".artifact-sort-select");
         await sortSelect.selectOption("name");
         assert.deepEqual(
@@ -1033,14 +1033,14 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
           "Largest first puts 1 MiB /private/tmp ahead of 512 KiB .agent-runtime and keeps larger project first"
         );
 
-        // Switching from Name sort into Task / Expiring displays Expiring soonest and allows re-selecting Name
+        // Switching from Name sort into Task & deferred displays Expiring soonest and allows re-selecting Name
         await sortSelect.selectOption("name");
-        await scopes.getByRole("button", { name: /^Task \/ Expiring/ }).click();
-        assert.equal(await sortSelect.inputValue(), "expires", "Task / Expiring scope shows effective expiry sort in sort control");
+        await scopes.getByRole("button", { name: /^Task & deferred/ }).click();
+        assert.equal(await sortSelect.inputValue(), "expires", "Task & deferred scope shows effective expiry sort in sort control");
         await sortSelect.selectOption("name");
-        assert.equal(await sortSelect.inputValue(), "name", "choosing Name in Task / Expiring fires change cleanly");
+        assert.equal(await sortSelect.inputValue(), "name", "choosing Name in Task & deferred fires change cleanly");
         await scopes.getByRole("button", { name: /^All / }).click();
-        assert.equal(await sortSelect.inputValue(), "name", "leaving Task / Expiring restores explicit sort option");
+        assert.equal(await sortSelect.inputValue(), "name", "leaving Task & deferred restores explicit sort option");
         await sortSelect.selectOption("recent");
 
         // Switch back to Flat list & verify search + grouped multi-select filter dropdowns
@@ -1070,7 +1070,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await page.locator("#artifact-filter-menu-type .artifact-filter-option", { hasText: "Screenshots & media" }).locator("span").click();
         assert.equal(await page.locator("#artifact-filter-menu-type").isVisible(), true, "clicking option row text keeps filter menu open");
         assert.equal(await page.locator("input.artifact-filter-check[data-filter-chip='screenshots']").isChecked(), true, "clicking option row text checks the checkbox");
-        const scriptsRow = page.locator("#artifact-filter-menu-type .artifact-filter-option", { hasText: "Temp scripts" });
+        const scriptsRow = page.locator("#artifact-filter-menu-type .artifact-filter-option", { hasText: "Scripts" });
         const scriptsBox = await scriptsRow.boundingBox();
         await page.mouse.click(scriptsBox.x + scriptsBox.width - 12, scriptsBox.y + scriptsBox.height / 2);
         assert.equal(await page.locator("input.artifact-filter-check[data-filter-chip='scripts']").isChecked(), true, "clicking far-right empty area of option row checks the checkbox");
@@ -1158,7 +1158,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
 
         // Finding 3 + Finding 4 + Finding 5 in All scope:
         // Select a protected bundle + an eligible bundle via checkbox Space key; verify focus preservation,
-        // checkbox shortcut exclusion (e/t do NOT fire), disabled Mark ephemeral / Task 7d on mixed selection,
+        // checkbox shortcut exclusion (e/t do NOT fire), disabled Ephemeral / Task 7d on mixed selection,
         // and bulk Keep unchecking remaining visible rows after success.
         const protCheck = page.locator(".artifact-row-check[data-bundle-id='aa-0000000000000003']");
         const eligCheck = page.locator(".artifact-row-check[data-bundle-id='aa-0000000000000006']");
@@ -1173,7 +1173,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
 
         await eligCheck.click();
         await page.locator(".artifact-bulk-bar:visible").waitFor();
-        assert.equal(await page.locator(".artifact-bulk-btn[data-bulk-action='ephemeral']").isDisabled(), true, "mixed selection disables Mark ephemeral");
+        assert.equal(await page.locator(".artifact-bulk-btn[data-bulk-action='ephemeral']").isDisabled(), true, "mixed selection disables Ephemeral");
         assert.equal(await page.locator(".artifact-bulk-btn[data-bulk-action='task']").isDisabled(), true, "mixed selection disables Task 7d");
         assert.equal(await page.locator(".artifact-bulk-btn[data-bulk-action='keep']").isDisabled(), false, "mixed selection keeps Keep enabled");
         await page.locator(".artifact-bulk-explain:visible").waitFor();
@@ -1206,7 +1206,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         state.inventory.scan.duration_seconds = Number(state.inventory.scan.duration_seconds || 0.5) + 0.1;
         await Promise.all([
           page.waitForResponse(res => new URL(res.url()).pathname === "/api/v1/artifacts" && res.request().method() === "GET"),
-          page.evaluate(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh inventory']")?.click())
+          page.evaluate(() => document.querySelector(".artifact-toolbar button[aria-label='Refresh results']")?.click())
         ]);
         await page.waitForFunction(node => !node.isConnected, origRowHandle);
         await origRowHandle.dispose();
@@ -1219,7 +1219,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         assert.equal(await page.evaluate(() => document.activeElement?.dataset?.bundleId), "aa-0000000000000002");
         await page.keyboard.press("k");
         assert.equal(await page.evaluate(() => document.activeElement?.dataset?.bundleId), "aa-0000000000000001");
-        // Mark ephemeral via keyboard `e` -> saves decision and advances in Needs review
+        // Ephemeral via keyboard `e` -> saves decision and advances in Needs review
         const decideIdxBeforeE = decideBodies.length;
         await page.keyboard.press("e");
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 1);
@@ -1262,17 +1262,17 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await toast.waitFor({ state: "hidden" });
 
         // Finding 6 & v2 Work badge parity: after marking bundle 1 ephemeral, demo has 1 purge_ready ->
-        // badge displays '1 to purge' and opens 'purge' scope (1 row, matching badge count 100%).
+        // badge displays '1 for the Trash' and opens 'purge' scope (1 row, matching badge count 100%).
         await page.locator("#work-tab").click();
         const badge = page.locator("#work-view .work-artifacts-badge").first();
         await badge.waitFor();
-        assert.equal(await badge.textContent(), "1 to purge");
+        assert.equal(await badge.textContent(), "1 for the Trash");
         assert.equal(await badge.getAttribute("data-artifact-scope"), "purge");
         await badge.click();
         await page.locator("#artifacts-view:not([hidden])").waitFor();
         await page.locator(".artifact-project-chip:visible").waitFor();
-        assert.equal(await scopes.getByRole("button", { name: /^Purge queue/ }).getAttribute("aria-pressed"), "true", "clicking '1 to purge' badge opens Purge queue");
-        assert.equal(await page.locator(".artifact-row").count(), 1, "Purge queue row count matches '1 to purge' badge");
+        assert.equal(await scopes.getByRole("button", { name: /^Trash queue/ }).getAttribute("aria-pressed"), "true", "clicking '1 for the Trash' badge opens Trash queue");
+        assert.equal(await page.locator(".artifact-row").count(), 1, "Trash queue row count matches '1 for the Trash' badge");
 
         // Change bundle 1 from ephemeral to keep -> demo now has 0 purge_ready (mix of kept, protected, review) ->
         // Work badge updates to '3 artifacts' with scope 'all' and clicking it lands on all 3 rows.
@@ -1292,7 +1292,7 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
         await page.locator(".artifact-row-check").first().click();
         await page.locator(".artifact-bulk-bar:visible").waitFor();
         const decideIdxBeforeBatch = decideBodies.length;
-        await page.locator(".artifact-bulk-bar").getByRole("button", { name: "Task 7d", exact: true }).click();
+        await page.locator(".artifact-bulk-bar").getByRole("button", { name: "Task (7d)", exact: true }).click();
         await page.waitForFunction(() => document.querySelectorAll(".artifact-row").length === 0);
         assert.equal(decideBodies[decideIdxBeforeBatch].decisions[0].choice, "task");
         assert.equal(decideBodies[decideIdxBeforeBatch].decisions[0].ttlDays, 7);
@@ -1347,21 +1347,21 @@ export async function artifactsTriageChecks(t, browser, { base, token }) {
     await page.locator(".artifact-row").first().waitFor();
     const scopes = page.locator(".artifact-scopes");
     await scopes.getByRole("button", { name: /^All / }).click();
-    await page.locator(".artifact-group-toggle").getByRole("button", { name: "By Project" }).click();
+    await page.locator(".artifact-group-toggle").getByRole("button", { name: "By project" }).click();
     await page.locator(".artifact-collapse-all").click();
     await page.locator(".artifact-sort-select").selectOption("bytes");
     await page.locator(".artifact-filter-trigger[data-filter-group='type']").click();
     await page.locator("[data-filter-chip='screenshots']").check();
     await page.locator(".artifact-filter-trigger[data-filter-group='type']").click();
     const groupsBefore = await page.locator(".artifact-project-group").count();
-    assert.ok(groupsBefore > 0, "By Project shows at least one group");
+    assert.ok(groupsBefore > 0, "By project shows at least one group");
 
     await page.reload();
     if (await page.locator("#token").isVisible()) await signIn(page, token);
     if (await page.locator("#artifacts-view").isHidden()) await page.locator("#artifacts-tab").click();
     await page.locator(".artifact-project-group").first().waitFor();
     assert.equal(await scopes.getByRole("button", { name: /^All / }).getAttribute("aria-pressed"), "true", "scope survives reload");
-    assert.equal(await page.locator(".artifact-group-toggle").getByRole("button", { name: "By Project" }).getAttribute("aria-pressed"), "true", "grouping survives reload");
+    assert.equal(await page.locator(".artifact-group-toggle").getByRole("button", { name: "By project" }).getAttribute("aria-pressed"), "true", "grouping survives reload");
     assert.equal(await page.locator(".artifact-sort-select").inputValue(), "bytes", "sort survives reload");
     assert.equal(await page.locator("[data-filter-chip='screenshots']").isChecked(), true, "filter chip survives reload");
     assert.equal(await page.locator(".artifact-collapse-all").textContent(), "Expand all", "folded groups survive reload");

@@ -97,7 +97,7 @@ export async function shellChecks(t, browser, { base, token }) {
 
   await flow("One-time bootstrap URL sets HttpOnly cookie, survives reload, and clears on logout", async (page, context) => {
     const riskText = await page.locator("#remember-risk").textContent();
-    assert.equal(riskText.includes("Development / debugging only"), false, "login copy should not say Development / debugging only");
+    assert.match(riskText, /Treat it like a password/, "the sign-in page says the token is a secret");
     const origin = new URL(base).origin;
     const mintResp = await fetch(`${origin}/api/v1/auth/bootstrap`, {
       method: "POST",
@@ -232,6 +232,8 @@ export async function shellChecks(t, browser, { base, token }) {
     const drawer = page.locator("#global-settings[open]");
     await drawer.waitFor();
     await page.waitForFunction(() => !document.getElementById("settings-source-ddev").disabled);
+    assert.match(await drawer.locator("#server-build").textContent(), /^\d+\.\d+\.\d+/, "the version is under About AID");
+    assert.equal(await page.locator("header #server-build").count(), 0, "and no longer in the header");
     // Disable DDEV and Tailscale and select Colima.
     await drawer.locator("#settings-source-ddev").uncheck();
     await drawer.locator("#settings-source-tailscale").uncheck();
@@ -339,20 +341,20 @@ export async function shellChecks(t, browser, { base, token }) {
     await page.locator("#artifacts-tab").click();
     const rows = page.locator(".artifact-row");
     await rows.first().waitFor();
-    const scopes = page.getByRole("group", { name: "Artifact scope" });
+    const scopes = page.getByRole("group", { name: "Show bundles" });
     assert.equal(await scopes.getByRole("button", { name: /^Needs review/ }).getAttribute("aria-pressed"), "true");
     assert.equal(await rows.count(), 2);
-    const scan = page.getByRole("button", { name: "Scan roots" });
+    const scan = page.getByRole("button", { name: "Scan folders" });
     assert.equal(await scan.isDisabled(), true, "the real fixture cannot invoke a scanner");
     await page.getByRole("button", { name: /^Partial scan:/ }).click();
-    await page.locator("#artifact-coverage").getByText(/^Totals describe observed files only/).waitFor();
+    await page.locator("#artifact-coverage").getByText(/^The totals include only files AID could see/).waitFor();
     await scopes.getByRole("button", { name: /^Protected/ }).click();
     assert.equal(await rows.count(), 1);
     assert.match(await rows.first().textContent(), /owner-managed-session/);
     await scopes.getByRole("button", { name: /^Keep & archive/ }).click();
     assert.equal(await rows.count(), 1);
     assert.match(await rows.first().textContent(), /release-/);
-    await scopes.getByRole("button", { name: /^Purge queue/ }).click();
+    await scopes.getByRole("button", { name: /^Trash queue/ }).click();
     assert.equal(await rows.count(), 0);
     await scopes.getByRole("button", { name: /^All / }).click();
     assert.equal(await rows.count(), 4);
@@ -384,10 +386,10 @@ export async function shellChecks(t, browser, { base, token }) {
       scanState = { ...scanState, state: "running", startedAt: started };
       await reply(route);
     });
-    const refresh = page.getByRole("button", { name: "Refresh inventory" });
+    const refresh = page.getByRole("button", { name: "Refresh results" });
     await refresh.click();
     await scan.click();
-    await page.getByText(/Scanning configured roots/).waitFor();
+    await page.getByText(/Scanning your folders/).waitFor();
     assert.equal(await scan.getAttribute("aria-disabled"), "true");
     assert.equal(await rows.count(), 1, "the filtered inventory stays visible");
     scanState = { ...scanState, state: "failed", finishedAt: started, error: "scan-timeout" };
@@ -433,11 +435,11 @@ export async function shellChecks(t, browser, { base, token }) {
     // Verbs stage: only read-only open and copy verbs are offered, never start or stop.
     const verbs = await palette.getByRole("option").allTextContents();
     assert.ok(verbs.some(v => v.includes("Open in Work")), `Open in Work verb present: ${JSON.stringify(verbs)}`);
-    assert.ok(verbs.some(v => v.includes("Copy declared command")), `Copy declared command verb present: ${JSON.stringify(verbs)}`);
+    assert.ok(verbs.some(v => v.includes("Copy command")), `Copy command verb present: ${JSON.stringify(verbs)}`);
     assert.ok(verbs.every(v => !/\b(start|stop|restart)\b/i.test(v)), `No start/stop verb in palette: ${JSON.stringify(verbs)}`);
 
-    // Choosing Copy declared command copies the declared command without starting or stopping anything.
-    await palette.getByRole("option", { name: /^Copy declared command/ }).click();
+    // Choosing Copy command copies the declared command without starting or stopping anything.
+    await palette.getByRole("option", { name: /^Copy command/ }).click();
     await palette.waitFor({ state: "hidden" });
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(copied.trim().length > 0, `clipboard contains declared command: ${JSON.stringify(copied)}`);

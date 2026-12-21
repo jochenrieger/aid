@@ -17,9 +17,9 @@ settings**. Select **Scan folders** to run the scan. Your files stay in place.
 
 The Artifacts view reads the latest saved v2
 inventory, renders authenticated read-only image and UTF-8 text previews,
-supports 1-click/bulk/keyboard lifespan decisions, displays read-only Harness &
-System Temp rollups in **Protected**, and provides a confirmation dialog in
-**Purge queue** to move confirmed ephemeral or expired bundles to macOS Trash.
+supports 1-click/bulk/keyboard lifespan decisions, displays read-only summaries of
+coding tool folders and system temp in **Protected**, and provides a confirmation dialog in
+**Trash queue** to move confirmed ephemeral or expired bundles to macOS Trash.
 
 The native collector is included in AID's Mac bundle and source builds. It
 needs Git for Git classification and local branch-expiry checks, with no Python,
@@ -149,7 +149,7 @@ network fetches, and fail-closed dangling/broken-ref checks) transitions linked
 `task` bundles to `purge_ready` only when merged into the unambiguous default
 ref.
 
-Harness & System Temp visibility (`harness_roots` / `category: "harness"`) is
+The overview of coding tool folders and system temp (`harness_roots` / `category: "harness"`) is
 strictly read-only and `protected`: it excludes credentials, settings,
 transcripts and SQLite DB/WAL/SHM files, reports age/size rollups and
 zero-subprocess Git worktree orphan status (`registered`, `orphaned`,

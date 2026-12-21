@@ -7,7 +7,7 @@ import {
   scopeCounts, purgeQueueSummary, artifactStatus, bundleCount,
   choices, recreations, evidenceKinds, branchStatuses, provenanceSources,
   currentRecord, bundleState, effectiveLifecycle, stateLabel, bundleName,
-  bytes, date, ageDays, formatAge, formatExpiry, formatSignalHint, formatCompactHint,
+  bytes, date, ageDays, formatAge, decisionReason, formatExpiry, formatRevisit, staleWords, formatSignalHint, formatCompactHint,
   issueSummary, filterBundles, groupBundlesByProject, normalizeProjectPath,
   bundleProjectLabel, bundleTypeSummary, gitStatusBadge,
   scanStaleness, decisionEligibility, decisionErrorMessage,
@@ -22,6 +22,7 @@ import {
 import {
   createPreviewSession, createLightbox, renderContactSheet, renderMemberList
 } from './artifacts-preview-view.js';
+import { ARTIFACTS_ROOT_MODE_LABELS } from './artifacts-config-model.js';
 import { renderHarnessRollups } from './artifacts-harness-view.js';
 import { createPurgeDialog } from './artifacts-purge-dialog.js';
 import { outsideDialogRect, trapTab } from './dom-helpers.js';
@@ -145,7 +146,7 @@ export function mountArtifacts(root, client, {
   const toolbar = el('div', null, 'artifact-toolbar');
   const scopes = el('div', null, 'segmented artifact-scopes');
   scopes.setAttribute('role', 'group');
-  scopes.setAttribute('aria-label', 'Artifact scope');
+  scopes.setAttribute('aria-label', 'Show bundles');
   const scopeButtons = new Map();
   for (const [id, label] of SCOPES) {
     const button = el('button'), number = el('span', '', 'artifact-scope-count');
@@ -169,7 +170,7 @@ export function mountArtifacts(root, client, {
   viewToggle.setAttribute('role', 'group');
   viewToggle.setAttribute('aria-label', 'List layout');
   const groupButtons = new Map();
-  for (const [mode, label] of [['project', 'By Project'], ['flat', 'Flat list']]) {
+  for (const [mode, label] of [['project', 'By project'], ['flat', 'Flat list']]) {
     const btn = el('button');
     btn.append(el('span', label));
     btn.type = 'button';
@@ -193,8 +194,8 @@ export function mountArtifacts(root, client, {
   const scanWrap = el('div', null, 'artifact-scan-wrap');
   const scan = el('button', null, 'artifact-scan');
   scan.type = 'button';
-  scan.title = 'Scan configured roots';
-  const scanLabel = el('span', 'Scan roots');
+  scan.title = 'Scan all your scan folders';
+  const scanLabel = el('span', 'Scan folders');
   scan.append(icon('radar'), scanLabel);
   scan.addEventListener('click', () => {
     if (!idle(scan)) return;
@@ -205,7 +206,7 @@ export function mountArtifacts(root, client, {
   staleAgeBadge.hidden = true;
   scanWrap.append(scan, staleAgeBadge);
 
-  const refresh = utility('Refresh inventory', 'history', () => { if (idle(refresh)) void client.refreshArtifacts(); });
+  const refresh = utility('Refresh results', 'history', () => { if (idle(refresh)) void client.refreshArtifacts(); });
 
   const configureRootsBtn = onOpenSettings
     ? utility('Artifacts settings', 'settings', () => onOpenSettings(configureRootsBtn))
@@ -218,7 +219,7 @@ export function mountArtifacts(root, client, {
   const helpBtn = el('button', null, 'artifact-help-toggle');
   helpBtn.append(el('span', '?'));
   helpBtn.type = 'button';
-  helpBtn.title = 'Keyboard triage shortcuts';
+  helpBtn.title = 'Keyboard shortcuts';
   helpBtn.setAttribute('aria-label', 'Keyboard shortcuts');
   helpBtn.setAttribute('aria-haspopup', 'dialog');
   helpBtn.setAttribute('aria-expanded', 'false');
@@ -234,7 +235,7 @@ export function mountArtifacts(root, client, {
 
   const shortcutsHead = el('div', null, 'artifact-shortcuts-head');
   const shortcutsTitleWrap = el('div', null, 'artifact-shortcuts-title-wrap');
-  const shortcutsTitle = el('h3', 'Keyboard triage shortcuts', 'artifact-shortcuts-title');
+  const shortcutsTitle = el('h3', 'Keyboard shortcuts', 'artifact-shortcuts-title');
   shortcutsTitle.id = 'artifact-shortcuts-title';
   const shortcutsDesc = el('p', 'Active when focus is inside the bundle list.', 'artifact-shortcuts-desc');
   shortcutsDesc.id = 'artifact-shortcuts-desc';
@@ -721,7 +722,7 @@ export function mountArtifacts(root, client, {
   purgeBanner.hidden = true;
   const purgeBannerInfo = el('div', null, 'artifact-purge-banner-info');
   const purgeBannerText = el('strong', '');
-  const purgeBannerHint = el('span', 'Logical bytes only. Volume space changes only when Trash is emptied.', 'artifact-muted');
+  const purgeBannerHint = el('span', 'This is the total file size. You get disk space back only when you empty the Trash.', 'artifact-muted');
   const purgeBannerCue = el('span', '', 'artifact-purge-cue');
   purgeBannerCue.hidden = true;
   purgeBannerInfo.append(purgeBannerText, purgeBannerHint, purgeBannerCue);
@@ -767,7 +768,7 @@ export function mountArtifacts(root, client, {
   const sortWrap = el('span', null, 'artifact-sort-wrap');
   const sort = makeSelect('Sort bundles', SORT_OPTIONS, 'artifact-sort-select');
   const sortBaseOptions = [...sort.children];
-  const expiresOption = el('option', 'Expiring soonest');
+  const expiresOption = el('option', 'Due first');
   expiresOption.value = 'expires';
   let hasExpiresOption = false;
   const currentEffectiveSort = () => (scope === 'task' && !explicitSort ? 'expires' : sortValue);
@@ -826,7 +827,7 @@ export function mountArtifacts(root, client, {
   // Bulk triage sticky bar
   const bulkBar = el('div', null, 'artifact-bulk-bar');
   bulkBar.setAttribute('role', 'region');
-  bulkBar.setAttribute('aria-label', 'Bulk triage actions');
+  bulkBar.setAttribute('aria-label', 'Actions for the selected bundles');
   bulkBar.hidden = true;
   const bulkSummary = el('span', '', 'artifact-bulk-summary');
   const bulkActions = el('div', null, 'artifact-bulk-actions');
@@ -836,11 +837,11 @@ export function mountArtifacts(root, client, {
   bulkStatus.setAttribute('role', 'status');
 
   const bulkButtons = [
-    ['ephemeral', 'Mark ephemeral', () => void runBulkDecision({ choice: 'ephemeral' })],
-    ['task', 'Task 7d', () => void runBulkDecision({ choice: 'task', ttlDays: 7 })],
+    ['ephemeral', 'Ephemeral', () => void runBulkDecision({ choice: 'ephemeral' })],
+    ['task', 'Task (7d)', () => void runBulkDecision({ choice: 'task', ttlDays: 7 })],
     ['keep', 'Keep', () => void runBulkDecision({ choice: 'keep' })],
     ['defer', 'Defer', () => void runBulkDecision({ choice: 'defer', revisitDays: 7 })],
-    ['prompt', 'Copy batch triage prompt', () => void copyBatchPrompt(bulk.selectedBundles(inventory?.bundles || []))],
+    ['prompt', 'Copy review request', () => void copyBatchPrompt(bulk.selectedBundles(inventory?.bundles || []))],
     ['clear', 'Clear', () => { bulk.clear(); bulkError = ''; bulkNotice = ''; syncCheckboxes(); drawBulkBar(); }]
   ].map(([kind, label, handler]) => {
     const btn = el('button', label, 'artifact-bulk-btn');
@@ -876,7 +877,7 @@ export function mountArtifacts(root, client, {
         const seen = new Set(pendingAnomalies.map(a => `${a.batchId || ''}:${a.id || ''}:${(a.anomalyDestinations || a.destinations || []).join('|')}`));
         for (const item of anomalies) {
           const recoveryMessage = receipt.error === 'purge-receipt-exceeded-response-limit'
-            ? (receipt.summary || item.message || 'Purge receipt with identity anomalies exceeded response limit; inspect purge-log.jsonl and macOS Trash.')
+            ? (receipt.summary || item.message || 'Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl.')
             : '';
           const entry = { ...item, batchId: receipt.batchId || '', ...(recoveryMessage ? { recoveryMessage } : {}) };
           const key = `${entry.batchId}:${entry.id || ''}:${(entry.anomalyDestinations || entry.destinations || []).join('|')}`;
@@ -930,7 +931,7 @@ export function mountArtifacts(root, client, {
   desk.append(register, detail);
   const harnessHost = el('div', null, 'artifact-harness-host');
   harnessHost.hidden = true;
-  const note = el('p', 'Sizes are logical bytes, not reclaimable space. Metadata matching does not verify file contents.', 'artifact-footnote');
+  const note = el('p', 'Sizes are file sizes, not the disk space you would free. AID compares names, sizes and dates, not file contents.', 'artifact-footnote');
   root.append(title, status, toolbar, filterBar, purgeBanner, purgeReceiptEl, meta, coverage, harnessHost, desk, note, lightbox.element, purgeDialog.element, shortcutsDialog, toast);
 
   let renderedVisibleIds = [];
@@ -980,7 +981,7 @@ export function mountArtifacts(root, client, {
     const copied = await copyText(text, statusTarget, statusTarget);
     if (copied && !bulkBar.hidden) {
       bulkError = '';
-      bulkNotice = `Copied triage prompt for ${chosen.length.toLocaleString()} ${chosen.length === 1 ? 'bundle' : 'bundles'}.`;
+      bulkNotice = `Copied a review request for ${chosen.length.toLocaleString()} ${chosen.length === 1 ? 'bundle' : 'bundles'}.`;
       drawBulkBar();
     }
   }
@@ -1000,7 +1001,7 @@ export function mountArtifacts(root, client, {
     const headRow = el('div', null, 'artifact-purge-receipt-head');
     const summaryLine = purgeReceipt
       ? (purgeReceipt.summary || formatPurgeReceiptSummary(purgeReceipt.movedCount, purgeReceipt.movedBytes))
-      : `${pendingAnomalies.length.toLocaleString()} ${pendingAnomalies.length === 1 ? 'item' : 'items'} moved with identity anomaly (inspect in macOS Trash)`;
+      : `${pendingAnomalies.length.toLocaleString()} ${pendingAnomalies.length === 1 ? 'item' : 'items'} moved, but not verified (check the Trash)`;
     headRow.append(el('strong', summaryLine));
     const dismissBtn = el('button', 'Dismiss', 'artifact-purge-receipt-dismiss');
     dismissBtn.type = 'button';
@@ -1015,7 +1016,7 @@ export function mountArtifacts(root, client, {
     const { partial, anomalies: currentAnomalies, refused } = classifyPurgeReceiptOutcomes(purgeReceipt?.results || []);
     const anomalies = pendingAnomalies.length > 0 ? pendingAnomalies : currentAnomalies;
     if (anomalies.length > 0) {
-      const anomalyHeading = el('p', `${anomalies.length.toLocaleString()} ${anomalies.length === 1 ? 'item' : 'items'} moved with identity anomaly (inspect in macOS Trash):`, 'artifact-purge-anomaly-heading');
+      const anomalyHeading = el('p', `${anomalies.length.toLocaleString()} ${anomalies.length === 1 ? 'item' : 'items'} moved, but not verified (check the Trash):`, 'artifact-purge-anomaly-heading');
       const anomalyList = el('ul', null, 'artifact-purge-refused-list');
       for (const r of anomalies) {
         const li = el('li', null, 'artifact-purge-refused-item');
@@ -1023,7 +1024,7 @@ export function mountArtifacts(root, client, {
         const movedN = Number(r.movedFiles || r.movedMembers?.length || 0);
         const totalN = Number(r.files || 0);
         const reasonPrefix = movedN > 0
-          ? `Moved ${movedN.toLocaleString()} of ${totalN.toLocaleString()} files before anomaly: `
+          ? `Moved ${movedN.toLocaleString()} of ${totalN.toLocaleString()} files before the check failed: `
           : '';
         li.append(el('span', `${reasonPrefix}${purgeRefusalLabel(r.errorCode)}`, 'artifact-purge-refused-reason'));
         if (typeof r.recoveryMessage === 'string' && r.recoveryMessage) {
@@ -1033,7 +1034,7 @@ export function mountArtifacts(root, client, {
           ? r.anomalyDestinations
           : (Array.isArray(r.destinations) ? r.destinations : []);
         for (const dest of dests) {
-          const destLine = el('span', 'Trash destination: ', 'artifact-purge-anomaly-dest');
+          const destLine = el('span', 'In the Trash: ', 'artifact-purge-anomaly-dest');
           destLine.append(el('code', dest));
           li.append(destLine);
         }
@@ -1043,7 +1044,7 @@ export function mountArtifacts(root, client, {
     }
 
     if (partial.length > 0) {
-      const partialHeading = el('p', `${partial.length.toLocaleString()} ${partial.length === 1 ? 'bundle moved partially' : 'bundles moved partially'} to Trash (some files moved; remaining files stopped and need review):`, 'artifact-purge-refused-heading');
+      const partialHeading = el('p', `${partial.length.toLocaleString()} ${partial.length === 1 ? 'bundle moved partially' : 'bundles moved partially'} to the Trash (the remaining files stayed and need review):`, 'artifact-purge-refused-heading');
       const partialList = el('ul', null, 'artifact-purge-refused-list');
       for (const r of partial) {
         const li = el('li', null, 'artifact-purge-refused-item');
@@ -1059,7 +1060,7 @@ export function mountArtifacts(root, client, {
     }
 
     if (refused.length > 0) {
-      const refHeading = el('p', `${refused.length.toLocaleString()} ${refused.length === 1 ? 'item was' : 'items were'} refused by live safety checks and left untouched:`, 'artifact-purge-refused-heading');
+      const refHeading = el('p', `${refused.length.toLocaleString()} ${refused.length === 1 ? 'item was' : 'items were'} not moved:`, 'artifact-purge-refused-heading');
       const refList = el('ul', null, 'artifact-purge-refused-list');
       for (const r of refused) {
         const li = el('li', null, 'artifact-purge-refused-item');
@@ -1081,7 +1082,7 @@ export function mountArtifacts(root, client, {
         if (retryTargets.length > 0) {
           const overrideBtn = el(
             'button',
-            `Override 5m cooldown for ${retryTargets.length.toLocaleString()} recently modified ${retryTargets.length === 1 ? 'item' : 'items'}...`,
+            `Move ${retryTargets.length.toLocaleString()} recently changed ${retryTargets.length === 1 ? 'item' : 'items'} anyway…`,
             'artifact-purge-override'
           );
           overrideBtn.type = 'button';
@@ -1111,7 +1112,7 @@ export function mountArtifacts(root, client, {
         purgeBannerCue.textContent = 'Move to Trash is disabled while a scan is running.';
         purgeBannerCue.hidden = false;
       } else if (unavailable) {
-        purgeBannerCue.textContent = 'Move to Trash is unavailable in fixture or read-only mode.';
+        purgeBannerCue.textContent = 'Move to Trash is not available for sample data or when AID cannot write its results.';
         purgeBannerCue.hidden = false;
       } else if (summaryData.count > 100) {
         purgeBannerCue.textContent = 'Batches move up to 100 items at a time.';
@@ -1158,13 +1159,13 @@ export function mountArtifacts(root, client, {
   function drawCoverage(data) {
     coverage.replaceChildren();
     const s = data.scan, roots = s.roots || [], issues = issueSummary(roots.flatMap(r => r.errors || []));
-    coverageLabel.textContent = `${s.complete ? 'Scan coverage' : 'Partial scan'}: ${roots.length} ${roots.length === 1 ? 'root' : 'roots'}${issues ? `, ${issues}` : ''}`;
+    coverageLabel.textContent = `${s.complete ? 'Complete scan' : 'Partial scan'}: ${roots.length} ${roots.length === 1 ? 'folder' : 'folders'}${issues ? `, ${issues}` : ''}`;
     if (s.complete) delete coverageLabel.dataset.mark; else coverageLabel.dataset.mark = 'attention';
-    coverage.append(el('p', `Completed ${date(s.completed_at)}. Duration: ${s.duration_seconds ?? 'unknown'} seconds. Only listed roots are included.`));
-    if (!s.complete) coverage.append(el('p', 'Totals describe observed files only. Review coverage before making a decision.', 'artifact-warning'));
+    coverage.append(el('p', `Completed ${date(s.completed_at)}. Duration: ${s.duration_seconds ?? 'unknown'} seconds. Only the folders listed here were scanned.`));
+    if (!s.complete) coverage.append(el('p', 'The totals include only files AID could see. Check what was not scanned before you decide.', 'artifact-warning'));
     for (const r of roots) {
       const item = el('div', null, 'artifact-root');
-      item.append(el('code', r.path), el('p', `${r.mode || 'Unknown mode'} · ${r.status || 'Unknown status'} · ${fileCount(r.files)} · ${r.excluded_count ?? 0} exclusions`));
+      item.append(el('code', r.path), el('p', `${ARTIFACTS_ROOT_MODE_LABELS[r.mode] || 'Unknown mode'} · ${{ complete: 'Complete', incomplete: 'Partial' }[r.status] || 'Unknown status'} · ${fileCount(r.files)} · ${r.excluded_count ?? 0} excluded`));
       if (r.errors?.length) {
         const errors = el('details');
         errors.append(el('summary', issueSummary(r.errors)));
@@ -1260,6 +1261,8 @@ export function mountArtifacts(root, client, {
       if (exp) metaRow.append(el('span', exp, lc === 'expiring_soon' ? 'artifact-warning' : 'artifact-pill'));
     }
 
+    if (lc === 'deferred') metaRow.append(el('span', formatRevisit(b.decision?.revisit_at), 'artifact-pill'));
+
     const rowBranch = b.decision?.branch?.branch_name || b.provenance?.branch;
     if (rowBranch && (b.branch_status || lc === 'active_task' || lc === 'expiring_soon')) {
       const brCls = b.branch_status === 'merged-or-gone' ? 'artifact-pill artifact-branch-merged' : 'artifact-pill';
@@ -1308,7 +1311,7 @@ export function mountArtifacts(root, client, {
       renderedVisibleIds = [];
       updateSelectVisibleButton();
       collapseAllBtn.hidden = true;
-      list.append(el('li', inventory ? 'No bundles match. Change the scope, filters, or search.' : 'No inventory to display.', 'artifact-empty'));
+      list.append(el('li', inventory ? 'No bundles match. Choose another tab, or change the filters or search.' : 'There are no scan results to show.', 'artifact-empty'));
       range.textContent = '0 bundles';
       previous.disabled = true;
       next.disabled = true;
@@ -1345,8 +1348,8 @@ export function mountArtifacts(root, client, {
         toggleTitle.title = group.subLabel || group.label;
         const stats = el('span', null, 'artifact-project-stats');
         const parts = [`${group.bundles.length.toLocaleString()} ${group.bundles.length === 1 ? 'bundle' : 'bundles'}`];
-        if (group.unreviewedCount > 0) parts.push(`${group.unreviewedCount.toLocaleString()} unreviewed`);
-        if (group.purgeReadyCount > 0) parts.push(`${group.purgeReadyCount.toLocaleString()} purge-ready`);
+        if (group.unreviewedCount > 0) parts.push(`${group.unreviewedCount.toLocaleString()} to review`);
+        if (group.purgeReadyCount > 0) parts.push(`${group.purgeReadyCount.toLocaleString()} for the Trash`);
         parts.push(bytes(group.totalBytes));
         stats.textContent = parts.join(' · ');
         toggle.append(icon('chevron'), toggleTitle, stats);
@@ -1501,7 +1504,7 @@ export function mountArtifacts(root, client, {
 
   function renderDecisionBar(b) {
     const box = el('section', null, 'artifact-decide-bar');
-    box.setAttribute('aria-label', 'Quick triage decision');
+    box.setAttribute('aria-label', 'Decide what happens to this bundle');
 
     const eligibility = decisionEligibility(b);
     const activeChoice = currentRecord(b.decision, b) ? (b.decision.choice === 'cleanup-candidate' ? 'ephemeral' : b.decision.choice) : '';
@@ -1534,7 +1537,7 @@ export function mountArtifacts(root, client, {
     const syncTaskLabel = () => {
       const lbl = `Task (${taskTTL}d)`;
       taskBtn.setAttribute('aria-label', lbl);
-      taskBtn.title = `Mark task-scoped (${taskTTL}d)`;
+      taskBtn.title = `Keep for a task, ${taskTTL} days`;
     };
     syncTaskLabel();
     const ttlWrap = el('span', null, 'artifact-select-wrap');
@@ -1563,14 +1566,14 @@ export function mountArtifacts(root, client, {
     deferGroup.classList.toggle('is-active', activeChoice === 'defer');
     const deferBtn = makeDecisionBtn('defer', 'Defer', () => (deferDays ? { revisitDays: deferDays } : {}));
     const syncDeferLabel = () => {
-      const lbl = deferDays ? `Defer (${deferDays}d)` : 'Defer (no revisit date)';
+      const lbl = deferDays ? `Defer (${deferDays}d)` : 'Defer (no date)';
       deferBtn.setAttribute('aria-label', lbl);
       deferBtn.title = lbl;
     };
     syncDeferLabel();
     const deferWrap = el('span', null, 'artifact-select-wrap');
     const deferSelect = el('select', null, 'artifact-decide-select');
-    deferSelect.setAttribute('aria-label', 'Defer revisit window');
+    deferSelect.setAttribute('aria-label', 'Decide again after');
     deferSelect.disabled = deferDisabled;
     for (const [val, lbl] of [['0', 'No date'], ['7', '7d'], ['14', '14d'], ['30', '30d']]) {
       const o = el('option', lbl);
@@ -1613,7 +1616,7 @@ export function mountArtifacts(root, client, {
       errWrap.setAttribute('role', 'alert');
       errWrap.append(el('span', detailError.message));
       if (detailError.canRefresh) {
-        const refreshNow = el('button', 'Refresh inventory', 'artifact-decide-refresh');
+        const refreshNow = el('button', 'Refresh results', 'artifact-decide-refresh');
         refreshNow.type = 'button';
         refreshNow.addEventListener('click', () => {
           detailError = null;
@@ -1639,7 +1642,7 @@ export function mountArtifacts(root, client, {
 
     const b = filtered.find(item => item.id === selected);
     if (!b) {
-      detail.append(el('div', 'Select a bundle to inspect its previews, signals, evidence and triage choices.', 'artifact-empty'));
+      detail.append(el('div', 'Select a bundle to see its files and decide what happens to it.', 'artifact-empty'));
       return;
     }
 
@@ -1663,7 +1666,7 @@ export function mountArtifacts(root, client, {
       utility('Copy review request', 'evidence', () => {
         void copyText(`Please review artifact bundle ${b.id} at ${b.path}. Explain its purpose, value, recreation options and supporting evidence before I choose a decision.`, copyStatus, copyStatus);
       }),
-      utility('Copy batch triage prompt', 'note', () => {
+      utility('Copy review request', 'note', () => {
         const target = bulk.size > 0 ? bulk.selectedBundles(inventory?.bundles || []) : filtered;
         void copyText(formatBatchTriagePrompt(target, {
           scopeLabel: currentScopeLabel(),
@@ -1698,12 +1701,12 @@ export function mountArtifacts(root, client, {
       ['Project', b.project || 'Unknown / not assigned'],
       ['Contents', `${fileCount(b.files)} · ${bytes(b.bytes)}`],
       ['Last modified', modifiedLabel],
-      ['Inventory', b.complete ? 'Complete within scan boundary' : 'Partial / incomplete'],
-      ['Bundle kind', b.kind || 'Unknown'],
-      ['Git classification', Object.entries(b.git || {}).map(([k, v]) => `${v} ${k.replaceAll('_', ' ')}`).join(' · ') || 'Unknown']
+      ['Scan', b.complete ? 'Complete' : 'Partial'],
+      ['Type of bundle', b.kind || 'Unknown'],
+      ['Git status', Object.entries(b.git || {}).map(([k, v]) => `${v} ${k.replaceAll('_', ' ')}`).join(' · ') || 'Unknown']
     ];
     const hintText = formatSignalHint(b.signals);
-    if (hintText) factRows.push(['Suggested hint (unverified)', hintText]);
+    if (hintText) factRows.push(['Guess from names and types', hintText]);
     if (b.branch_status) {
       const brName = b.decision?.branch?.branch_name || b.provenance?.branch || '';
       const brLabel = branchStatuses[b.branch_status] || b.branch_status;
@@ -1725,7 +1728,7 @@ export function mountArtifacts(root, client, {
 
     if (b.provenance) {
       const p = b.provenance;
-      const provSection = section('Declared provenance');
+      const provSection = section('Where it comes from');
       const badges = el('div', null, 'artifact-provenance-badges');
       badges.append(
         el('span', `Declared: ${choices[p.declared_lifespan] || p.declared_lifespan}`, 'artifact-pill'),
@@ -1737,7 +1740,7 @@ export function mountArtifacts(root, client, {
       }
       const ttlHours = p.ttl_hours ?? p.default_ttl_hours;
       if (ttlHours) {
-        badges.append(el('span', `Default TTL: ${integer(ttlHours)}h`, 'artifact-pill'));
+        badges.append(el('span', `Default time limit: ${integer(ttlHours)}h`, 'artifact-pill'));
       }
       provSection.append(badges);
       if (p.purpose) {
@@ -1749,43 +1752,43 @@ export function mountArtifacts(root, client, {
     }
 
     if (b.signals) {
-      const hintSection = section('Heuristic signals (unverified)');
+      const hintSection = section('Why AID guesses this');
       if (Array.isArray(b.signals.suggestion_reasons) && b.signals.suggestion_reasons.length) {
         hintSection.append(el('p', b.signals.suggestion_reasons.join(' · ')));
       }
-      hintSection.append(el('p', 'Unverified heuristic hint computed from metadata; not a recorded decision or purge authorization.', 'artifact-muted'));
+      hintSection.append(el('p', 'This is a guess from names, types and dates. It decides nothing and never moves a file.', 'artifact-muted'));
     }
 
     if (b.protected) {
       const n = section('Protection');
-      n.append(el('p', 'Protected / owner-managed. Review through the owning workflow.'));
+      n.append(el('p', 'Protected. AID never moves it. Use the tool that created it to clean it up.'));
       for (const reason of b.protection_reasons || []) n.append(el('p', reason, 'artifact-muted'));
     }
 
     const purpose = section('Purpose and value'), a = b.assessment;
     if (!a) {
-      purpose.append(el('p', 'Purpose and value have not been assessed.'), el('p', 'Recreation: unique or unknown. No evidence recorded.', 'artifact-muted'));
+      purpose.append(el('p', 'Nobody has recorded what this is for.'), el('p', 'It may be the only copy.', 'artifact-muted'));
     } else {
       purpose.append(
-        el('p', currentRecord(a, b) ? 'Current assessment (metadata unchanged)' : 'Stale assessment: review evidence again', currentRecord(a, b) ? 'artifact-muted' : 'artifact-warning'),
+        el('p', currentRecord(a, b) ? 'Current (names, sizes and dates matched at the last scan)' : `Stale: ${staleWords(a, b)}. Review it again.`, currentRecord(a, b) ? 'artifact-muted' : 'artifact-warning'),
         el('p', a.purpose || 'Purpose unknown.'),
         el('p', `Value: ${a.value || 'Unknown'}`)
       );
-      section('Recreation and evidence').append(
+      section('Can it be recreated?').append(
         el('p', recreations[a.recreation] || 'Unique or unknown'),
-        el('p', a.basis || 'No supporting basis recorded.'),
+        el('p', a.basis || 'No reason recorded.'),
         el('p', `Evidence: ${evidenceKinds[a.evidence_kind] || 'Unknown'}\nSource: ${a.source || 'Not recorded'}\nAssessed: ${date(a.date)}`, 'artifact-evidence')
       );
     }
 
-    const decision = section('Recorded decision'), d = b.decision;
+    const decision = section('Decision'), d = b.decision;
     if (d) {
       const revisitDue = d.choice === 'defer' && !d.stale && d.digest === b.metadata_digest && b.lifecycle_state === 'needs_review';
       const decisionCurrent = currentRecord(d, b) && !revisitDue;
-      const decisionStatus = decisionCurrent ? 'Current (metadata unchanged)' : revisitDue ? 'Revisit due: review again' : 'Stale: not applied to this snapshot';
+      const decisionStatus = decisionCurrent ? 'In effect (names, sizes and dates matched at the last scan)' : revisitDue ? 'Time to decide again' : `Stale: ${staleWords(d, b)}, so this decision is not applied`;
       const metaLines = [`Recorded: ${date(d.date)}`];
       if (d.expires_at) metaLines.push(`Expires: ${date(d.expires_at)}`);
-      if (d.revisit_at) metaLines.push(`Revisit: ${date(d.revisit_at)}`);
+      if (d.revisit_at) metaLines.push(`Decide again: ${date(d.revisit_at)}`);
       if (d.branch?.branch_name) {
         const brSuffix = b.branch_status ? ` (${branchStatuses[b.branch_status] || b.branch_status})` : '';
         metaLines.push(`Branch: ${d.branch.branch_name}${brSuffix}`);
@@ -1796,7 +1799,7 @@ export function mountArtifacts(root, client, {
       decision.append(
         el('p', choices[d.choice] || d.choice || 'Unknown'),
         el('p', decisionStatus, decisionCurrent ? 'artifact-muted' : 'artifact-warning'),
-        el('p', d.reason || 'No reason recorded.'),
+        el('p', decisionReason(d.reason) || 'No reason recorded.'),
         el('p', metaLines.join('\n'), 'artifact-evidence')
       );
     } else {
@@ -1933,8 +1936,8 @@ export function mountArtifacts(root, client, {
     title.textContent = firstScan ? 'Your first artifact scan' : 'Artifacts';
     for (const node of [scopes, viewToggle, filterBar, desk, note, helpBtn]) node.hidden = firstScan;
     if (configureRootsBtn) configureRootsBtn.hidden = needsFolders;
-    scanLabel.textContent = needsFolders ? 'Review scan folders' : firstScan ? 'Scan folders' : 'Scan roots';
-    scan.title = needsFolders ? 'Review scan folders in Artifacts settings' : 'Scan configured roots';
+    scanLabel.textContent = needsFolders ? 'Review scan folders' : firstScan ? 'Scan folders' : 'Scan folders';
+    scan.title = needsFolders ? 'Review scan folders in Artifacts settings' : 'Scan all your scan folders';
     if (needsFolders) scan.setAttribute('aria-haspopup', 'dialog');
     else scan.removeAttribute('aria-haspopup');
     const scanHadFocus = document.activeElement === scan;
@@ -1992,7 +1995,7 @@ export function mountArtifacts(root, client, {
       const t = inventory.totals || {};
       for (const [value, label] of [
         [inventory.bundles.length, inventory.bundles.length === 1 ? 'bundle' : 'bundles'],
-        [bytes(t.bytes), 'logical bytes'],
+        [bytes(t.bytes), 'total file size'],
         [t.files ?? 0, 'files']
       ]) {
         const stat = el('span');

@@ -104,9 +104,8 @@
           <div class="brand-line">
             <h1>AID</h1>
             <p id="subtitle" hidden>Local workspace</p>
-            <p id="fixture-label" class="fixture-label" hidden>Synthetic fixture data</p>
+            <p id="fixture-label" class="fixture-label" hidden>Sample data</p>
           </div>
-          <p class="server-build">Server build <span id="server-build">Identifying…</span></p>
         </div>
       </div>
       <nav id="workspace-switch" class="area-switch segmented" aria-label="Area" hidden>
@@ -116,7 +115,7 @@
       </nav>
       <p id="receipt-line" class="receipt" hidden><span id="receipt-mark" class="mark" aria-hidden="true"></span><span id="receipt"></span></p>
       <div class="header-actions">
-        <button id="palette-open" class="icon-button" type="button" aria-label="Commands (Ctrl-K)" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-command"/></svg></button>
+        <button id="palette-open" class="icon-button" type="button" title="Search and commands (Ctrl-K)" aria-label="Search and commands (Ctrl-K)" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-command"/></svg></button>
         <button id="names-open" class="icon-button" type="button" title="Saved names" aria-label="Saved names" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-note"/></svg></button>
         <button id="settings-open" class="icon-button" type="button" title="Settings" aria-label="Settings" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
         <button id="appearance" class="icon-button appearance-toggle" type="button" value="system" data-choice="system" aria-label="Appearance: System. Switch to dark" aria-describedby="appearance-notice">
@@ -132,14 +131,14 @@
   <main class="workspace">
     <section id="login" class="login-sheet" aria-labelledby="login-heading">
       <svg class="login-mark" aria-hidden="true" focusable="false"><use href="#aid-mark"/></svg>
-      <h2 id="login-heading">Connect to this local dashboard</h2>
-      <p id="login-help">Run <code>aid open</code> in your terminal to sign in automatically, or paste the token from your private <code>auth.token</code> file below.</p>
-      <label for="token">Dashboard token</label>
+      <h2 id="login-heading">Sign in to AID</h2>
+      <p id="login-help">Open Terminal and run <code>aid open</code>. AID opens in your default browser, already signed in, and remembers that browser. Some browsers, such as Safari, may ask you to sign in again sooner.</p>
+      <label for="token">Or paste your AID token</label>
       <div class="token-field"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-key"/></svg><input id="token" class="field-input" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" aria-describedby="login-help login-error"></div>
       <p id="login-error" class="error-message" hidden></p>
       <div class="remember-option">
         <label class="remember-label" for="remember-token"><input id="remember-token" type="checkbox" autocomplete="off" aria-describedby="remember-risk">Keep signed in in this tab</label>
-        <p id="remember-risk">Saves the token in this tab's browser session storage so reloads stay signed in. Log out or close the tab to clear it. For automatic cookie-based login, run <code>aid open</code>.</p>
+        <p id="remember-risk">Keeps the token in this tab until you log out or close it. The token is in the <code>auth.token</code> file in AID's private folder. Treat it like a password.</p>
       </div>
       <button id="login-button" class="primary" type="button">Log in</button>
     </section>
@@ -148,16 +147,16 @@
     <section id="artifacts-view" aria-label="Artifacts" tabindex="-1" hidden></section>
     <div id="dashboard" hidden>
       <p id="connection-banner" class="notice" hidden></p>
-      <section class="coverage-section" aria-label="Source coverage">
+      <section class="coverage-section" aria-label="Sources">
         <div class="source-strip"><dl id="source-coverage" class="source-coverage"></dl></div>
-        <details id="source-details"><summary><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-radar"/></svg><span>Source details and diagnostics</span></summary><div id="source-detail-content" class="source-detail-content"></div></details>
+        <details id="source-details"><summary><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-radar"/></svg><span>Source details and problems</span></summary><div id="source-detail-content" class="source-detail-content"></div></details>
       </section>
-      <button id="history-strip" class="history-strip" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"/></svg><span id="history-strip-text" class="history-strip-text"></span><span class="history-strip-action">Open retained changes</span></button>
+      <button id="history-strip" class="history-strip" type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-history"/></svg><span id="history-strip-text" class="history-strip-text"></span><span class="history-strip-action">Open saved changes</span></button>
       <p id="history-seen-notice" class="notice history-seen-notice" role="status" hidden></p>
-      <section id="observations" tabindex="-1" aria-label="Local observations">
+      <section id="observations" tabindex="-1" aria-label="Services list">
         <div class="toolbar-sentinel" aria-hidden="true"></div>
         <div class="workspace-toolbar">
-          <nav class="segmented" aria-label="Observation view">
+          <nav class="segmented" aria-label="Services view">
             <button id="overview-view" type="button" data-view="overview" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-compass"/></svg><span>Overview</span></button>
             <button id="projects-view" type="button" data-view="projects"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-folder"/></svg><span>DDEV projects</span></button>
             <button id="forwards-view" type="button" data-view="routes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-route"/></svg><span>Forwards</span></button>
@@ -168,8 +167,8 @@
           <button id="fold-all" class="fold-all" type="button" aria-describedby="fold-notice">Collapse all</button>
           <div class="search-field">
             <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-search"/></svg>
-            <label class="visually-hidden" for="filter">Search all observations</label>
-            <input id="filter" type="search" placeholder="Search name, port, directory, ID, or declaration" autocomplete="off" spellcheck="false" aria-describedby="search-summary">
+            <label class="visually-hidden" for="filter">Search all services</label>
+            <input id="filter" type="search" placeholder="Search name, port, directory, ID or schedule" autocomplete="off" spellcheck="false" aria-describedby="search-summary">
             <button id="clear-filter" type="button" aria-label="Clear search" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
           </div>
         </div>
@@ -182,31 +181,31 @@
           <div id="projects-body" class="section-body">
             <p id="project-message" class="section-message" hidden></p>
             <div id="projects" class="record-list"></div>
-            <details id="stopped" class="stopped-group" hidden><summary><span id="stopped-count"></span><span class="disclosure-hint" data-mark="ok">Fresh, complete observation</span></summary><div id="stopped-projects" class="record-list"></div></details>
+            <details id="stopped" class="stopped-group" hidden><summary><span id="stopped-count"></span><span class="disclosure-hint" data-mark="ok">Current and complete</span></summary><div id="stopped-projects" class="record-list"></div></details>
           </div>
         </section>
         <section id="routes-section" class="workspace-section" aria-labelledby="routes-heading">
-          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="routes-body" aria-label="Collapse Route trace"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-route"/></svg><div><h2 id="routes-heading">Route trace</h2><p>Configured routes and observed candidates. Expand a route for its plot. Reachability is not tested.</p><p class="fold-summary" hidden></p></div></div><span id="route-count" class="section-count"></span></div>
+          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="routes-body" aria-label="Collapse Forwards"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-route"/></svg><div><h2 id="routes-heading">Forwards</h2><p>Tailscale Serve routes and the listening process that fits each one. AID does not test whether a route can be reached.</p><p class="fold-summary" hidden></p></div></div><span id="route-count" class="section-count"></span></div>
           <div id="routes-body" class="section-body">
             <p id="route-message" class="section-message" hidden></p>
-            <div class="trace-field"><div class="trace-head" aria-hidden="true"><span>Configured route</span><span>Configured target</span><span>Observed listener</span><span>Process</span></div><div id="routes"></div></div>
+            <div class="trace-field"><div class="trace-head" aria-hidden="true"><span>Route</span><span>Target</span><span>Matching listener</span><span>Process</span></div><div id="routes"></div></div>
           </div>
         </section>
         <section id="processes-section" class="workspace-section" aria-labelledby="processes-heading">
-          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="processes-body" aria-label="Collapse Listening processes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg><div><h2 id="processes-heading">Listening processes</h2><p>One process, all its listeners. Expand to see the detail.</p><p class="fold-summary" hidden></p></div></div><span id="process-count" class="section-count"></span></div>
+          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="processes-body" aria-label="Collapse Listening processes"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg><div><h2 id="processes-heading">Listening processes</h2><p>Your processes that listen on a port. A listening port does not show whether an app works.</p><p class="fold-summary" hidden></p></div></div><span id="process-count" class="section-count"></span></div>
           <div id="processes-body" class="section-body">
             <div id="process-hiding" class="process-hiding" hidden><p id="hidden-process-count"></p><button id="reveal-hidden" type="button" aria-pressed="false" aria-describedby="hidden-process-count">Show hidden</button></div>
             <p id="process-message" class="section-message" hidden></p><div id="processes" class="record-list"></div>
           </div>
         </section>
         <section id="containers-section" class="workspace-section" aria-labelledby="containers-heading">
-          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="containers-body" aria-label="Collapse Containers"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-cube"/></svg><div><h2 id="containers-heading">Containers</h2><p>Engine reports and port configuration. Health and reachability are not tested by AID.</p><p class="fold-summary" hidden></p></div></div><span id="container-count" class="section-count"></span></div>
+          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="containers-body" aria-label="Collapse Containers"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-cube"/></svg><div><h2 id="containers-heading">Containers</h2><p>State, health and ports as the container engine reports them. AID does not test them.</p><p class="fold-summary" hidden></p></div></div><span id="container-count" class="section-count"></span></div>
           <div id="containers-body" class="section-body">
             <p id="container-message" class="section-message" hidden></p><div id="containers" class="record-list"></div>
           </div>
         </section>
         <section id="scheduled-section" class="workspace-section" aria-labelledby="scheduled-heading">
-          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="scheduled-body" aria-label="Collapse Scheduled work"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg><div><h2 id="scheduled-heading">Scheduled work</h2><p>Definition files, caller-context runtime and GUI overrides. Next execution remains unknown.</p><p class="fold-summary" hidden></p></div></div><span id="definition-count" class="section-count"></span></div>
+          <div class="section-heading"><div class="section-title"><button class="fold-toggle" type="button" aria-expanded="true" aria-controls="scheduled-body" aria-label="Collapse Scheduled work"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-calendar"/></svg><div><h2 id="scheduled-heading">Scheduled work</h2><p>Job files in ~/Library/LaunchAgents, with the status macOS reports. AID does not know when a job runs next.</p><p class="fold-summary" hidden></p></div></div><span id="definition-count" class="section-count"></span></div>
           <div id="scheduled-body" class="section-body">
             <p id="definition-message" class="section-message" hidden></p><div id="scheduled" class="record-list"></div>
           </div>
@@ -214,43 +213,43 @@
         <details id="session-history" class="session-history">
           <summary><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-history"/></svg><span>Changes this session</span><span id="history-count" class="section-count"></span></summary>
           <div class="history-content">
-            <p class="history-intro">Net changes between the observations this page received, not a complete event log. Gaps start a new comparison baseline.</p>
+            <p class="history-intro">What changed while this page was open. This is not a complete log: changes between two readings, or during a gap, are not seen.</p>
             <dl id="history-coverage" class="history-coverage"></dl>
-            <p id="history-empty" class="section-message">Waiting for source baselines. No changes recorded yet.</p>
+            <p id="history-empty" class="section-message">No changes yet. AID starts comparing after the first current, complete reading.</p>
             <p id="history-rows" class="history-rows" hidden></p>
-            <ol id="history-entries" class="history-entries" aria-label="Session observations, newest first"></ol>
+            <ol id="history-entries" class="history-entries" aria-label="Changes this session, newest first"></ol>
             <button id="history-more" class="history-more" type="button" aria-controls="history-entries" hidden>Show more</button>
             <details class="history-notes">
               <summary>Limits of this list</summary>
-              <p class="history-intro">Up to 200 entries stay in this page's memory and are never saved by the browser. The list opens with the newest five rows; Show more draws every held row. Times describe observations and browser detection, not when events occurred.</p>
-              <p class="history-intro">History covers native listeners, DDEV projects, configured routes and containers. Container states and port mappings are engine reports, not health or reachability checks. An engine change starts a gap. Search and process hiding do not filter history. Leaving the page, logging out or restarting the collector clears this list; what the collector itself recorded is kept and shown under Retained changes.</p>
+              <p class="history-intro">Up to 200 entries stay in this page's memory and are never saved by the browser. The list opens with the newest five rows; Show more draws every held row. Times show when AID read the change and when this page noticed it, not when it happened.</p>
+              <p class="history-intro">The list covers listening processes, DDEV projects, Tailscale routes and containers, but not scheduled work. Container states and ports are what the engine reports, not a test. Switching the container engine starts a gap. Search and hidden processes do not filter the list. Leaving the page, logging out or restarting AID clears it; Saved changes stays.</p>
             </details>
           </div>
         </details>
         <details id="retained-history" class="session-history retained-history">
-          <summary><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-history"/></svg><span>Retained changes</span><span id="retained-count" class="section-count" hidden></span><span id="retained-synthetic" class="fixture-label" hidden>Synthetic fixture data</span></summary>
+          <summary><svg class="icon section-icon" aria-hidden="true" focusable="false"><use href="#i-history"/></svg><span>Saved changes</span><span id="retained-count" class="section-count" hidden></span><span id="retained-synthetic" class="fixture-label" hidden>Sample data</span></summary>
           <div class="history-content">
-            <p class="history-intro">Net changes the collector recorded while it was running, not a complete event log. Gaps are labelled with their reason; nothing is claimed across a gap.</p>
+            <p class="history-intro">What changed while AID was running. This is not a complete log: gaps are marked with their reason, and AID does not know what happened during them.</p>
             <p id="retained-receipt" class="history-receipt"></p>
             <p id="retained-status" class="notice" hidden></p>
-            <p id="retained-empty" class="section-message" hidden>No retained entries yet.</p>
+            <p id="retained-empty" class="section-message" hidden>No saved changes yet.</p>
             <p id="retained-rows" class="history-rows" hidden></p>
-            <ol id="retained-entries" class="history-entries" aria-label="Retained changes, newest first"></ol>
+            <ol id="retained-entries" class="history-entries" aria-label="Saved changes, newest first"></ol>
             <button id="retained-more" class="history-more" type="button" aria-controls="retained-entries" hidden>Show more</button>
             <details class="history-notes">
               <summary>Storage, limits and what this list leaves out</summary>
               <p id="retained-bounds" class="history-intro" hidden></p>
-              <p class="history-intro">The list opens with the newest five rows; Show more draws up to 200 rows. Rows beyond that are not drawn, and their entries stay recorded. Times are collector observation times and the time the collector recorded an entry, not when events occurred. Where this record supports it, a row in the overview carries a one-line hint. Scheduled work has none.</p>
-              <p class="history-intro">The collector compares every accepted observation, while this browser compares only the snapshots it polls, so this list and Changes this session differ. To stop recording, start AID with serve --history off. To delete the ledger, stop AID and run dashboard history clear. Logging out or leaving the page clears this view, not the ledger. After a collector restart the view is hidden until the next page of retained history arrives. Search and process hiding do not filter it. Outside fixture mode this browser saves one public value, the last ledger position seen, to count what is new on the next visit.</p>
+              <p class="history-intro">The list opens with the newest five rows; Show more draws up to 200 rows. Older entries stay saved but are not shown. Times show when AID read and recorded a change, not when it happened. Rows in the overview show a short hint from this history, except for scheduled work.</p>
+              <p class="history-intro">AID compares every reading, while this page compares only the ones it receives, so this list and Changes this session can differ. Entries older than seven days are deleted automatically. To delete all of them now, delete <code>history.jsonl</code> in <code>~/Library/Application Support/ai-dashboard</code>, then run <code>aid service restart dashboard</code> in Terminal. Logging out or leaving the page does not delete anything. Search and hidden processes do not filter this list. This browser remembers the number of the last entry you saw, to count what is new on your next visit.</p>
             </details>
           </div>
         </details>
-        <footer class="workspace-footer"><p>A view of observations, not a health check.</p><p id="kbd-hint" class="kbd-hint">With focus on a row: j and k move between rows, Enter expands, Escape collapses, e opens evidence.</p></footer>
+        <footer class="workspace-footer"><p>This page shows what AID sees on your Mac. It does not test whether anything works.</p><p id="kbd-hint" class="kbd-hint">With focus on a row: j and k move between rows, Enter expands, Escape collapses, e opens evidence.</p></footer>
       </section>
       <dialog id="evidence" class="drawer" aria-labelledby="evidence-heading">
-        <div class="drawer-header"><h2 id="evidence-heading" tabindex="-1"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-evidence"/></svg>Observation evidence</h2><button id="copy-evidence" class="copy-button" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><span id="copy-evidence-label">Copy as text</span></button><p id="copy-status" class="visually-hidden" role="status"></p><button id="close-evidence" type="button" aria-label="Close evidence"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>
+        <div class="drawer-header"><h2 id="evidence-heading" tabindex="-1"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-evidence"/></svg>Evidence</h2><button id="copy-evidence" class="copy-button" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-copy"/></svg><span id="copy-evidence-label">Copy as text</span></button><p id="copy-status" class="visually-hidden" role="status"></p><button id="close-evidence" type="button" aria-label="Close evidence"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>
         <div id="evidence-content"></div>
-        <div class="drawer-footer">Read-only observations. No connection or health check is attempted.</div>
+        <div class="drawer-footer">Read-only. AID did not connect to anything or test whether it works.</div>
       </dialog>
     </div>
     <!-- Opened from the rail in both areas, so they sit outside the services area. -->
@@ -266,19 +265,19 @@
         <ol id="names-list" class="names-list" aria-label="Saved names"></ol>
         <button id="names-more" class="history-more" type="button" aria-controls="names-list" hidden>Show more</button>
       </div>
-      <div class="drawer-footer">Names are your own labels, kept by this dashboard. A name is not an observation, and a name whose record is not listed says nothing about that record.</div>
+      <div class="drawer-footer">Names are your own labels, kept by AID. They do not change anything on your Mac.</div>
     </dialog>
     <dialog id="global-settings" class="drawer" aria-labelledby="settings-heading">
       <div class="drawer-header"><h2 id="settings-heading" tabindex="-1"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>Settings</h2><button id="close-settings" type="button" aria-label="Close settings"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>
       <div id="settings-content" class="settings-content">
         <section class="settings-group" aria-labelledby="settings-services-heading">
-          <h3 id="settings-services-heading">Services observation</h3>
-          <p class="settings-intro">Choose which tools appear alongside the apps listening on your Mac. Turning a source off stops AID observing it.</p>
+          <h3 id="settings-services-heading">Services sources</h3>
+          <p class="settings-intro">Choose which tools appear alongside the apps listening on your Mac. AID no longer reads a source that is off.</p>
           <p id="settings-notice" class="notice" hidden></p>
           <p id="settings-status" class="names-action-status" role="status" hidden></p>
           <div id="settings-sources-list" class="settings-toggles"></div>
           <div class="settings-field">
-            <label for="settings-container-runtime">Container runtime</label>
+            <label for="settings-container-runtime">Container engine</label>
             <select id="settings-container-runtime" class="field-input"></select>
             <p class="settings-hint">Auto-detect follows your Docker settings and checks local engines. Choose a specific engine if several are installed.</p>
           </div>
@@ -293,17 +292,17 @@
           <p id="settings-artifacts-notice" class="notice" hidden></p>
           <p id="settings-artifacts-status" class="names-action-status" role="status" hidden></p>
           <div class="settings-field">
-            <label for="settings-artifacts-root-path">Scan &amp; protected roots</label>
-            <p class="settings-hint">Discover projects looks for outputs inside project folders. Artifact bundles searches a folder of outputs. Shallow checks the top level. Protected keeps matches safe from cleanup. Max depth limits how many folder levels AID visits.</p>
-            <ul id="settings-artifacts-roots" class="settings-roots-list" aria-label="Configured artifact scan roots"></ul>
+            <label for="settings-artifacts-root-path">Scanned &amp; protected folders</label>
+            <p class="settings-hint">Discover projects looks for outputs inside project folders. Folder of outputs is for a folder that holds only outputs. Top level only does not look into subfolders. AID never moves anything from a protected folder. Max depth limits how many folder levels AID visits.</p>
+            <ul id="settings-artifacts-roots" class="settings-roots-list" aria-label="Scanned and protected folders"></ul>
             <div class="settings-inline-form">
               <input id="settings-artifacts-root-path" class="field-input" type="text" placeholder="~/code or /path/to/projects" autocomplete="off" spellcheck="false">
-              <select id="settings-artifacts-root-mode" class="field-input" aria-label="Root scan mode"></select>
+              <select id="settings-artifacts-root-mode" class="field-input" aria-label="How to scan the folder"></select>
               <input id="settings-artifacts-root-depth" class="field-input settings-depth-input" type="number" min="0" max="100" value="7" aria-label="Max depth">
-              <button id="settings-artifacts-root-add" type="button">Add root</button>
+              <button id="settings-artifacts-root-add" type="button">Add folder</button>
             </div>
             <div class="settings-actions">
-              <button id="settings-artifacts-sync-workspaces" type="button" hidden>Sync from Workspaces</button>
+              <button id="settings-artifacts-sync-workspaces" type="button" hidden>Add workspace folders</button>
             </div>
           </div>
           <div class="settings-field">
@@ -311,7 +310,7 @@
             <p class="settings-hint">Skip matching file or folder names anywhere in the scan. Use a name such as node_modules or a pattern such as *.bak.</p>
             <ul id="settings-artifacts-excludes" class="settings-chips-list" aria-label="Custom scan exclusions"></ul>
             <div class="settings-inline-form settings-inline-form-compact">
-              <input id="settings-artifacts-exclude-input" class="field-input" type="text" placeholder="Folder name or glob (e.g. dist, *.bak)" autocomplete="off" spellcheck="false">
+              <input id="settings-artifacts-exclude-input" class="field-input" type="text" placeholder="Name or pattern (e.g. dist, *.bak)" autocomplete="off" spellcheck="false">
               <button id="settings-artifacts-exclude-add" type="button">Add</button>
             </div>
           </div>
@@ -326,15 +325,19 @@
         </section>
         <section class="settings-group" aria-labelledby="settings-work-heading">
           <h3 id="settings-work-heading">Workspaces &amp; labels</h3>
-          <p class="settings-intro">Configure Work project discovery roots or manage friendly names across all areas.</p>
+          <p class="settings-intro">Choose the folders AID looks in for projects, and manage your names.</p>
           <div class="settings-actions">
             <button id="settings-open-walkthrough" type="button">Setup walkthrough</button>
-            <button id="settings-open-work-setup" type="button">Workspace setup…</button>
+            <button id="settings-open-work-setup" type="button">Work settings…</button>
             <button id="settings-open-names" type="button">Saved names…</button>
           </div>
         </section>
+        <section class="settings-group" aria-labelledby="settings-about-heading">
+          <h3 id="settings-about-heading">About AID</h3>
+          <p class="server-build">Version <span id="server-build">Reading…</span></p>
+        </section>
       </div>
-      <div class="drawer-footer">Services settings live in AID's private state directory; Artifacts scan configuration is stored in ~/.config/aid/artifacts.json.</div>
+      <div class="drawer-footer">Services settings are stored in AID's private folder, Artifacts settings in ~/.config/aid/artifacts.json.</div>
     </dialog>
     <dialog id="palette" aria-labelledby="palette-heading">
       <h2 id="palette-heading" class="visually-hidden">Commands</h2>
@@ -348,7 +351,7 @@
       <p class="palette-hints">↑↓ move · Enter choose · Esc close · Backspace back</p>
     </dialog>
     <p id="announcements" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-    <noscript><p class="notice">JavaScript is required to log in and inspect cached observations.</p></noscript>
+    <noscript><p class="notice">AID needs JavaScript. Turn it on for this page and reload.</p></noscript>
   </main>
 </body>
 </html>

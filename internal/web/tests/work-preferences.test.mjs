@@ -357,8 +357,8 @@ test("the launcher is mounted once, after the first read of the preferences has 
   const kept = { [KEYS.cache]: JSON.stringify({ revision: 2, preferences: saved }) };
   for (const [answer, withCache, without] of [
     [() => ({ problem: "network" }), WORDS.readFailedCache, WORDS.readFailed], [() => ({ problem: "timeout" }), WORDS.readFailedCache, WORDS.readFailed], [() => ({ problem: "schema" }), WORDS.readFailedCache, WORDS.readFailed],
-    [() => ({ available: false, persistent: true, reason: "malformed", revision: 0, preferences: null }), "AID cannot keep favourites and layout now: its preferences file does not match the expected format. Its file was not changed. They are shown as this browser last saw them.",
-      "AID cannot keep favourites and layout now: its preferences file does not match the expected format. Its file was not changed."]
+    [() => ({ available: false, persistent: true, reason: "malformed", revision: 0, preferences: null }), "AID cannot keep favourites and layout now: the settings file does not have the expected format. The file was not changed. They are shown as this browser last saw them.",
+      "AID cannot keep favourites and layout now: the settings file does not have the expected format. The file was not changed."]
   ]) {
     const cachedOne = harness({ storage: kept });
     cachedOne.prefs.begin(); cachedOne.reads.push(answer);

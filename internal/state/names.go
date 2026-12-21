@@ -33,6 +33,11 @@ const (
 	ServicesSettingsTempName = "services-settings.json.tmp"
 	// ServicesSettingsSizeLimit bounds services-settings.json for reader and writer.
 	ServicesSettingsSizeLimit = 16 << 10
+
+	BrowserSessionsName     = "browser-sessions.json"
+	BrowserSessionsTempName = "browser-sessions.json.tmp"
+	// BrowserSessionsSizeLimit bounds browser-sessions.json for reader and writer.
+	BrowserSessionsSizeLimit = 64 << 10
 )
 
 var (
@@ -105,6 +110,12 @@ func OpenWorkPreferences(directory string) (*NamesFile, error) {
 // temp name and size limit and the same checks, errors and behaviour.
 func OpenServicesSettings(directory string) (*NamesFile, error) {
 	return openDocument(directory, ServicesSettingsName, ServicesSettingsTempName, ServicesSettingsSizeLimit)
+}
+
+// OpenBrowserSessions is OpenNames for browser-sessions.json, with its own
+// temp name and size limit and the same checks, errors and behaviour.
+func OpenBrowserSessions(directory string) (*NamesFile, error) {
+	return openDocument(directory, BrowserSessionsName, BrowserSessionsTempName, BrowserSessionsSizeLimit)
 }
 
 func openDocument(directory, name, temp string, limit int) (*NamesFile, error) {

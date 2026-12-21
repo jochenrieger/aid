@@ -21,29 +21,29 @@ const REDUCER_REASONS = ["invalid-metadata", "engine-changed", "observation-orde
   "not-fresh", "record-limit", "port-limit", "unconfirmed-listeners", "observation-gap"];
 export const RETAINED_REASONS = Object.freeze({
   ...Object.fromEntries(REDUCER_REASONS.map(reason => [reason, HISTORY_REASONS[reason]])),
-  "change-limit": "One observation changed more than 500 records of this source. Its changes were discarded and comparison starts again.",
-  "collector-restarted": "The collector started. Nothing was observed while it was not running, and nothing is claimed across the restart.",
-  "rules-changed": "The collector started with newer history rules. Older entries stay as recorded and comparison starts again.",
-  "ledger-repaired": "The collector started and repaired the ledger after an unreadable line. Entries after that line were lost.",
-  "boot-changed": "The boot ID differs from the last recorded one: the Mac restarted in between. Nothing is claimed across it.",
-  "boot-recorded": "The boot ID was verified and recorded. This is not a gap.",
-  "ledger-backpressure": "The ledger writer fell behind and entries were discarded. Comparison starts again from a new baseline.",
-  "coverage-churn": "Source coverage changed more than 20 times within an hour. Entries for this source were suppressed for the rest of that hour; one marker opens the window and one closes it."
+  "change-limit": "More than 500 entries changed at once. These changes were not recorded, and comparing starts again.",
+  "collector-restarted": "AID started. It did not see what happened while it was not running.",
+  "rules-changed": "AID started with newer history rules. Older entries stay, and comparing starts again.",
+  "ledger-repaired": "AID started and repaired the history file after an unreadable line. Entries after that line were lost.",
+  "boot-changed": "The Mac restarted in between. AID did not see what happened then.",
+  "boot-recorded": "AID noted the current start of this Mac. This is not a gap.",
+  "ledger-backpressure": "AID could not save entries fast enough, and some were lost. Comparing starts again.",
+  "coverage-churn": "The completeness of this source changed more than 20 times within an hour. Its entries were left out for the rest of that hour; one line marks the start and one the end."
 });
 // Wording for every reason the collector gives for serving no history.
 export const RETAINED_UNAVAILABLE = Object.freeze({
-  disabled: "Retained history is off: this collector was started with --history off. An existing ledger file is left untouched.",
-  "foreign-host": "The ledger in the state directory belongs to another installation. AID does not read or delete it; dashboard history clear removes it.",
-  "newer-format": "The ledger was written by a newer AID. This build leaves it untouched and serves no retained history.",
-  "older-format": "The ledger uses an older format that this build cannot read. It is left untouched and no retained history is served.",
-  "unsafe-file": "The ledger file is not private: wrong mode, a symbolic link or another owner. AID does not read or repair it.",
-  oversize: "The ledger file is larger than the reader's limit of 5 MiB. AID does not read it.",
-  unreadable: "The ledger file could not be read. AID does not repair it.",
-  "write-failed": "Writing the ledger failed. Retained history is unavailable for the rest of this run; observations are still served."
+  disabled: "Saved history is off, because AID was started with --history off. An existing history file is not changed.",
+  "foreign-host": "The history file belongs to another installation, so AID does not read or delete it. To start a new one, delete history.jsonl in ~/Library/Application Support/ai-dashboard and then run aid service restart dashboard.",
+  "newer-format": "The history file was written by a newer AID. This version does not read or change it.",
+  "older-format": "The history file has an older format that this version cannot read. It is not changed.",
+  "unsafe-file": "The history file is not private: other accounts can access it, it is a link, or it has another owner. AID does not read or repair it.",
+  oversize: "The history file is larger than 5 MiB, the most AID reads.",
+  unreadable: "The history file could not be read. AID does not repair it.",
+  "write-failed": "The history file could not be written. Saved history is unavailable until AID restarts; current readings are not affected."
 });
 const STORAGE = {
-  live: "Stored on this Mac in the private state directory: up to about 5,000 entries, 4 MiB and seven days. Entries more than seven days older than the newest entry are hidden at once and deleted within about two hours of the collector running.",
-  fixture: "Synthetic fixture data: held in the collector's memory with the same limits (about 5,000 entries, 4 MiB and seven days) and never written to disk."
+  live: "Stored on this Mac in AID's private folder: up to about 5,000 entries, 4 MiB and seven days. Older entries are hidden at once and deleted within about two hours while AID runs.",
+  fixture: "Sample data: kept in memory with the same limits (about 5,000 entries, 4 MiB and seven days) and never written to disk."
 };
 const number = value => value.toLocaleString();
 const plural = (value, one, many) => `${number(value)} ${value === 1 ? one : many}`;
@@ -102,7 +102,7 @@ export function historyWindowText(window, { entries, newest = true }) {
   const drawn = window.shown.length;
   const position = drawn === window.total ? "" : newest ? "newest " : "latest ";
   const rows = `Rows shown: ${position}${number(drawn)} of ${number(window.total)}${newest ? "." : " loaded so far; newer entries are pending."}`;
-  const held = ` Entries on this page: ${number(entries)}${entries === window.total ? "" : "; the entries of one gap or boot record share a row"}.`;
+  const held = ` Entries on this page: ${number(entries)}${entries === window.total ? "" : "; the entries of one gap or restart share a row"}.`;
   const capped = window.beyond === 0 ? ""
     : ` ${plural(window.beyond, "older row is", "older rows are")} beyond this list's limit of ${number(HISTORY_ROWS_MAX)} rows and not drawn; their entries stay on this page.`;
   return `${rows}${held}${capped}`;
@@ -116,8 +116,8 @@ export function historyToggleLabel(window) {
 // dated record and keep their own dots. Waiting on a source that is not
 // observed here is grey; any other wait is amber.
 const HISTORY_STATES = {
-  waiting: { label: "Waiting for baseline", tone: "unknown" }, baseline: { label: "Baseline established", tone: "ok" },
-  tracking: { label: "Comparing observations", tone: "ok" }, gap: { label: "Comparison paused", tone: "attention" }
+  waiting: { label: "Not comparing yet", tone: "unknown" }, baseline: { label: "Ready to compare", tone: "ok" },
+  tracking: { label: "Comparing readings", tone: "ok" }, gap: { label: "Comparison paused", tone: "attention" }
 };
 export function historySourceState(source) {
   const state = HISTORY_STATES[source?.status] ?? HISTORY_STATES.waiting;
@@ -135,28 +135,28 @@ export function retainedStatusTone({ view, waiting, notice, failed }) {
 }
 
 // The session history and the retained history share one entry layout and its wording.
-export const HISTORY_KINDS = { "baseline-established": "Baseline established", "coverage-changed": "Source coverage changed", "observation-gap": "Observation gap", "observed-added": "Now observed", "observed-removed": "No longer observed", "state-changed": "State changed", "reported-state-changed": "Reported state changed", "port-mappings-changed": "Port mappings changed", marker: "Collector marker" };
-export const HISTORY_DOMAINS = { project: "Project", listener: "Listener", "configured-route": "Configured route", container: "Container", "source-coverage": "Source coverage" };
-export const HISTORY_BASELINE = "Comparison starts here. Existing records are not counted as additions.";
+export const HISTORY_KINDS = { "baseline-established": "Ready to compare", "coverage-changed": "Completeness changed", "observation-gap": "Gap in the readings", "observed-added": "Appeared", "observed-removed": "No longer seen", "state-changed": "State changed", "reported-state-changed": "Reported state changed", "port-mappings-changed": "Port mappings changed", marker: "AID event" };
+export const HISTORY_DOMAINS = { project: "Project", listener: "Listener", "configured-route": "Route", container: "Container", "source-coverage": "Completeness" };
+export const HISTORY_BASELINE = "Comparing starts here. Entries that already exist are not counted as new.";
 export function historyValue(domain, value) {
   if (!value) return "";
   if (domain === "project") return `State: ${value.state}`;
   if (domain === "listener") return `${value.protocol.toUpperCase()} · ${value.family} · port ${value.port}`;
   if (domain === "container") {
     const ports = value.ports.map(containerPort).join("; ");
-    return `Reported state: ${value.state ?? "unknown"} · ${value.portCount} port ${value.portCount === 1 ? "mapping" : "mappings"}${ports ? `: ${ports}` : ""}${value.portsTruncated ? ` (showing ${value.ports.length} of ${value.portCount}; details truncated)` : ""}`;
+    return `Reported state: ${value.state ?? "unknown"} · ${value.portCount} port ${value.portCount === 1 ? "mapping" : "mappings"}${ports ? `: ${ports}` : ""}${value.portsTruncated ? ` (showing ${value.ports.length} of ${value.portCount}; not all shown)` : ""}`;
   }
-  if (domain === "configured-route") return `${value.mode} · ${value.port > 0 ? `port ${value.port}` : "port unknown"} · ${value.funnel === true ? "Public (Funnel)" : value.funnel === false ? "Tailnet" : "Exposure unknown"}`;
-  if (value.reason) return HISTORY_REASONS[value.reason] || "Comparison continuity is unavailable.";
+  if (domain === "configured-route") return `${value.mode} · ${value.port > 0 ? `port ${value.port}` : "port unknown"} · ${value.funnel === true ? "Public (Funnel)" : value.funnel === false ? "Tailnet" : "Access unknown"}`;
+  if (value.reason) return HISTORY_REASONS[value.reason] || "The readings cannot be compared.";
   return `${AVAILABILITY[value.availability] || "Unknown"} · ${value.freshness} · ${value.complete ? "complete" : "incomplete"} · scope ${value.scope || "unknown"} · version ${value.version || "unknown"}`;
 }
 export function observationSpan(entry) {
-  return entry.previousObservedAt ? `Source observations: ${absolute(entry.previousObservedAt)} → ${absolute(entry.observedAt)}.` : `Source observation: ${absolute(entry.observedAt)}.`;
+  return entry.previousObservedAt ? `Readings: ${absolute(entry.previousObservedAt)} → ${absolute(entry.observedAt)}.` : `Reading: ${absolute(entry.observedAt)}.`;
 }
 // A retained row is one wire entry, or the gap entries or boot markers of one episode with a line per source.
 export function retainedRowText(row) {
   const first = row.entries[0];
-  const recorded = `Recorded by the collector: ${absolute(first.recordedAt)}.`;
+  const recorded = `Recorded by AID: ${absolute(first.recordedAt)}.`;
   if (row.type === null) {
     const before = historyValue(first.domain, first.before), after = historyValue(first.domain, first.after);
     return {
@@ -168,7 +168,7 @@ export function retainedRowText(row) {
   const gap = row.type !== "boot-recorded";
   // A marker has no observation of its own: its earlier time is where the unobserved interval begins. Boot markers carry none.
   const lines = row.type !== "gap" ? [] : row.entries.map(entry => `${SOURCE_NAMES[entry.source]} · ${entry.kind === "marker"
-    ? `Gap begins: ${absolute(entry.previousObservedAt)}.${entry.count === null ? "" : ` Suppressed entries: ${entry.count}.`}` : observationSpan(entry)}`);
+    ? `Gap begins: ${absolute(entry.previousObservedAt)}.${entry.count === null ? "" : ` Entries left out: ${entry.count}.`}` : observationSpan(entry)}`);
   return {
     gap, title: `${HISTORY_KINDS[gap ? "observation-gap" : "marker"]} · ${HISTORY_DOMAINS["source-coverage"]}`,
     label: [...new Set(row.entries.map(entry => SOURCE_NAMES[entry.source]))].join(", "),
@@ -210,8 +210,8 @@ export function stripShown(counts) {
 }
 export function stripText(counts) {
   const prefix = counts.atLeast ? "at least " : "";
-  const limits = [counts.gaps > 0 ? "changes during gaps are unknown" : "", counts.atLeast ? "entries no longer held were not counted" : ""].filter(Boolean);
-  return `Since you last opened AID in this browser: ${prefix}${plural(counts.changes, "change", "changes")}, ${prefix}${plural(counts.gaps, "observation gap", "observation gaps")}${limits.length ? `; ${limits.join("; ")}` : ""}.`;
+  const limits = [counts.gaps > 0 ? "changes during gaps are unknown" : "", counts.atLeast ? "entries already removed were not counted" : ""].filter(Boolean);
+  return `Since you last opened AID in this browser: ${prefix}${plural(counts.changes, "change", "changes")}, ${prefix}${plural(counts.gaps, "gap in the readings", "gaps in the readings")}${limits.length ? `; ${limits.join("; ")}` : ""}.`;
 }
 // Called once, when the paging rounds of a session's first settled trigger
 // have ended. The strip is computed against the saved value, which then
@@ -224,12 +224,12 @@ export function settleSeen({ view, storage, stored = HISTORY_SEEN_STORED }) {
   const notices = [];
   let raw = null;
   try { raw = storage().getItem(HISTORY_SEEN_KEY); }
-  catch { notices.push("The last seen history position could not be read in this browser. Changes since your last visit are not counted."); }
+  catch { notices.push("This browser could not read which entries you saw last. Changes since your last visit are not counted."); }
   const counts = stripCounts(view, parseSeen(raw));
   const next = formatSeen(view.ledgerId, view.entries.at(-1)?.sequence ?? view.sequence);
   if (view.mode !== "fixture" && next !== raw) {
     try { storage().setItem(HISTORY_SEEN_KEY, next); }
-    catch { notices.push("The last seen history position could not be saved in this browser. The next visit cannot count changes since this one."); }
+    catch { notices.push("This browser could not save which entries you saw last. The next visit cannot count changes since this one."); }
   }
   return { counts, notice: notices.join(" ") };
 }
@@ -257,10 +257,10 @@ export function retainedWindowText(view, window) {
 export function retainedStatements(view) {
   const held = view.entries.length;
   const capped = held >= view.entryCount ? ""
-    : reachesNewest(view) ? ` This page holds the newest ${number(held)} of ${number(view.entryCount)} retained entries.`
-    : ` This page has loaded ${number(held)} of ${number(view.entryCount)} retained entries; newer entries are pending.`;
+    : reachesNewest(view) ? ` This page holds the newest ${number(held)} of ${number(view.entryCount)} saved entries.`
+    : ` This page has loaded ${number(held)} of ${number(view.entryCount)} saved entries; newer entries are pending.`;
   const dropped = view.dropped > 0
-    ? `At least ${plural(view.dropped, "entry was", "entries were")} removed by the entry and size limits or discarded at the change limit or under load since this ledger began; entries removed by age are not counted.`
-    : "No removed or discarded entries are recorded for this ledger; the count is a lower bound, because an unclean collector exit loses the running count, and entries removed by age are not counted.";
+    ? `At least ${plural(view.dropped, "entry was", "entries were")} removed or left out to stay within the limits since this history began. Entries removed because of their age are not counted.`
+    : "No entries are known to have been removed or left out. There may have been some if AID ended unexpectedly, and entries removed because of their age are not counted.";
   return `${STORAGE[view.mode] ?? STORAGE.live}${capped} ${dropped}`;
 }

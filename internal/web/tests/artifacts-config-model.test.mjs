@@ -107,7 +107,7 @@ test("artifactsConfigSaveOutcome and artifactsConfigNotice cover legacy, custom 
   assert.equal(artifactsConfigSaveOutcome(503, "artifacts-config-write-uncertain"), "uncertain");
   assert.equal(artifactsConfigSaveOutcome(400, "bad-request"), "refused");
 
-  assert.match(artifactsConfigNotice(sampleEnvelope({ legacySource: true }), null), /migrate/i);
+  assert.match(artifactsConfigNotice(sampleEnvelope({ legacySource: true }), null), /older file/);
   assert.match(artifactsConfigNotice(sampleEnvelope({ customHarnessRoots: true }), null), /harness_roots/i);
   assert.match(artifactsConfigNotice(sampleEnvelope({ exists: false }), null), /Save Artifacts settings/);
   assert.match(artifactsConfigNotice(null, "schema"), /reload/i);

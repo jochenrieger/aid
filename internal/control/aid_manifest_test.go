@@ -4,6 +4,7 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -722,8 +723,14 @@ func TestExtensionManifestUsesVerifiedInputAndNativeValidation(t *testing.T) {
 	check := func(count, decodeCalls int) {
 		t.Helper()
 		records, err := source.Resolve()
-		if err != nil || len(records) != count || calls != decodeCalls {
-			t.Fatalf("got %d records, %d decoder calls, error %v", len(records), calls, err)
+		servers := 0
+		for _, record := range records {
+			if record.problem == "" {
+				servers++
+			}
+		}
+		if err != nil || servers != count || calls != decodeCalls {
+			t.Fatalf("got %d servers, %d decoder calls, error %v", servers, calls, err)
 		}
 	}
 	write(name, "servers:\n  - id: preview\n    url: http://127.0.0.1:39197/\n    command: test-preview\n")
@@ -739,4 +746,105 @@ func TestExtensionManifestUsesVerifiedInputAndNativeValidation(t *testing.T) {
 	check(0, 2)
 	write(filepath.Join(root, ".aid.yml"), "disabled: true\nservers: []\n")
 	check(0, 2)
+}
+
+// An unusable manifest is named with a fixed note, offers nothing, repeats
+// nothing of the file and never lets another source take its place.
+func TestUnusableManifestIsShownWithAFixedReason(t *testing.T) {
+	requireNativeCatalogue(t)
+	const secret = "synthetic-private-value"
+	server := "servers:\n  - id: " + secret + "\n    url: http://127.0.0.1:39190/\n"
+	cases := map[string]struct {
+		body, note string
+		mode       os.FileMode
+		servers    int
+	}{
+		"syntax":   {"servers: [" + secret, noteManifestSyntax, 0600, 0},
+		"field":    {server + "    command: a\n    " + secret + ": 1\n", noteManifestField, 0600, 0},
+		"value":    {server + "    command: a\n    start_seconds: " + secret + "\n", noteManifestInvalid, 0600, 0},
+		"writable": {server + "    command: a\n", noteManifestFile, 0666, 0},
+		"cwd":      {server + "    command: a\n    cwd: " + secret + "\n", noteManifestCwd, 0600, 0},
+		"address":  {"servers:\n  - id: dev\n    url: https://" + secret + ".example/\n    command: a\n", noteManifestAddress, 0600, 0},
+		"manager":  {server + "    command: ddev start " + secret + "\n", noteManifestManager, 0600, 0},
+		"one of two": {server + "    command: a\n    cwd: " + secret + "\n  - id: dev\n    url: http://127.0.0.1:39191/\n    command: b\n",
+			noteManifestCwd, 0600, 1},
+		"disabled": {"disabled: true\n", "", 0600, 0},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			tree := newSourceTree(t)
+			// A usable PROJECT.yml stays below the broken .aid.yml.
+			root := tree.project("shop", "schema: cag-project/2\nname: shop\ncatalogue:\n  id: shop\n  summary: Synthetic project\nsurfaces:\n  - id: web\n    url: http://127.0.0.1:39192/\n    up: npm run fallback\n")
+			path := filepath.Join(root, aidManifestPrimary)
+			if err := os.WriteFile(path, []byte(c.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, c.mode); err != nil {
+				t.Fatal(err)
+			}
+			records, err := tree.source().Resolve()
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := newSourceHarness(t)
+			h.source.set(records, nil)
+			view := h.supervise().View(context.Background())
+			servers, problems := 0, []Entry{}
+			for _, entry := range view.Enrollments {
+				if entry.SurfaceID == aidManifestPrimary {
+					problems = append(problems, entry)
+				} else {
+					servers++
+				}
+				if entry.SurfaceID == "web" {
+					t.Error("another source took the place of a broken .aid.yml")
+				}
+			}
+			if servers != c.servers {
+				t.Errorf("servers = %d, want %d", servers, c.servers)
+			}
+			if c.note == "" {
+				if len(problems) != 0 {
+					t.Errorf("a disabled manifest is no problem: %+v", problems)
+				}
+				return
+			}
+			if len(problems) != 1 {
+				t.Fatalf("problems = %+v", problems)
+			}
+			got := problems[0]
+			if !reflect.DeepEqual(got.Notes, []string{c.note}) || got.Label != aidManifestPrimary || got.State != StateUnknown || got.CanStart || got.CanStop ||
+				got.URL != "" || got.Reason != ReasonSourceUnavailable || got.Message != Message(ReasonSourceUnavailable) {
+				t.Errorf("problem entry = %+v", got)
+			}
+			got.ID, got.RecordKey = "", ""
+			if text := fmt.Sprintf("%+v", got); strings.Contains(text, secret) || strings.Contains(text, root) {
+				t.Errorf("the entry repeats the file or its path: %s", text)
+			}
+			if !validWireEnvelope(view) {
+				t.Error("the view is outside the wire contract")
+			}
+			if _, err := h.s.Act(context.Background(), Action{ID: problems[0].ID, Action: ActionStart, Epoch: view.Epoch}); err == nil {
+				t.Error("a problem entry accepted Start")
+			}
+		})
+	}
+}
+
+// A project folder that cannot be opened is claimed, and no file is named.
+func TestUnreadableProjectFolderNamesNoManifest(t *testing.T) {
+	requireNativeCatalogue(t)
+	tree := newSourceTree(t)
+	root := tree.project("shop", "")
+	if err := os.Chmod(root, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0700) })
+	records, err := tree.source().Resolve()
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %+v, error = %v", records, err)
+	}
+	if got := records[0]; got.problem != noteProjectFolder || got.Label != projectFolderLabel || len(got.problem) > 80 {
+		t.Errorf("problem = %q under %q", got.problem, got.Label)
+	}
 }

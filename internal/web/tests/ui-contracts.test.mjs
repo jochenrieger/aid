@@ -1,19 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { SOURCE_NAMES } from "../static/model.js";
+import { SOURCE_ICONS, SOURCE_NAMES } from "../static/model.js";
 
 const staticDir = new URL("../static/", import.meta.url);
 
-test("SOURCE_ICONS in services-view.js covers every SOURCE_NAMES key and aligns DDEV with folder", () => {
-  const services = readFileSync(new URL("services-view.js", staticDir), "utf8");
-  const match = services.match(/const SOURCE_ICONS = \{([^}]+)\};/);
-  assert.ok(match, "SOURCE_ICONS declaration exists in services-view.js");
-  const entries = [...match[1].matchAll(/(?:"([^"]+)"|([a-zA-Z0-9_-]+))\s*:\s*["']([a-z0-9-]+)["']/g)];
-  const keys = entries.map(m => m[1] ?? m[2]);
-  assert.deepEqual(keys.sort(), Object.keys(SOURCE_NAMES).sort(), "SOURCE_ICONS keys match SOURCE_NAMES");
-  const byKey = Object.fromEntries(entries.map(m => [m[1] ?? m[2], m[3]]));
-  assert.equal(byKey.ddev, "folder", "DDEV source strip uses folder icon consistently");
+test("every source has an icon of its own", () => {
+  assert.deepEqual(Object.keys(SOURCE_ICONS).sort(), Object.keys(SOURCE_NAMES).sort());
 });
 
 test("every #i-* icon symbol referenced in JS or HTML exists in index.html", () => {

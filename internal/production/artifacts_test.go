@@ -119,7 +119,7 @@ func TestArtifactsNativeLayoutMetadataAndHeaderOrdering(t *testing.T) {
 						t.Fatal("standalone CLI was asked for core metadata", c.Args)
 					}
 					if scenario == "fourth version" {
-						return Result{Stdout: "0.1.0 · " + revB[:12]}
+						return Result{Stdout: "0.9.0 · " + revB[:12]}
 					}
 				}
 				return run(ctx, c)

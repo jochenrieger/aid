@@ -547,7 +547,7 @@ func TestZeroConfigDynamicActivationMultiRootAndRestartResume(t *testing.T) {
 	postSetup := func(route string, fields map[string]any) {
 		t.Helper()
 		fields["ifRevision"] = store.View().Revision
-		rec, _ := sourceAppDo(t, resumed, route, fields, nil)
+		rec := setupAppPost(t, resumed, route, fields)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s failed: %d %s", route, rec.Code, rec.Body.String())
 		}
@@ -563,7 +563,7 @@ func TestZeroConfigDynamicActivationMultiRootAndRestartResume(t *testing.T) {
 		t.Fatalf("promoted root lacks its own producer: %+v", rt)
 	}
 
-	// 5. Concurrent activation, registration, sourceAuthority, RuntimeStatus, and Close must never deadlock.
+	// 5. Concurrent activation, registration, RuntimeStatus, and Close must never deadlock.
 	var wg sync.WaitGroup
 	wg.Add(4)
 	go func() {
@@ -582,7 +582,6 @@ func TestZeroConfigDynamicActivationMultiRootAndRestartResume(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 20; i++ {
-			_, _ = resumed.sourceAuthority(context.Background())
 			_ = resumed.RuntimeStatus()
 		}
 	}()
@@ -599,7 +598,7 @@ func TestZeroConfigDynamicActivationMultiRootAndRestartResume(t *testing.T) {
 	select {
 	case <-doneCh:
 	case <-time.After(10 * time.Second):
-		t.Fatal("deadlock detected during concurrent ActivateWorkspace / RegisterAllDiscovered / sourceAuthority / Close")
+		t.Fatal("deadlock detected during concurrent ActivateWorkspace / RegisterAllDiscovered / RuntimeStatus / Close")
 	}
 }
 
@@ -632,4 +631,21 @@ func TestZeroConfigDoesNotOverrideExplicitExternalOrRemovedPrimary(t *testing.T)
 	if extApp.dynamicAllowed || extApp.Setup.OnWorkspaceChanged != nil {
 		t.Fatalf("legacy external mode must not enable dynamic workspace activation")
 	}
+}
+
+// setupAppPost sends one authenticated same-origin setup request to the
+// application's own handler.
+func setupAppPost(t *testing.T, a *Application, route string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	raw, err := os.ReadFile(a.TokenFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", a.URL+route, strings.NewReader(mustJSON(body)))
+	r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(raw)))
+	r.Header.Set("Origin", a.URL)
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	a.server.Handler.ServeHTTP(w, r)
+	return w
 }

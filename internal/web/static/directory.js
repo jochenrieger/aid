@@ -6,7 +6,15 @@
   const TAB = Object.fromEntries(TABS);
   const KINDS = [['app','Apps','Open in the browser'],['cli','Command-line tools','Run in a terminal'],['script','Scripts','Run from their project folder'],['workflow','Workflows','Slash commands and hooks']];
   const OWNERS = [['customer','Clients'],['internal','Internal'],['personal','Personal'],['friends','Shared']];
-  const SCOPES = [['agency','Declared scope: internal','candidates for Internal'],['customer','Declared scope: client','candidates for Clients'],['personal','Declared scope: personal','candidates for Personal'],['unknown','No scope declared','optional metadata']];
+  const SCOPES = [['agency','Scope in project files: internal','candidates for Internal'],['customer','Scope in project files: client','candidates for Clients'],['personal','Scope in project files: personal','candidates for Personal'],['unknown','No scope set','optional metadata']];
+  // The fixed sentences a project list carries about its own update, in plain words. Any other notice is shown as it came.
+  const NOTICES = {
+    'Fleet configuration is invalid.':'fleet.yml is not valid.','Fleet source could not be parsed.':'fleet.yml could not be read as YAML.','Fleet source is unavailable.':'fleet.yml could not be opened.',
+    'Discovery directory budget exceeded.':'Your workspace folders hold more folders than AID searches. Choose a smaller folder.','Project budget exceeded.':'AID found more projects than it can list.',
+    'Record budget exceeded.':'AID found more entries than it can list.','Metadata cache budget exceeded.':'The project details are larger than AID can keep.',
+    'Project registration escapes the authorized root.':'A project in fleet.yml is outside your workspace folder.','Catalogue collection failed.':'AID could not collect the project list.',
+    'Catalogue validator is unavailable.':'AID could not check the project list.','Last refresh failed; snapshot retained.':'The last update failed. The earlier list is shown.'
+  };
   // One ordered table places every skill in exactly one group from its declared work areas; the first match wins.
   const SKILL_GROUPS = [['media','Images, video and audio',['media-workflows','music-audio']],['cms','CMS, upgrades and migrations',['cms-engineering','frontend-development','upgrades-migrations']],
     ['business','Tickets and reporting',['business-processes']],['review','Review and verification',['quality-verification']],
@@ -188,7 +196,7 @@
     }
     function byOwner(items) {
       const apps = items.filter(item => helperKind(item) === 'app'), tools = items.filter(item => helperKind(item) !== 'app');
-      const owner = item => item.owner?.name || item.owner?.id || 'No owner declared', counts = new Map();
+      const owner = item => item.owner?.name || item.owner?.id || 'No owner given', counts = new Map();
       tools.forEach(item => counts.set(owner(item), (counts.get(owner(item)) || 0) + 1));
       const single = tools.filter(item => counts.get(owner(item)) === 1);
       return [...(apps.length ? [{title:'Apps',items:sorted(apps)}] : []),...byKey(tools.filter(item => counts.get(owner(item)) > 1), owner, null, value => [value,'owner project']),
@@ -354,9 +362,9 @@
       try { const slot = options.local(item, place, context); return slot instanceof Node ? slot : null; } catch { return null; }
     }
     const drawnIn = container => Array.from(container.children).filter(element => performs.has(element)).map(element => [element, performs.get(element)]);
-    const flag = item => !unambiguous(item) ? 'Identity needs review' : item.provenance?.stale ? 'Metadata may be stale' : list(item.provenance?.errors).length ? 'Source needs review' : '';
+    const flag = item => !unambiguous(item) ? 'Duplicate ID' : item.provenance?.stale ? 'Details may be stale' : list(item.provenance?.errors).length ? 'Project files need review' : '';
     const title = item => node('button',{type:'button',class:'dir-title',title:`Details for ${nameOf(item)}`,onclick:event=>openDetail(keyOf(item),true,event.currentTarget)},nameOf(item));
-    const purpose = (item, tag) => node(tag,{class:'dir-purpose','data-missing':description(item)?null:'true'},description(item) || 'No purpose declared');
+    const purpose = (item, tag) => node(tag,{class:'dir-purpose','data-missing':description(item)?null:'true'},description(item) || 'No description');
     function row(item, section) {
       const act = node('span',{class:'dir-act'},go(item));
       return node('li',{class:'dir-row','data-entry-id':keyOf(item),'data-nav':'','aria-label':nameOf(item)},node('span',{class:'dir-pin-cell'},pin(item)),title(item),purpose(item,'span'),
@@ -455,16 +463,16 @@
       else if(!snapshot || !records.length){
         const unpaired = connection.state==='unpaired';
         grid.replaceChildren(!snapshot
-          ? empty(unpaired?'Your directory, one connection away':'Directory unavailable',unpaired?'Pair with your local catalogue to see your projects and tools. Once saved, they remain available when the service is stopped.':'The catalogue could not be loaded and no saved snapshot is available. Start the local catalogue service and retry.',unpaired&&options.onPair?'Pair catalogue':'Retry',unpaired&&options.onPair?()=>options.onPair():()=>options.onRefresh?.())
-          : empty('Your directory is empty','Refresh after adding a project to your local catalogue.','Retry',()=>options.onRefresh?.()));
+          ? empty(unpaired?'No project list connected yet':'Project list unavailable',unpaired?'Connect a project list to see your projects and tools. A saved copy stays available when its source is stopped.':'The project list could not be loaded, and there is no saved copy. Try again once its source is running.',unpaired&&options.onPair?'Connect project list':'Retry',unpaired&&options.onPair?()=>options.onPair():()=>options.onRefresh?.())
+          : empty('No projects yet','Refresh after adding a project to one of your folders.','Retry',()=>options.onRefresh?.()));
       }
       else if(currentFilter()?.missing){
-        grid.replaceChildren(empty('This group filter is unavailable','The saved ID is absent or deleted. Legacy owner filters are not personal groups. Choose All projects to reset it.','All projects',()=>{state.filter='all';change();}));
+        grid.replaceChildren(empty('This group filter is unavailable','The group in this filter no longer exists. Choose All projects to reset the filter.','All projects',()=>{state.filter='all';change();}));
       }
       else if(state.group==='favourites'){
         const items = query ? find(favourites, query) : favourites;shown = items.length;
         grid.replaceChildren(items.length ? node('section',{class:'dir-section dir-favourites'},options.onReorder && !query && items.length > 1 ? node('p',{class:'dir-order-hint'},'Drag a card or use Option+Arrow to reorder. Option+1 to Option+9 follow this order.') : null,node('div',{class:'dir-grid'},items.map((item,index)=>card(item,index,'favourite',favourites))))
-          : query ? empty(`No favourite matches “${query}”.`,null,'Search all',searchAll) : empty('No favourites yet','Star an entry in any tab to keep it here.','Browse all entries',()=>chooseGroup('all')));
+          : query ? empty(`No favourite matches “${query}”.`,null,'Search all',searchAll) : empty('No favourites yet','Select the star on a project or tool to keep it here.','Show all',()=>chooseGroup('all')));
       }
       else {
         // Favourites above a list follow the tab's filter, like the list itself.
@@ -511,7 +519,7 @@
         node('ul',{},group.folders.map(folder=>node('li',{},node('code',{},folder.path),folder.path===group.main?.repository ? ' (main)' : '',folder.available===false ? ' (unavailable)' : '',folder.branch ? ` · ${folder.branch}` : ''))),
         ...group.members.map(member=>node('div',{},node('p',{},`${member.name}: ${member.repository || 'Folder not recorded'}`),
           ...list(member.provenance?.warnings).map(warning=>node('p',{},warning)),...list(member.provenance?.errors).map(error=>node('p',{},error)))),
-        form,!available ? node('p',{},'Open Work settings to confirm the current provider before changing the main folder.') : null);
+        form,!available ? node('p',{},'Open Work settings and confirm the source of the project list before you change the main folder.') : null);
     }
     function openDetail(id, remember = true, invoking = null) {
       const group = projectGroups.find(g=>`aid-project:${g.id}`===id || keyOf(g.item)===id || g.members.some(member=>keyOf(member)===id));
@@ -531,12 +539,12 @@
       }).filter(Boolean);
       const actions = actionsOf(item), first = actions.find(action => action.type !== 'info');
       let main = null;
-      const organizationSource = item.organization_basis==='user'?'Selected by you':item.organization_basis==='source'?'Based on source':'Use not specified';
+      const organizationSource = item.organization_basis==='user'?'Selected by you':item.organization_basis==='source'?'From project files':'Not specified';
       const where = organization && !isTool(item) ? `Projects › ${nsLabel(ns(item))}` : homeTab(item)==='projects' ? `Projects › ${OWNERS.find(entry=>entry[0]===ownerGroup(item))[1]}` : TAB[homeTab(item)];
-      const facts = [...(organization && !isTool(item) ? [['Declared name',item.name],['Checkout',organization.checkout?.(item) || item.repository || 'Not registered'],['Private group',nsLabel(ns(item))],['Source collection',item.collection || 'Not specified']] : []),['Kind',kindLabel(item)],['Listed in',where],['Collection source',item.collection_basis==='user'?'Selected by you':item.collection_basis==='source'?'Based on source':item.collection_basis==='declared-kind'?'Declared tool kind':'Not specified'],
-        ['Scope',item.customer ? `${item.scope || 'unknown'} / ${item.customer}`:item.scope || 'unknown'],['Work areas',list(item.work_areas).join(', ') || 'Not declared'],
-        [isTool(item)?'Owner involvement':'Involvement',options.involvementLabels?.[item.involvement] || item.involvement || 'Not declared'],['Lifecycle',item.lifecycle || 'Not declared'],
-        ['Repository',item.repository || 'Not declared'],['Entry document',item.entry_document || 'Not declared'],
+      const facts = [...(organization && !isTool(item) ? [['Original name',item.name],['Folder',organization.checkout?.(item) || item.repository || 'Unknown'],['Group',nsLabel(ns(item))],['Collection',item.collection || 'Not specified']] : []),['Kind',kindLabel(item)],['Listed in',where],['Collection set by',item.collection_basis==='user'?'Selected by you':item.collection_basis==='source'?'From project files':item.collection_basis==='declared-kind'?'Type of tool':'Not specified'],
+        ['Scope',item.customer ? `${item.scope || 'unknown'} / ${item.customer}`:item.scope || 'unknown'],['Work areas',list(item.work_areas).join(', ') || 'Not specified'],
+        [isTool(item)?'Owner involvement':'Involvement',options.involvementLabels?.[item.involvement] || item.involvement || 'Not specified'],['Lifecycle',item.lifecycle || 'Not specified'],
+        ['Repository',item.repository || 'Not specified'],['Entry document',item.entry_document || 'Not specified'],
         ['Thumbnail',(options.loadCover ? item.cover?.file : item.cover?.url) ? `${item.cover.source || 'Selected local image'}. Captured: ${date(item.cover.captured_at)}` : 'None. The title is shown instead.']];
       if(group?.main === null)facts.splice(0,facts.length,['Project ID',group.id],['Main folder','Not selected']);
       const block = action => {
@@ -545,14 +553,14 @@
         if(action.type==='open'){
           const entry = action.endpoint, current = endpointState(entry,connection.state!=='connected',Date.now());
           return node('section',{class:'dir-endpoints'},node('h3',{},action.title),node('div',{class:'dir-command-line'},node('pre',{},node('code',{},action.url)),
-            node('a',{class:'dir-mini','data-main':main,href:action.url,target:'_blank',rel:'noopener noreferrer','aria-label':`Open ${entry.label || 'endpoint'}`},'Open')),
+            node('a',{class:'dir-mini','data-main':main,href:action.url,target:'_blank',rel:'noopener noreferrer','aria-label':`Open ${entry.label || 'address'}`},'Open')),
             node('small',{},node('span',{class:'dir-state','data-state':current,'data-raw-state':entry.state || 'unknown','data-expires':entry.expires_at || ''},STATES[current]),` ${entry.check || 'Check not described'}`));
         }
         const label = node('span',{},'Copy'), button = node('button',{type:'button',class:'dir-mini','data-main':main,onclick:()=>copy(action.text,button,label)},label);
         const command = action.command;
         return node('section',{class:action.command?'dir-command':'dir-instructions'},node('h3',{},action.title),node('div',{class:'dir-command-line'},node('pre',{},node('code',{},action.text)),button),
           command?.note || action.note ? node('small',{},command?.note || action.note) : null,
-          command && (command.source || command.verified_at) ? node('small',{},[command.source,command.verified_at ? `Source checked: ${date(command.verified_at)}` : ''].filter(Boolean).join('. ')) : null);
+          command && (command.source || command.verified_at) ? node('small',{},[command.source,command.verified_at ? `Source read: ${date(command.verified_at)}` : ''].filter(Boolean).join('. ')) : null);
       };
       // Native replaceChildren stringifies null. Keep optional content inside the
       // null-safe node builder so every detail variant uses the same boundary.
@@ -561,22 +569,22 @@
           node('div',{class:'dir-detail-controls'},
             organization?.editProject && !isTool(item) ? node('button',{type:'button',onclick:event=>{const trigger=event.currentTarget;dialog.close();organization.editProject(item,trigger);}},'Edit group / name') : null,
             node('button',{type:'button',onclick:()=>dialog.close(),'aria-label':'Close details'},'Close'))),
-        node('p',{class:'dir-detail-purpose'},description(item) || 'Purpose not declared'),
-        item.short_description && item.purpose ? node('p',{class:'dir-declared'},`Declared purpose: ${item.purpose}`) : null,
-        !unambiguous(item) ? node('p',{},'Duplicate identity. Favourites are unavailable until the catalogue identity is resolved.') : null,
+        node('p',{class:'dir-detail-purpose'},description(item) || 'No description'),
+        item.short_description && item.purpose ? node('p',{class:'dir-declared'},`Purpose: ${item.purpose}`) : null,
+        !unambiguous(item) ? node('p',{},'Another entry has the same ID. It can be a favourite only once each ID is unique.') : null,
         folderDetails(group),
-        list(item.provenance?.errors).length ? node('p',{},`Source needs attention: ${item.provenance.errors.join('; ')}`) : null,
-        actions.length ? actions.map(action=>{const section=block(action);if(action===first)main=section;return section;}) : node('section',{class:'dir-endpoints'},node('small',{},'Nothing to launch is declared for this entry: no address, start command or skill call.')),
+        list(item.provenance?.errors).length ? node('p',{},`Problem in the project files: ${item.provenance.errors.join('; ')}`) : null,
+        actions.length ? actions.map(action=>{const section=block(action);if(action===first)main=section;return section;}) : node('section',{class:'dir-endpoints'},node('small',{},'Nothing to open or start is listed here: no address, command or skill.')),
         hostSlot(item,'detail',main,main ? [[main, first]] : []),
         isTool(item) ? node('section',{class:'dir-tool-detail'},node('dl',{class:'dir-detail-facts'},
           node('dt',{},'Owner'),node('dd',{},item.owner?.name || item.owner?.id || 'Not specified'),
           node('dt',{},'Use'),node('dd',{},toolUse(item))),
-          node('small',{},item.owner ? 'Owner from catalogue source. ' : 'Owner not specified. ',organizationSource,item.organization_reason?`. ${item.organization_reason}`:'')) : null,
+          node('small',{},item.owner ? 'Owner from the project list. ' : 'Owner not specified. ',organizationSource,item.organization_reason?`. ${item.organization_reason}`:'')) : null,
         node('section',{},node('dl',{class:'dir-detail-facts'},facts.map(([key,val])=>[node('dt',{},key),node('dd',{},val)]))),
         // A tool carries its owner's next action in the projection. That is the owner's status, not the tool's.
-        isTool(item) || group?.main === null ? null : node('section',{},node('h3',{},'Recorded next step'),node('p',{},item.next_action || 'No next action supplied.'),item.pulse_stale ? node('p',{},'Status source is stale. This recorded action is historical, not a fresh project review.') : null),
-        capabilities.length ? node('section',{},node('h3',{},'Declared capabilities'),node('ul',{},capabilities.map(label=>node('li',{},label)))) : null,
-        node('details',{class:'dir-disclosure'},node('summary',{},'Evidence dates'),...list(item.endpoints).map(entry=>node('p',{},`${entry.label || 'Endpoint'}: ${entry.check || 'Check not described'}. Checked: ${date(entry.checked_at)}`)),node('p',{},`Metadata captured: ${date(item.metadata_at || snapshot?.metadata_at)}. Snapshot exported: ${date(snapshot?.generated_at)}`),item.source_revision ? node('p',{},`Source revision: ${item.source_revision}`) : null,...Object.entries(item.evidence_dates || {}).map(([key,value])=>node('p',{},`${key.replaceAll('_',' ')}: ${date(value)}`)))));
+        isTool(item) || group?.main === null ? null : node('section',{},node('h3',{},'Recorded next step'),node('p',{},item.next_action || 'None recorded.'),item.pulse_stale ? node('p',{},'This next step is from a stale reading.') : null),
+        capabilities.length ? node('section',{},node('h3',{},'Capabilities'),node('ul',{},capabilities.map(label=>node('li',{},label)))) : null,
+        node('details',{class:'dir-disclosure'},node('summary',{},'Dates'),...list(item.endpoints).map(entry=>node('p',{},`${entry.label || 'Address'}: ${entry.check || 'Check not described'}. Checked: ${date(entry.checked_at)}`)),node('p',{},`Project details read: ${date(item.metadata_at || snapshot?.metadata_at)}. List saved: ${date(snapshot?.generated_at)}`),item.source_revision ? node('p',{},`Git revision: ${item.source_revision}`) : null,...Object.entries(item.evidence_dates || {}).map(([key,value])=>node('p',{},`${key.replaceAll('_',' ')}: ${date(value)}`)))));
       if(!dialog.open)dialog.showModal();
       syncTicker();
     }
@@ -633,11 +641,11 @@
       const notices=[...new Set([...warnings,...(failed?errors:[])])];
       const wasOpen=Boolean(connectionEl.querySelector('details')?.open);
       connectionEl.dataset.offline=text(Boolean(snapshot) && (offline || failed));
-      const age=snapshot?.generated_at?`Metadata: ${date(snapshot.metadata_at)}. Saved: ${date(snapshot.generated_at)}.`:'';
-      const service=offline?'Saved directory. Service unavailable; endpoint states may be stale.':`Catalogue read ${clock(snapshot?.metadata_at)}`;
-      const failure=failed?` Catalogue refresh failed at ${date(snapshot.last_attempt.attempted_at)}. Showing last-good metadata.`:'';
-      connectionEl.replaceChildren(node('span',{class:'dir-status'},snapshot?`${service}${failure}`:connection.state==='unpaired'?'Not paired with a catalogue.':'No saved directory available.'),...(connection.message && (offline || failed)?[node('span',{},connection.message)]:[]),
-        ...((notices.length || age || connection.message)?[node('details',{...(wasOpen?{open:''}:{})},node('summary',{},notices.length?`${notices.length} ${notices.length===1?'notice':'notices'}`:'Snapshot details'),node('div',{},age?node('p',{},age):null,connection.message && !offline && !failed?node('p',{},connection.message):null,notices.length?node('p',{},'These describe the catalogue’s data, not your tools.'):null,node('ul',{},notices.map(message=>node('li',{},message)))))]:[]),
+      const age=snapshot?.generated_at?`Project details read: ${date(snapshot.metadata_at)}. List saved: ${date(snapshot.generated_at)}.`:'';
+      const service=offline?'Saved project list. Address states may be stale.':`Project list updated ${clock(snapshot?.metadata_at)}`;
+      const failure=failed?` The update at ${date(snapshot.last_attempt.attempted_at)} failed. Showing the last good list.`:'';
+      connectionEl.replaceChildren(node('span',{class:'dir-status'},snapshot?`${service}${failure}`:connection.state==='unpaired'?'No project list connected.':'No saved project list.'),...(connection.message && (offline || failed)?[node('span',{},connection.message)]:[]),
+        ...((notices.length || age || connection.message)?[node('details',{...(wasOpen?{open:''}:{})},node('summary',{},notices.length?`${notices.length} ${notices.length===1?'notice':'notices'}`:'Update details'),node('div',{},age?node('p',{},age):null,connection.message && !offline && !failed?node('p',{},connection.message):null,notices.length?node('p',{},'These are about the project list, not about the projects themselves.'):null,node('ul',{},notices.map(message=>node('li',{},NOTICES[message] || message)))))]:[]),
         ...(options.onRefresh?[node('button',{type:'button',onclick:()=>options.onRefresh()},options.refreshLabel || 'Refresh')]:[]));
     }
     function onKey(event) {
@@ -727,8 +735,8 @@
       return dialog.open;
     }
     const themeSelect=node('select',{'aria-label':'Colour theme',onchange:event=>{theme=event.target.value;shell.dataset.theme=theme;if(!options.embedded)document.documentElement.dataset.theme=theme;options.onTheme?.(theme);}},['system','light','dark'].map(v=>node('option',{value:v,...(theme===v?{selected:''}:{})},v[0].toUpperCase()+v.slice(1))));
-    shell.append(node('header',{class:'dir-mast'},node('div',{class:'dir-brand'},'AID',node('span',{},'Work')),node('div',{class:'dir-tools'},options.onUnpair?node('button',{type:'button',onclick:()=>options.onUnpair()},'Unpair & clear'):null,options.hideTheme?null:themeSelect)),
-      node(options.embedded ? 'div' : 'main',options.embedded ? {class:'dir-main'} : {},node('div',{class:'dir-intro'},options.hideTitle?null:node('h1',{},options.title || 'Directory'),connectionEl),
+    shell.append(node('header',{class:'dir-mast'},node('div',{class:'dir-brand'},'AID',node('span',{},'Work')),node('div',{class:'dir-tools'},options.onUnpair?node('button',{type:'button',onclick:()=>options.onUnpair()},'Disconnect and clear'):null,options.hideTheme?null:themeSelect)),
+      node(options.embedded ? 'div' : 'main',options.embedded ? {class:'dir-main'} : {},node('div',{class:'dir-intro'},options.hideTitle?null:node('h1',{},options.title || 'Projects'),connectionEl),
         /* A host with its own toolbar row asks for inlineToolbar: tabs first, then the search and filter that depend on
            them, in one .dir-toolbar and without the key hints. The keys themselves are unchanged. */
         ...(options.inlineToolbar

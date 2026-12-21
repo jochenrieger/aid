@@ -621,7 +621,7 @@ func registeredAssessmentValue(lifespan string) string {
 	case "ephemeral":
 		return "Temporary artifact registered as ephemeral for short-lived use."
 	case "task":
-		return "Task-scoped artifact registered for active work."
+		return "Artifact registered as task for active work."
 	case "keep":
 		return "Artifact registered as keep for ongoing retention."
 	default:

@@ -4,13 +4,11 @@
 // bindings personal organization refers to. It is not an observation archive
 // and grants no control authority. For workspace discovery the supervisor
 // checks a read-only snapshot against the capsule and held directory identities.
-// Shared metadata authoring
-// separately requires explicit SourceDependencies and held source proof.
+// The store never writes into a project's own files.
 //
 // Paths and directory evidence stay in this file and in authenticated setup
-// answers. The store reads the filesystem through the Platform seam and
-// explicitly injected native source dependencies, for registered directories
-// and the bounded children of a registered root.
+// answers. The store reads the filesystem through the Platform seam, for
+// registered directories and the bounded children of a registered root.
 package setupstore
 
 import (
@@ -281,6 +279,7 @@ var (
 	ErrRevisionLimit  = errors.New("revision-limit")
 	ErrWriteFailed    = errors.New("setup-write-failed")
 	ErrWriteUncertain = errors.New("setup-write-uncertain")
+	ErrSurveyBusy     = errors.New("survey-busy")
 
 	ErrRootRefused       = errors.New("root-refused")
 	ErrConfirmMismatch   = errors.New("confirmation-mismatch")

@@ -77,7 +77,7 @@ func TestAttachedGuideRequiresExplicitRevisionConfirmationAndBrowserCheck(t *tes
 	if op.reads != 1 || len(op.applies) != 1 || op.applies[0] != 7 || len(op.calls) != 0 {
 		t.Fatal(op)
 	}
-	for _, text := range []string{"Setup revision 7", "Apply exactly setup revision 7", "Registered workspace root: /synthetic/workspace", "both AID job definitions", "aid open", "optionally review shared metadata in Work settings", "Metadata has its own confirmation", "external catalogues offer a patch for their owner", "separate from requesting a catalogue refresh"} {
+	for _, text := range []string{"Your choice (revision 7): found by AID.", "Apply exactly setup revision 7", "Workspace folder: /synthetic/workspace", "both AID job definitions", "aid open", "you can select projects in Work settings"} {
 		if !strings.Contains(out.String(), text) {
 			t.Fatal("missing reviewed effect", text, out.String())
 		}

@@ -13,7 +13,7 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 's
 const KEYS = { snapshot: "aid.work.fixture.snapshot.v1", cache: "aid.work.fixture.preferences.v2", generation: "aid.work.fixture.clear-generation.v1" };
 const RETIRED = ["aid.work.fixture.preferences.v1", "aid.work.fixture.adoption.v1"];
 const REAL_KEYS = ["aid.work.snapshot.v1", "aid.work.preferences.v1", "aid.work.clear-generation.v1", "aid.work.preferences.v2", "aid.work.adoption.v1"];
-const MEMORY = "This AID instance keeps favourites and layout in memory only. They go when it stops.";
+const MEMORY = "Favourites and layout are kept in memory only. They are lost when AID stops.";
 const TABS = ["Favourites", "Helper", "Projects", "AI Skills", "All"];
 const PROJECT_NAMES = ["Desk clock", "Field notes", "Northwind portal", "Studio atlas", "Archive kit", "Garden plan", "Weekend index"];
 const DESKTOP = { width: 1440, height: 900 }, MOBILE = { width: 393, height: 852 };
@@ -117,7 +117,7 @@ export async function workChecks(t, browser, instance) {
     await page.waitForSelector("#login:not([hidden])");
     return page;
   }
-  async function login(page, { wait = /^Catalogue read/, secret = token } = {}) {
+  async function login(page, { wait = /^Project list updated/, secret = token } = {}) {
     await page.fill("#token", secret);
     await page.click("#login-button");
     if (wait) { await page.waitForSelector("#workspace-switch:not([hidden])"); await page.waitForFunction(pattern => new RegExp(pattern).test(document.getElementById("receipt").textContent), wait.source); }
@@ -260,7 +260,13 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
     }
     same([(await fetch(`${base}/api/v1/work`)).status, (await fetch(`${base}/api/v1/work/thumbnails/synthetic-cover.png`)).status], [401, 401], "both Work routes refuse an unauthenticated request");
     same([(await fetch(`${base}/api/v1/work/preferences`)).status, (await fetch(`${base}/api/v1/work/preferences/save`, { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: "{}" })).status], [401, 401], "the preferences read and save refuse an unauthenticated request");
-    same(await service.read(), { schema: "aid.work-preferences/2", available: true, persistent: false, reason: null, revision: 0, preferences: null }, "a fresh fixture instance holds no preferences, in memory");
+    same(await service.read(), { schema: "aid.work-preferences/2", available: true, persistent: false, reason: null, revision: 1, preferences: prefs(["field-notes", "desk-clock", "northwind", "studio-atlas"]) }, "a fresh sample instance holds four synthetic favourites, in memory");
+    const first = await tab(await session());
+    await login(first);
+    same([await cards(first), await first.evaluate(() => document.querySelector("#work-view .dir-groups [aria-pressed=true]").firstChild.textContent)],
+      [["project:field-notes", "project:desk-clock", "project:northwind", "project:studio-atlas"], "Favourites"], "the sample data opens on its favourites");
+    // The tests below start without favourites and pin their own.
+    await seed(prefs([]));
 
   });
 
@@ -277,11 +283,11 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same(await page.evaluate(() => [document.getElementById("dashboard").hidden, document.getElementById("artifacts-view").hidden, document.getElementById("work-view").hidden, document.getElementById("skip").textContent, document.activeElement.id]),
         [true, true, false, "Skip to work", "work-tab"], "only Work is shown and focus is on its tab");
       const receipt = await chip(page);
-      check(/^Catalogue read .*\d/.test(receipt.text) && !receipt.text.includes("Invalid") && receipt.tone === "present", "the chip dates the catalogue read with a neutral mark, never green");
+      check(/^Project list updated .*\d/.test(receipt.text) && !receipt.text.includes("Invalid") && receipt.tone === "present", "the chip dates the catalogue read with a neutral mark, never green");
       same(await page.evaluate(() => Array.from(document.querySelectorAll("#work-view .dir-groups button")).map(node => node.firstChild.textContent)), TABS, "functional tabs with Unassigned within Projects");
-      same(await page.evaluate(() => [document.querySelector("#work-view .dir-groups button").textContent, document.querySelectorAll("#work-view h1").length, document.querySelectorAll("h1").length]), ["Favourites0", 0, 1], "no seeded favourites and one page heading");
-      same([await stored(page, KEYS.cache), ...await Promise.all([...RETIRED, ...REAL_KEYS].map(key => stored(page, key)))], [null, null, null, null, null, null, null, null],
-        "no choice is written at startup, AID holds none yet, and a fixture never touches the real catalogue's keys");
+      same(await page.evaluate(() => [document.querySelector("#work-view .dir-groups button").textContent, document.querySelectorAll("#work-view h1").length, document.querySelectorAll("h1").length]), ["Favourites0", 0, 1], "no favourites and one page heading");
+      same([await stored(page, KEYS.cache), ...await Promise.all([...RETIRED, ...REAL_KEYS].map(key => stored(page, key)))], [JSON.stringify({ revision: 2, preferences: prefs([]) }), null, null, null, null, null, null, null],
+        "the cache holds only what AID answered, and a fixture never touches the real catalogue's keys");
       same([page.prefRequests.length, page.prefRequests[0].method(), new URL(page.prefRequests[0].url()).pathname, page.prefRequests[0].headers().authorization === `Bearer ${token}`, page.prefRequests[0].url().includes(token)], [1, "GET", "/api/v1/work/preferences", true, false],
         "the preferences are read once on activation, with the credential in the header only");
       same(await status(page), MEMORY, "a fixture instance says that it keeps favourites and layout in memory only");
@@ -374,7 +380,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.locator("#services-tab").click();
       check(await page.evaluate(() => !document.querySelector("#work-view .dir-toolbar").classList.contains("is-stuck")), "a hidden Work area keeps no band");
       same(await page.evaluate(() => [location.hash, location.search, document.getElementById("work-view").hidden, document.getElementById("dashboard").hidden, document.getElementById("projects-view").textContent.trim(), document.getElementById("skip").textContent]),
-        ["#services", "", true, false, "DDEV projects", "Skip to observations"], "Services is shown, Work's parameters left the address, and its view reads DDEV projects");
+        ["#services", "", true, false, "DDEV projects", "Skip to services"], "Services is shown, Work's parameters left the address, and its view reads DDEV projects");
       check(!/^Catalogue/.test((await chip(page)).text), "the chip is the snapshot receipt again in Services");
       await page.evaluate(() => document.activeElement.blur());
       await page.keyboard.press("/");
@@ -425,7 +431,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.evaluate(() => { location.hash = "#work"; });
       await page.waitForFunction(() => !document.getElementById("work-view").hidden);
       check(await page.evaluate(() => !document.querySelector("#work-view .dir-dialog").open && location.search === "?group=projects"), "returning does not reopen the details");
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       same(page.workRequests.filter(request => new URL(request.url()).pathname === "/api/v1/work").length, 3, "each deliberate visit reads once");
 
       // Clear saved browser copy: records and covers go, preferences stay, nothing repopulates by itself.
@@ -436,11 +442,11 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.waitForFunction(key => localStorage.getItem(key) === "1", KEYS.generation);
       same([await names(page), await stored(page, KEYS.snapshot), (await cache(page)).preferences.pins, await liveBlobs(page)], [[], null, ["field-notes", "type-check", "desk-clock"], 0], "cleared: no record, no saved copy, no cover; favourites kept");
       check(await page.evaluate(DEAD, shownBlob), "the cleared cover's address no longer loads");
-      same([await page.evaluate(() => document.querySelector("#work-view .dir-empty h2").textContent), (await chip(page)).text], ["Saved browser copy cleared", "Saved catalogue cleared"], "the page says what was cleared");
+      same([await page.evaluate(() => document.querySelector("#work-view .dir-empty h2").textContent), (await chip(page)).text], ["Saved browser copy cleared", "Saved copy cleared"], "the page says what was cleared");
       await page.waitForTimeout(700);
       same([page.workRequests.length, await stored(page, KEYS.snapshot)], [before, null], "nothing is read or saved again after a clear");
       await page.locator("#work-view .dir-empty button").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       check((await names(page)).length > 0 && (await stored(page, KEYS.snapshot)).includes("Field notes"), "a deliberate Reload reads and saves again");
 
       // Logout: nothing of Work stays in the page, the address or storage; preferences survive.
@@ -474,7 +480,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same(await page.evaluate(() => [location.hash, document.getElementById("work-view").hidden, document.querySelector("#workspace-switch [aria-current=page]").id]), ["#services", true, "services-tab"], "#services opens Services");
       same([page.workRequests.length, page.prefRequests.length], [0, 0], "neither the catalogue nor the preferences are read while another area is shown");
       await page.locator("#work-tab").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       same([await names(page), await page.evaluate(() => location.search)], [[], "?group=projects&filter=customer"], "legacy owner IDs explain their unavailable state instead of inferring namespaces");
       await page.getByRole("button", { name: "All projects", exact: true }).click();
       const arts = await tab(context, { hash: "#artifacts" });
@@ -491,9 +497,9 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       // The next session cannot read the catalogue: the saved copy is shown as such, never as a current read.
       await page.route("**/api/v1/work", route => route.fulfill(refusal("unsafe", "projection-unsafe")));
       page.workRequests.length = 0;
-      await login(page, { wait: /^Saved catalogue, read failed$/ });
+      await login(page, { wait: /^Saved project list, update failed$/ });
       same([(await chip(page)).tone, (await names(page)).includes("Northwind portal")], ["attention", true], "an unsafe read shows the saved copy with an amber chip");
-      check(/refused because its file or directory is not private.*Showing the saved browser copy with its original dates/.test(await workText(page)) && !(await workText(page)).includes("Synthetic server words"), "the reason is AID's fixed wording and names the saved copy");
+      check(/its file or folder is not private to your account.*Showing the saved browser copy with its original dates/.test(await workText(page)) && !(await workText(page)).includes("Synthetic server words"), "the reason is AID's fixed wording and names the saved copy");
       check(await page.evaluate(() => document.querySelector("#work-view .dir-connection").dataset.offline === "true"), "the launcher marks the copy as not current");
       await page.unroute("**/api/v1/work");
       // A refused credential on Reload ends the session and removes the copy.
@@ -516,14 +522,14 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same([(await chip(page)).tone, await page.evaluate(() => document.querySelector("#work-view .dir-empty h2").textContent), await stored(page, KEYS.snapshot)], ["bad", "Work is not set up", null], "an unconfigured instance says so");
       check(/No workspace folder is configured yet/.test(await workText(page)), "and says how to set Work up");
       await page.locator(".dir-empty").getByRole("button", { name: "Start setup walkthrough", exact: true }).click();
-      await page.getByLabel("Workspace folder", { exact: true }).waitFor();
+      await page.getByLabel("Folder path", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Pause setup", exact: true }).click();
       await page.unroute("**/api/v1/work");
       await page.route("**/api/v1/work", route => route.abort());
       await page.locator("#services-tab").click();
       await page.locator("#work-tab").click();
-      await page.waitForFunction(() => document.getElementById("receipt").textContent === "No catalogue available");
-      check(/AID did not answer the catalogue read\. No saved browser copy is held/.test(await workText(page)), "a failed read without a copy is reported plainly");
+      await page.waitForFunction(() => document.getElementById("receipt").textContent === "No project list available");
+      check(/AID did not answer the request for the project list\. This browser has no saved copy/.test(await workText(page)), "a failed read without a copy is reported plainly");
       await page.unroute("**/api/v1/work");
       await context.close();
     }
@@ -543,10 +549,10 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await two.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
       await slow.release();
       await two.waitForTimeout(600);
-      same([await names(two), await stored(two, KEYS.snapshot), (await chip(two)).text], [[], null, "Saved catalogue cleared"], "a read that began before another tab's clear restores nothing");
+      same([await names(two), await stored(two, KEYS.snapshot), (await chip(two)).text], [[], null, "Saved copy cleared"], "a read that began before another tab's clear restores nothing");
       // A read still in flight when the clear lands, with no storage event delivered first, is judged by the generation.
       await reload(two);
-      await two.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await two.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       const late = await hold(two, "**/api/v1/work");
       await reload(two);
       await late.arrived;
@@ -560,7 +566,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       const three = await tab(context);
       await login(three);
       await one.locator("#work-view .dir-empty button").click();
-      await one.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await one.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await workTab(three, "All");
       same((await names(three)).length, 10, "the second tab shows the catalogue");
       await one.locator("#logout").click();
@@ -570,7 +576,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       // details stay open and the control that was focused inside them is focused again at the same position.
       await login(one);
       await three.locator("#work-view .dir-empty button").click();
-      await three.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await three.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await workTab(one, "All");
       await workTab(three, "All");
       await three.locator('#work-view .dir-rows [data-entry-id="project:field-notes"] .dir-title').click();
@@ -613,7 +619,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       });
       const page = await tab(context);
       await login(page);
-      same(await status(page), `${MEMORY} This browser could not save the catalogue copy. It stays in this page's memory until it is closed.`, "a refused save of the catalogue copy is stated, and nothing is said about the preferences");
+      same(await status(page), `${MEMORY} This browser could not save a copy of the project list. This page keeps it until you close it.`, "a refused save of the catalogue copy is stated, and nothing is said about the preferences");
       same([await stored(page, KEYS.snapshot), (await names(page)).length === 0], [null, true], "nothing was saved and no success is claimed");
       await workTab(page, "All");
       for (const id of ["project:northwind", "project:desk-clock", "tool:type-check"]) await pin(page, id);
@@ -635,7 +641,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same(await layout(), ["Favourites3", "cards", "Projects"], "after a reload and a new login they return from AID");
       await workTab(page, "Favourites");
       same(await cards(page), expected, "in their saved order");
-      same(await status(page), `${MEMORY} This browser could not save the catalogue copy. It stays in this page's memory until it is closed.`, "the catalogue-copy words are shown and no preference notice");
+      same(await status(page), `${MEMORY} This browser could not save a copy of the project list. This page keeps it until you close it.`, "the catalogue-copy words are shown and no preference notice");
       await page.locator("#work-view .work-clear").click();
       await page.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
       same(await names(page), [], "clearing still empties the page");
@@ -646,7 +652,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await locked.addInitScript(() => { Object.defineProperty(Navigator.prototype, "locks", { get: () => undefined }); });
       const page2 = await tab(locked);
       await login(page2);
-      same([await stored(page2, KEYS.snapshot), /It stays in this page's memory/.test(await status(page2)), (await names(page2)).length], [null, true, 0], "without Web Locks no copy is written and the page says so");
+      same([await stored(page2, KEYS.snapshot), /This page keeps it until you close it/.test(await status(page2)), (await names(page2)).length], [null, true, 0], "without Web Locks no copy is written and the page says so");
       await workTab(page2, "All");
       same((await names(page2)).length, 10, "the launcher still works from memory");
       await locked.close();
@@ -672,7 +678,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same([await liveBlobs(page), await page.evaluate(() => document.querySelectorAll("#work-view img").length)], [0, 0], "a cover answered after a clear is neither minted nor attached");
       // The same across a logout, and the cover loads again in the next session.
       await page.locator("#work-view .dir-empty button").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       const second = await hold(page, "**/api/v1/work/thumbnails/*");
       await workTab(page, "Projects");
       await second.arrived;
@@ -692,7 +698,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       const asked = coverRequests();
       const returned = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/work");
       await page.evaluate(() => { location.hash = "#work"; });
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       // The chip names the held catalogue at once. The visit's own read rebuilds the list when it ends, so the cover
       // is judged after it: every cover request answers 404 now, so only a cover that was held can be shown.
       await returned;
@@ -701,7 +707,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.locator("#work-view .work-clear").click();
       await page.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
       await page.locator("#work-view .dir-empty button").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await workTab(page, "Projects");
       await page.waitForFunction(() => document.querySelector('#work-view .dir-section:not(.dir-favourites) [data-entry-id="project:field-notes"] .dir-cover[data-titled]'));
       same(await liveBlobs(page), 0, "a refused cover shows the title and mints nothing");
@@ -767,7 +773,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
       const first = await hold(page, "**/api/v1/work/thumbnails/*");
       await page.locator("#work-view .dir-empty button").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await workTab(page, "Projects");
       await first.arrived;
       await page.route("**/api/v1/work", route => route.fulfill(answer(entry => entry.cover ? { ...entry, cover: { ...entry.cover, captured_at: "2026-10-14T00:00:00Z" } } : entry)));
@@ -971,7 +977,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       same([sup.posts.length, sup.runs, (await line(page, "project:field-notes")).button, /Not started/.test(await live(page))], [3, 1, ["Start", false], true], "a stale request is refused, said once, and the current state is shown");
       // An answer that carries no status (an unreadable one, or 503 without an envelope) leaves nothing permitted:
       // the line is unknown with its reason and every action rests until a fresh read is accepted.
-      for (const [status, reason] of [[500, "the current status is being read"], [503, "AID's supervisor could not be reached or verified"]]) {
+      for (const [status, reason] of [[500, "the current status is being read"], [503, "AID's control service could not be reached or verified"]]) {
         // The read that followed the answer before this one was applied: the delayed read is the one after the action.
         await due(page);
         let fresh; sup.readGate = new Promise(resolve => { fresh = resolve; });
@@ -982,7 +988,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await act(page, "project:field-notes").click({ force: true });
         await page.waitForTimeout(300);
         same([await line(page, "project:field-notes"), (await line(page, "project:desk-clock")).open, await page.evaluate(() => document.querySelector('#work-view .dir-rows [data-entry-id="project:field-notes"] .work-local-act').title), sup.posts.length - sentBefore],
-          [{ tone: "unknown", label: "Notes server", words: `Unknown · ${reason}`, note: status === 503 ? "Not started: AID's supervisor is not available." : "AID did not confirm the action. The current state is shown once it is read.", button: ["Start", true], open: null }, null, reason, 1],
+          [{ tone: "unknown", label: "Notes server", words: `Unknown · ${reason}`, note: status === 503 ? "Not started: AID's control service is not available." : "AID did not confirm the action. The current state is shown once it is read.", button: ["Start", true], open: null }, null, reason, 1],
           `a ${status} without a status disables every action with its reason while the next read is delayed`);
         sup.broken = 0; fresh(); sup.readGate = null;
         await words(page, "project:field-notes", "Stopped");
@@ -991,21 +997,21 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       // Failed without permission: Start is not assumed. The server's words explain, the button rests.
       sup.set("en-notes", { state: "failed", reason: "setup_needs_review", message: "Setup needs review.", can_start: false });
       await revisit(page);
-      await words(page, "project:field-notes", "Failed · Setup needs review.");
+      await words(page, "project:field-notes", "Failed · A startup file changed since this server was set up.");
       await act(page, "project:field-notes").click({ force: true });
       await page.waitForTimeout(200);
       same([await line(page, "project:field-notes"), sup.posts.length, await page.evaluate(() => document.querySelector('#work-view .dir-rows [data-entry-id="project:field-notes"] .work-local-act').title)],
-        [{ tone: "bad", label: "Notes server", words: "Failed · Setup needs review.", note: "", button: ["Start", true], open: null }, 5, "Setup needs review."], "a failed server offers Start only when the server permits it");
+        [{ tone: "bad", label: "Notes server", words: "Failed · A startup file changed since this server was set up.", note: "", button: ["Start", true], open: null }, 5, "A startup file changed since this server was set up."], "a failed server offers Start only when the server permits it");
 
       // Details: phases and setup notes of one enrollment; cards carry the same line.
       sup.set("en-portal", { state: "failed", reason: "partial", message: "The environment runs; a later phase failed.", can_start: false, can_stop: true, phases: [phase("environment", "Environment", "running", "ready"), { ...phase("vite", "Frontend", "failed"), message: "The start deadline passed." }] });
       await revisit(page);
-      await words(page, "project:northwind", "Failed · The environment runs; a later phase failed.");
+      await words(page, "project:northwind", "Failed · The environment runs, but a later step failed.");
       same((await line(page, "project:northwind")).button, ["Stop", false], "a partial run offers the Stop the server can prove");
       await page.locator('#work-view .dir-rows [data-entry-id="project:northwind"] .dir-title').click();
       same(await page.evaluate(() => { const section = document.querySelector("#work-view .dir-dialog .dir-local"); return [section.querySelector("h3").textContent, section.querySelectorAll(".work-local-entry").length, Array.from(section.querySelectorAll("dt")).map(node => node.textContent), Array.from(section.querySelectorAll("dd")).slice(0, 3).map(node => node.textContent),
         Array.from(section.querySelectorAll(".work-local-notes li")).map(node => node.textContent), section.querySelector(".work-local-message").textContent, section.querySelector("small a").getAttribute("href"), /ddev|command/i.test(section.textContent), section.querySelector(".work-local-open").hasAttribute("href")]; }),
-        ["Local server", 1, ["Address", "Environment", "Frontend", "Last change"], ["Not declared", "Running", "Failed · The start deadline passed."], ["Project hooks skipped"], "The environment runs; a later phase failed.", "#services", false, false], "the details name the address, the two phases, the hook policy, the failure and the last change, and no manager or command");
+        ["Local server", 1, ["Address", "Environment", "Frontend", "Last change"], ["Not set", "Running", "Failed · The start deadline passed."], ["Project hooks skipped"], "The environment runs, but a later step failed.", "#services", false, false], "the details name the address, the two phases, the hook policy, the failure and the last change, and no manager or command");
       check(await page.evaluate(() => { const bar = document.querySelector("#work-view .dir-dialog .work-local-bar"), state = getComputedStyle(bar.querySelector(".work-local-state")), act = getComputedStyle(bar.querySelector(".work-local-act"));
         return state.borderLeftWidth === "0px" && ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomLeftRadius", "borderBottomRightRadius"].every(corner => act[corner] !== "0px"); }), "the details keep a plain state and a standalone action button, not the cards' joined pill");
       await page.screenshot();
@@ -1067,6 +1073,26 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await poll(page);
       await words(page, "project:desk-clock", "Running");
 
+      // An .aid.yml that cannot be used: the row says so without a bar, and the details give the reason.
+      const manifestNote = "It is not valid YAML.";
+      sup.entries.push(enrolled("en-manifest", "project:archive-kit", ".aid.yml", { surface_id: ".aid.yml", state: "unknown", reason: "source_unavailable", message: "The project declaration of this server is missing or invalid.", can_start: false, phases: [], notes: [manifestNote] }));
+      await poll(page);
+      const manifestRow = page.locator('#work-view .dir-rows [data-entry-id="project:archive-kit"]');
+      await manifestRow.locator(".work-local-note").getByText("AID could not use .aid.yml. Open the details to see why.", { exact: true }).waitFor();
+      same([await manifestRow.locator(".work-local-bar").isVisible(), await manifestRow.locator(".dir-act").isVisible()], [false, true], "the row offers no Start or Stop for it and keeps its Details");
+      await manifestRow.locator(".dir-title").click();
+      const manifestSheet = page.locator("#work-view .dir-dialog .dir-local");
+      same([await manifestSheet.locator(".work-local-manifest").textContent(), await manifestSheet.locator(".work-local-bar").count()], [`AID could not use .aid.yml. ${manifestNote} AID checks it again within about 30 seconds.`, 0], "the details say why the project has no controls");
+      await page.keyboard.press("Escape");
+      // The control service stops answering: what it said last stays, without a promise to read the file again.
+      sup.available = false;
+      await poll(page);
+      await manifestRow.locator(".work-local-note").getByText("Last known: AID could not use .aid.yml. Open the details to see why.", { exact: true }).waitFor();
+      sup.available = true;
+      await poll(page);
+      sup.entries = sup.entries.filter(entry => entry.id !== "en-manifest");
+      await poll(page);
+      await manifestRow.locator(".dir-local").waitFor({ state: "hidden" });
       // Two servers of one project: a chip each, the bar controls the chosen one, and the choice and the focus
       // survive reads. A server that runs but is not ready offers no Open.
       sup.entries.push(enrolled("en-notes-prod", "project:field-notes", "Local production", { surface_id: "production", can_start: false, reason: "root_busy", message: "Another server of this project runs from the same folder." }));
@@ -1080,7 +1106,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         "the running server is chosen, has Stop and no shown Open until it is ready, and the record's second server gets a chip");
       await page.evaluate(() => { window.__chip = document.querySelectorAll('#work-view .dir-rows [data-entry-id="project:field-notes"] .work-local-mode')[1]; window.__chip.focus(); });
       await page.keyboard.press("Enter");
-      const production = { tone: "off", label: "Local production", words: "Stopped · Another server of this project runs from the same folder.", note: "", button: ["Start", true], open: null };
+      const production = { tone: "off", label: "Local production", words: "Stopped · Another server of this project is starting, running or in an unclear state.", note: "", button: ["Start", true], open: null };
       same([await chips(), await line(page, "project:field-notes"), await page.evaluate(() => document.activeElement === window.__chip)], [[["Notes server", "false"], ["Local production", "true"]], production, true], "a chip moves the bar to its server and keeps focus");
       await poll(page);
       await page.waitForTimeout(100);
@@ -1110,7 +1136,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       sup.entries.pop();
       sup.set("en-notes", { state: "failed", readiness: "unchecked", reason: "setup_needs_review", message: "Setup needs review.", can_start: false, can_stop: false, url: "" });
       await poll(page);
-      await words(page, "project:field-notes", "Failed · Setup needs review.");
+      await words(page, "project:field-notes", "Failed · A startup file changed since this server was set up.");
       same(await chips(), [], "a record with one server again has no chips");
 
       // A hidden Work area follows nothing, even in a transition; returning reads at once.
@@ -1124,10 +1150,10 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       // Supervisor gone: the last known servers are unknown and offer nothing.
       sup.available = false;
       await page.locator("#work-tab").click();
-      await words(page, "project:field-notes", "Unknown · AID's supervisor is not running");
+      await words(page, "project:field-notes", "Unknown · AID's control service is not running");
       same(sup.gets, resting + 1, "nothing was read while the other area was shown, and returning reads once, at once");
-      same([await line(page, "project:field-notes"), await line(page, "project:desk-clock"), await page.evaluate(() => document.querySelector('#work-view .dir-rows [data-entry-id="project:desk-clock"] .dir-act').hidden)], [{ tone: "unknown", label: "Notes server", words: "Unknown · AID's supervisor is not running", note: "", button: ["Start", true], open: null },
-        { tone: "unknown", label: "Clock server", words: "Unknown · AID's supervisor is not running", note: "", button: ["Stop", true], open: null }, true], "without the supervisor nothing is offered, nothing is called stopped, and the replaced Open does not come back as a dead link");
+      same([await line(page, "project:field-notes"), await line(page, "project:desk-clock"), await page.evaluate(() => document.querySelector('#work-view .dir-rows [data-entry-id="project:desk-clock"] .dir-act').hidden)], [{ tone: "unknown", label: "Notes server", words: "Unknown · AID's control service is not running", note: "", button: ["Start", true], open: null },
+        { tone: "unknown", label: "Clock server", words: "Unknown · AID's control service is not running", note: "", button: ["Stop", true], open: null }, true], "without the supervisor nothing is offered, nothing is called stopped, and the replaced Open does not come back as a dead link");
       await page.evaluate(() => { window.__opened = []; window.open = url => { window.__opened.push(url); return null; }; });
       const sentLost = sup.posts.length;
       await enter("desk clock");
@@ -1277,8 +1303,8 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
             await view.setViewportSize(viewport);
           }
           again.available = false;
-          await due(view); await fire(view); await shows("Unknown · AID's supervisor is not running");
-          same(await Promise.all(["project:field-notes", "project:desk-clock", "project:northwind"].map(key => fit(key, false))), Array(3).fill(["Unknown · AID's supervisor is not running", true, true, true]), `${name}: an unreached supervisor leaves every bar its words`);
+          await due(view); await fire(view); await shows("Unknown · AID's control service is not running");
+          same(await Promise.all(["project:field-notes", "project:desk-clock", "project:northwind"].map(key => fit(key, false))), Array(3).fill(["Unknown · AID's control service is not running", true, true, true]), `${name}: an unreached supervisor leaves every bar its words`);
         }
         await themed.close();
       }
@@ -1297,7 +1323,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.waitForSelector("#workspace-switch:not([hidden])");
       await slow.arrived;
       await page.waitForFunction(key => localStorage.getItem(key) !== null, KEYS.snapshot);
-      same(await page.evaluate(() => [document.querySelector("#work-view .work-stage").childElementCount, document.getElementById("receipt").textContent, document.getElementById("work-view").hidden]), [0, "Reading catalogue…", false],
+      same(await page.evaluate(() => [document.querySelector("#work-view .work-stage").childElementCount, document.getElementById("receipt").textContent, document.getElementById("work-view").hidden]), [0, "Reading project list…", false],
         "while the first read of the preferences is held the stage is empty and the chip states a pending read, though the catalogue has answered");
       // Before the mount the area switch, the palette and the shell's keys work.
       const modifier = process.platform === "darwin" ? "Meta" : "Control";
@@ -1309,7 +1335,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.waitForFunction(() => !document.getElementById("work-view").hidden);
       same(await page.evaluate(() => [document.getElementById("palette").open, document.querySelector("#work-view .work-stage").childElementCount]), [false, 0], "and returns to Work, which still waits");
       await slow.release();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       const layout = target => target.evaluate(() => [document.querySelector("#work-view .dir-groups [aria-pressed=true]").firstChild.textContent, document.querySelector("#work-view .directory").dataset.view, document.querySelector("#work-view .dir-groups button").textContent]);
       same(await layout(page), ["Projects", "cards", "Favourites1"], "a context with empty storage and no tab in the address opens on the service's tab and list form");
       same(await cache(page), { revision: (await service.read()).revision, preferences: prefs(["field-notes"], "cards", "projects") }, "the cache holds the revision and the preferences AID answered");
@@ -1322,7 +1348,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await page.waitForSelector("#login:not([hidden])");
       await page.route("**/api/v1/work/preferences", route => route.fulfill(json({ error: "synthetic" }, 503)));
       await login(page);
-      same([await layout(page), await status(page)], [["Projects", "cards", "Favourites1"], "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until Reload reads them."],
+      same([await layout(page), await status(page)], [["Projects", "cards", "Favourites1"], "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until you reload them."],
         "a failed read mounts from this browser's cache and says so");
       const posts = [];
       page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/preferences/save")) posts.push(request); });
@@ -1330,7 +1356,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await pin(page, "project:northwind");
       await page.waitForFunction(() => document.querySelector('#work-view .dir-section:not(.dir-favourites) [data-entry-id="project:northwind"] .dir-pin')?.disabled === false);
       same([posts.length, await page.evaluate(() => [document.querySelector("#work-view .dir-groups button").textContent, document.querySelector("#work-view .dir-status")?.textContent.includes("could not be saved")]), await status(page)],
-        [0, ["Favourites1", false], "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until Reload reads them."],
+        [0, ["Favourites1", false], "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until you reload them."],
         "until a read is accepted a favourite is refused without a request and keeps the connection status intact");
       await page.unroute("**/api/v1/work/preferences");
       await reload(page);
@@ -1344,7 +1370,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       const fresh = await tab(bare);
       await fresh.route("**/api/v1/work/preferences", route => route.fulfill(json({ error: "synthetic" }, 503)));
       await login(fresh);
-      same([await layout(fresh), await status(fresh), await stored(fresh, KEYS.cache)], [["Favourites", "compact", "Favourites0"], "AID's saved favourites and layout could not be read. Reload reads them again.", null], "a failed read without a cache mounts from the defaults");
+      same([await layout(fresh), await status(fresh), await stored(fresh, KEYS.cache)], [["Favourites", "compact", "Favourites0"], "AID's saved favourites and layout could not be read. Choose Reload to try again.", null], "a failed read without a cache mounts from the defaults");
       await bare.close();
       // A details link with no saved catalogue copy: the preferences answer first and the launcher waits for the catalogue.
       const deep = await session();
@@ -1383,7 +1409,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await first.release();
       await waiting.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
       same(await waiting.evaluate(() => [Boolean(document.querySelector("#work-view .directory")), document.getElementById("receipt").textContent]),
-        [true, "Saved catalogue cleared"], "a clear before the mount still leaves a mounted launcher that says what was cleared");
+        [true, "Saved copy cleared"], "a clear before the mount still leaves a mounted launcher that says what was cleared");
       await early.close();
     }
 
@@ -1418,7 +1444,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await pin(one, "project:garden-plan");
       await favourites(one, 4);
       release();
-      await two.waitForFunction(text => document.querySelector("#work-view .work-status").textContent.includes(text), "Favourites or layout were changed in another tab or browser. That state is shown, and your last change was not applied.");
+      await two.waitForFunction(text => document.querySelector("#work-view .work-status").textContent.includes(text), "Favourites or layout were changed in another tab or browser. The newer version is shown, and your last change was not applied.");
       await two.unroute("**/api/v1/work/preferences/save");
       same([saves, await two.evaluate(() => document.querySelector("#work-view .dir-groups button").textContent), (await service.read()).preferences.pins, await two.evaluate(() => document.querySelector("#work-view .dir-status").textContent.includes("could not be saved"))],
         [2, "Favourites4", ["northwind", "desk-clock", "type-check", "garden-plan"], false], "a second conflict is not retried: the conflict words and the service's state are shown without duplicating into .dir-status");
@@ -1470,7 +1496,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const landed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/work");
       await reload(page);
       await landed;
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await page.waitForFunction(() => document.querySelector('#work-view .dir-rows [data-entry-id="project:northwind"] .dir-pin') !== window.__pressed);
       await page.waitForTimeout(400);
       same(reads(), before, "a Reload during a held save sends no preferences read");
@@ -1500,7 +1526,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       // With the following read failing as well.
       await page.route("**/api/v1/work/preferences", route => route.abort());
       await pin(page, "tool:type-check");
-      await page.waitForFunction(text => document.querySelector("#work-view .work-status").textContent.includes(text), "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Reload reads again.");
+      await page.waitForFunction(text => document.querySelector("#work-view .work-status").textContent.includes(text), "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Choose Reload to check.");
       same(await page.evaluate(() => document.querySelector("#work-view .dir-groups button").textContent), "Favourites3", "without a read nothing is claimed: the page shows what it held");
       await page.unroute("**/api/v1/work/preferences");
       await page.unroute("**/api/v1/work/preferences/save");
@@ -1596,7 +1622,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       // A storage event: another tab replaces the saved catalogue copy, which is shown here.
       await held("storage event", async () => {
         await elsewhere.evaluate(key => { const copy = JSON.parse(localStorage.getItem(key)); copy.generated_at = "2026-10-13T09:00:00Z"; localStorage.setItem(key, JSON.stringify(copy)); }, KEYS.snapshot);
-        await page.waitForFunction(() => document.querySelector("#work-view .dir-connection").textContent.includes("Saved browser copy updated in another tab"));
+        await page.waitForFunction(() => document.querySelector("#work-view .dir-connection").textContent.includes("saved browser copy was updated in another tab"));
         same(await disabled(), [true, true, false], "a storage event rebuilds the list and they stay disabled");
       });
       await elsewhere.close();
@@ -1605,7 +1631,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         const landed = page.waitForResponse(response => new URL(response.url()).pathname === "/api/v1/work");
         await reload(page);
         await landed;
-        await page.waitForFunction(() => !document.querySelector("#work-view .dir-connection").textContent.includes("Saved browser copy updated in another tab"));
+        await page.waitForFunction(() => !document.querySelector("#work-view .dir-connection").textContent.includes("saved browser copy was updated in another tab"));
         same(await disabled(), [true, true, false], "a catalogue read that lands rebuilds the list and they stay disabled");
       });
       // A tab, and the list form. These choices wait behind the favourites and are saved after them.
@@ -1649,7 +1675,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.waitForFunction(key => localStorage.getItem(key) === null, KEYS.snapshot);
       same([await three(), await stored(page, KEYS.snapshot)], [kept, null], "Clear saved browser copy removes the catalogue copy and leaves the cache and the retired keys");
       await page.locator("#work-view .dir-empty button").click();
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await page.locator("#logout").click();
       await page.waitForFunction(key => localStorage.getItem(key) === null, KEYS.snapshot);
       same([await three(), await page.evaluate(() => Object.keys(localStorage).filter(key => /aid\.work\.(preferences|adoption)/.test(key)))], [kept, []], "logout leaves them too, and a fixture never writes the real keys");
@@ -1676,7 +1702,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.locator("#services-tab").click();
       await page.evaluate(hash => { location.hash = hash; }, `#work-import=${payload}`);
       await page.waitForFunction(() => location.hash === "#work" && !document.getElementById("work-view").hidden);
-      await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+      await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
       await page.waitForTimeout(300);
       same([await page.evaluate(() => [document.querySelectorAll("dialog[open]").length > 0, document.querySelector("#work-view .dir-groups button").textContent, location.href.includes("work-import")]), await status(page), posts.length, (await service.read()).preferences],
         [[false, "Favourites0", false], MEMORY, 0, prefs([])], "set in an open tab it is discarded the same way and Work is the area shown");
@@ -1718,7 +1744,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         await page.locator("#services-tab").tap();
         same(await page.evaluate(() => [location.hash, location.search, document.documentElement.scrollWidth <= window.innerWidth, document.getElementById("projects-view").textContent.trim()]), ["#services", "", true, "DDEV projects"], `${name}: Services and its renamed view`);
         await page.locator("#work-tab").tap();
-        await page.waitForFunction(() => /^Catalogue read/.test(document.getElementById("receipt").textContent));
+        await page.waitForFunction(() => /^Project list updated/.test(document.getElementById("receipt").textContent));
         same(await page.evaluate(() => [location.search, document.querySelector("#work-view input[type=search]").value]), ["?q=clock&group=all", "clock"], `${name}: the search returns with the area`);
         await page.locator("#work-view .work-clear").tap();
         await page.waitForFunction(() => document.querySelector("#work-view .dir-empty h2")?.textContent === "Saved browser copy cleared");
@@ -1866,6 +1892,189 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
 
   });
 
+  await feature("Setup walkthrough", async () => {
+    // Synthetic setup answers over the fixture's real Work, Services and Artifacts answers. No folder is read.
+    const iid = (prefix, n = 0) => { const bytes = Buffer.alloc(16); bytes.writeUInt32BE(n); return `${prefix}_${bytes.toString("base64url")}`; };
+    for (const options of [{ viewport: DESKTOP }, { viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce" }]) {
+      await seed(prefs([]));
+      const context = await session(options), home = "/Users/example", posts = [];
+      const s = { schema: "aid.setup/1", available: true, persistent: true, reason: null, revision: 0, setup: { workspace: { title: null, root: null, suggestedRoots: [`${home}/Developer`, `${home}/dev`, `${home}/src`] },
+        provider: { desired: null, applied: { mode: "none", catalogueDirectory: null, workspaceRoot: null }, state: "none-staged" }, bindings: [], progress: { lastStep: "login" } } };
+      const o = { schema: "aid.work-organization/1", available: true, persistent: true, reason: null, revision: 0, organization: { namespaces: [], assignments: [], legacyMigration: "not-applicable" }, bindings: [] };
+      let surveyBusy = true, releaseSurvey, heldSurvey = new Promise(resolve => { releaseSurvey = resolve; }), missing = 0, registerFault = false;
+      await context.route(url => url.pathname === "/api/v1/work", route => {
+        if (!s.setup.workspace.root) return route.fulfill(refusal("unconfigured", "work-unconfigured"));
+        // Discovery is still running for the first reads after the choice.
+        if (missing-- > 0) return route.fulfill(refusal("missing", "projection-missing"));
+        // One project gets a second checkout, which is another record and the same project.
+        return route.fetch().then(async response => {
+          const work = await response.json(), project = work.directory.projects.find(entry => entry.kind === "project");
+          work.directory.projects.push({ ...project, record_key: `${project.record_key}@second`, repository: "/synthetic/second" });
+          return route.fulfill({ response, json: work });
+        }).catch(() => {});
+      });
+      await context.route(url => url.pathname.startsWith("/api/v1/setup") || url.pathname === "/api/v1/work/organization", async route => {
+        const request = route.request(), path = new URL(request.url()).pathname;
+        if (path === "/api/v1/work/organization") return route.fulfill(json(o));
+        if (path === "/api/v1/setup/runtime") return route.fulfill(json(s.setup.workspace.root
+          ? { schema: "aid.setup-runtime/1", mode: "bundled", producerId: iid("pr"), registrationDigest: "a".repeat(64), catalogueContext: fixtureContext, registrationConfirmed: true, workerOwned: true }
+          : { schema: "aid.setup-runtime/1", mode: "none", producerId: null, registrationDigest: null, catalogueContext: null, registrationConfirmed: false, workerOwned: false }));
+        if (request.method() === "GET") return route.fulfill(json(s));
+        const body = request.postDataJSON(); posts.push({ path, body });
+        if (path.endsWith("/root/survey")) {
+          if (surveyBusy) { surveyBusy = false; return route.fulfill(json({ error: "survey-busy" }, 503)); }
+          if (body.path.endsWith("/Developer")) return route.fulfill(json({ path: body.path, repositories: 23, partial: false }));
+          if (body.path.endsWith("/dev")) return route.fulfill(json({ path: body.path, repositories: 170, partial: true }));
+          await heldSurvey;
+          return route.fulfill(json({ path: body.path, repositories: 0, partial: false })).catch(() => {});
+        }
+        if (path.endsWith("/root/validate")) {
+          if (body.path.endsWith("/dev")) return route.fulfill(json({ canonicalPath: body.path, verdict: "refused", reason: "writable-by-others" }));
+          if (body.path === "~/gone") return route.fulfill(json({ canonicalPath: null, verdict: "refused", reason: "missing" }));
+          return route.fulfill(json({ canonicalPath: body.path.replace("~", home), verdict: "ok" }));
+        }
+        assert.ok(path.endsWith("/root/register"), path);
+        if (registerFault) { registerFault = false; return route.fulfill(json({ error: "root-overlap" }, 422)); }
+        const root = { rootId: iid("rt", ++s.revision), path: body.confirmCanonicalPath, identity: "matched" };
+        s.setup.workspace = { title: null, root, suggestedRoots: [`${home}/src`] };
+        s.setup.provider = { desired: { producerId: iid("pr"), mode: "bundled", catalogueDirectory: null, rootId: root.rootId }, applied: { mode: "bundled", catalogueDirectory: "/synthetic/catalogue", workspaceRoot: root.path }, state: "in-sync" };
+        missing = 2;
+        return route.fulfill(json(s));
+      });
+      const page = await tab(context, { hash: "#walkthrough" });
+      await login(page, { wait: null });
+      const button = name => page.getByRole("button", { name, exact: true }), heading = name => page.getByRole("heading", { name, exact: true });
+      const focusText = () => page.evaluate(() => document.activeElement?.textContent);
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      const words = folder => page.locator(`[data-folder="${home}/${folder}"]`);
+      await heading("Where do you keep your projects?").waitFor();
+      await words("Developer").getByText("Count not available yet", { exact: true }).waitFor();
+      await words("dev").getByText("At least 170 Git repositories", { exact: true }).waitFor();
+      same([await words("Developer").textContent(), await words("src").textContent()], ["23 Git repositories", "Counting Git repositories…"], "each detected folder shows its own count as it arrives");
+      check(!await page.getByLabel("Folder path", { exact: true }).isVisible(), "typing a path is the secondary route");
+      check(await fits(), "the folder choice fits the page");
+      same(posts.filter(p => !p.path.endsWith("/root/survey")), [], "showing the choices checks and saves nothing");
+
+      // Every control of a step shows keyboard focus, without relying on an outline.
+      const unmarked = () => page.evaluate(() => [...document.querySelectorAll(".setup-sheet button, .setup-sheet summary, .setup-sheet input")].filter(n => !n.disabled && n.checkVisibility()).filter(n => {
+        n.blur(); const before = getComputedStyle(n).boxShadow; n.focus();
+        return !n.matches(":focus-visible") || getComputedStyle(n).boxShadow === before || !getComputedStyle(n).boxShadow.includes("inset");
+      }).map(n => n.textContent || n.name));
+      await page.keyboard.press("Tab");
+      same(await unmarked(), [], "every control of the folder step shows keyboard focus");
+      await button("Use this folder: ~/dev").click();
+      const field = page.getByLabel("Folder path", { exact: true }), error = page.locator("#setup-folder-error");
+      await error.getByText(/This demo cannot open folders/).waitFor();
+      check(await field.evaluate((n, path) => n === document.activeElement && n.value === path && n.getAttribute("aria-invalid") === "true" && n.ariaDescribedByElements.some(e => e.id === "setup-folder-error"), `${home}/dev`), "a refused suggestion reports at the path field, which takes focus");
+      await field.fill("~/gone");
+      check(!await error.isVisible() && await field.evaluate(n => !n.hasAttribute("aria-invalid")), "editing clears the error");
+      await field.press("Enter");
+      await error.getByText(/This demo cannot open folders/).waitFor();
+      await field.fill("");
+      await field.press("Enter");
+      await error.getByText(/Enter the path/).waitFor();
+      registerFault = true;
+      await field.fill("~/work");
+      await field.press("Enter");
+      await error.getByText(/overlaps/).waitFor();
+      same(s.setup.workspace.root, null, "a refused folder is not saved");
+      releaseSurvey();
+
+      const before = posts.length;
+      await button("Use this folder: ~/Developer").focus();
+      await page.keyboard.press("Enter");
+      await heading("What AID found").waitFor();
+      same(posts.slice(before).filter(p => !p.path.endsWith("/root/survey")).map(p => [p.path, p.body.confirmCanonicalPath ?? p.body.path]), [["/api/v1/setup/root/validate", `${home}/Developer`], ["/api/v1/setup/root/register", `${home}/Developer`]], "one press checks the folder and saves exactly the path that was checked");
+      same(await focusText(), "What AID found", "the next step takes focus");
+      await page.getByText("Looking for projects…", { exact: true }).waitFor();
+      const projects = page.getByRole("region", { name: "Projects", exact: true }), services = page.getByRole("region", { name: "Services", exact: true }), artifacts = page.getByRole("region", { name: "Artifacts", exact: true });
+      await projects.getByText(/^\d+ projects found/).waitFor();
+      same(await focusText(), "What AID found", "results arriving do not move focus");
+      await page.waitForFunction(() => /projects found/.test(document.querySelector(".work-setup > [role=status]").textContent));
+      const listening = await services.locator(".setup-found").textContent();
+      check(/^\d+ process(es)? listening on \d+ address(es)?(, and \d+ more address(es)? with no confirmed process)?\.$/.test(listening), "observed listeners are counted");
+      check(/port does not show whether an app works/.test(await services.textContent()), "a listening port is not presented as health");
+      await services.getByText(/^Shows listening apps, containers, DDEV projects, Tailscale addresses and scheduled jobs\./).waitFor();
+      await artifacts.getByText(/Nothing is scanned until you start it\.$/).waitFor();
+      await artifacts.getByText(/A scan is not available right now/).waitFor();
+      check(await fits(), "the summary fits the page");
+      const links = await projects.locator(".setup-names button").allTextContents(), rest = Number((await projects.locator(".setup-names li").last().textContent()).match(/^and (\d+) more$/)?.[1] ?? 0);
+      const [distinct, checkouts] = (await projects.locator(".setup-found").textContent()).match(/\d+/g).map(Number);
+      same([new Set(links).size, links.length + rest, checkouts], [links.length, distinct, distinct + 1], "a project with two checkouts is one project and one link");
+      await page.keyboard.press("Tab");
+      same(await unmarked(), [], "every control of the summary shows keyboard focus");
+      // Settings opened from the header refreshes the summary and keeps its own focus.
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.locator("#settings-source-ddev:enabled").waitFor();
+      const reread = page.waitForResponse(r => new URL(r.url()).pathname === "/api/v1/services/settings");
+      await page.keyboard.press("Escape");
+      await reread;
+      same(await page.evaluate(() => document.activeElement.id), "settings-open", "closing settings opened from the header leaves focus there");
+
+      await button("Change Services settings").click();
+      await page.getByRole("dialog", { name: "Settings" }).waitFor();
+      await page.keyboard.press("Escape");
+      same(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "Change Services settings", "closing settings returns to the control that opened them");
+      await button("Pause setup").click();
+      await button("Setup walkthrough").click();
+      await heading("What AID found").waitFor();
+      await button("Change project folder").click();
+      await button("Keep this folder").click();
+      await heading("What AID found").waitFor();
+      const registers = () => posts.filter(p => p.path.endsWith("/root/register"));
+      same(registers().length, 2, "keeping the folder does not register it again");
+
+      // A registered folder is replaced only after a confirmation that names both.
+      const first = structuredClone(s.setup.workspace.root);
+      s.setup.workspace.explicitFolders = [{ rootId: first.rootId, relativePath: "notes", path: `${first.path}/notes` }];
+      await button("Pause setup").click();
+      await button("Setup walkthrough").click();
+      await button("Change project folder").click();
+      const confirmation = heading("Switch project folder?"), panelText = () => page.locator(".setup-body").innerText();
+      await button("Switch to this folder: ~/src").focus();
+      await page.keyboard.press("Enter");
+      await confirmation.waitFor();
+      same(await focusText(), "Switch project folder?", "the confirmation takes focus");
+      const asked = await panelText();
+      for (const words of [first.path, `${home}/src`, "The folder without Git that you included", "no longer apply to any project", "Files in both folders stay as they are."]) check(asked.includes(words), `the confirmation states: ${words}`);
+      check(await fits(), "the confirmation fits the page");
+      await page.keyboard.press("Tab");
+      same(await unmarked(), [], "every control of the confirmation shows keyboard focus");
+      await button("Cancel").focus();
+      await page.keyboard.press("Enter");
+      await heading("Where do you keep your projects?").waitFor();
+      same([await page.evaluate(() => document.activeElement.getAttribute("aria-label")), registers().length, s.setup.workspace.root], ["Switch to this folder: ~/src", 2, first], "cancelling changes nothing and returns to the button");
+      await page.getByText("Use another folder", { exact: true }).click();
+      await field.fill("~/next");
+      await field.press("Enter");
+      await confirmation.waitFor();
+      same(registers().length, 2, "a typed path asks as well");
+      await page.keyboard.press("Escape");
+      await heading("Where do you keep your projects?").waitFor();
+      same([registers().length, s.setup.workspace.root], [2, first], "Escape cancels the confirmation and changes nothing");
+      await field.fill("~/next");
+      await field.press("Enter");
+      await confirmation.waitFor();
+      await button("Switch to new folder").focus();
+      await page.keyboard.press("Enter");
+      await heading("What AID found").waitFor();
+      same(registers().slice(2).map(p => [p.body.confirmCanonicalPath, p.body.replaceRootId]), [[`${home}/next`, first.rootId]], "confirming replaces exactly the folder that was shown");
+      await projects.getByText(/^\d+ projects found/).waitFor();
+      await button("Open Services").click();
+      const shown = await page.locator("#process-count").textContent(), [processes, confirmedAddresses, others = 0] = listening.match(/\d+/g).map(Number);
+      same([await page.evaluate(() => [location.hash, document.activeElement.id]), shown.startsWith(`${processes} ${processes === 1 ? "process" : "processes"} · ${confirmedAddresses + others} ${confirmedAddresses + others === 1 ? "listener" : "listeners"}${others ? ` · ${others} unconfirmed` : ""}`)], [["#services", "services-tab"], true], "Services opens with the same numbers");
+      await page.locator("#work-tab").click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Setup walkthrough" }).click();
+      const saves = page.prefRequests.filter(r => r.method() === "POST").length;
+      await button("Finish").click();
+      await page.waitForFunction(() => document.querySelector("#work-view .dir-groups [aria-pressed=true]")?.textContent.startsWith("Projects"));
+      check((await names(page)).length > 0, "finishing shows the projects that were found");
+      same([page.prefRequests.filter(r => r.method() === "POST").length, (await service.read()).preferences.filters.group], [saves, "favourites"], "and leaves the saved opening tab alone");
+      await context.close();
+    }
+  });
+
   await feature("Setup and project organization", async () => {
     // U4: production assets/CSP and the real host/client with complete typed
     // synthetic API answers. No real workspace is read or operator invoked.
@@ -1881,10 +2090,8 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const candidate = (n, display, record = null, markers = []) => ({candidateId:iid("cd",n),display,record,markers});
       const folders = [candidate(1,"one",{recordKey:records[0].record_key,projectId:"same"},["git","project-yml"]),candidate(2,"missing"),candidate(3,"nested",null,["git"]),candidate(4,"incomplete",{recordKey:"project:incomplete",projectId:null},["git"])];
       let expireCursor=false, expireCandidate=false, delayedFolder=null, delayedResolve=null, delayedValidation=null;
-      let sourceFault=null, delayedSource=null, sourceReadFailure=false, sourceSerial=0, sourceWorkProvider=undefined, sourceRefreshes=0;
       let unavailableStore = null;
-      const sourceCalls=()=>posts.filter(p=>p.path.includes("/source/"));
-      await context.route(url=>url.pathname==="/api/v1/work/refresh",route=>{sourceRefreshes++;return route.fulfill(json({error:"refresh-unavailable"},503));});
+      await context.route(url=>url.pathname==="/api/v1/work/refresh",route=>route.fulfill(json({error:"refresh-unavailable"},503)));
       // The whole U4 setup API below is authored synthetic state, including this
       // legacy external selection. Actual backend runtime/Work/control proofs
       // above are separately read unchanged; none is rewritten to claim external.
@@ -1892,10 +2099,9 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       let runtimeAnswer=legacyRuntime();
       const candidatePaths = new Map(folders.map(e=>[e.candidateId,`/synthetic/projects/${e.display}`]));
       const proof=()=>{o.bindings=s.setup.bindings.map(({path,reason,main,...b})=>b);};
-      await context.route(url=>url.pathname==="/api/v1/work",route=>route.fulfill(json({schema:"aid.work/v1",sourceContext:fixtureContext,status:"ok",reason:null,connection:{state:"connected",message:""},directory:{schema:"cag-directory/1",metadata_at:stamp,generated_at:stamp,projects:records},...(sourceWorkProvider?{provider:sourceWorkProvider}:{})})));
+      await context.route(url=>url.pathname==="/api/v1/work",route=>route.fulfill(json({schema:"aid.work/v1",sourceContext:fixtureContext,status:"ok",reason:null,connection:{state:"connected",message:""},directory:{schema:"cag-directory/1",metadata_at:stamp,generated_at:stamp,projects:records}})));
       await context.route(url=>url.pathname.startsWith("/api/v1/setup")||url.pathname.startsWith("/api/v1/work/organization"),async route=>{
         const url=new URL(route.request().url()), path=url.pathname, request=route.request();proof();
-        if(path==="/api/v1/setup"&&sourceReadFailure)return route.fulfill(json({error:"setup-unavailable"},503));
         if(path==="/api/v1/setup/runtime")return route.fulfill(json(runtimeAnswer||{error:"runtime-unavailable"},runtimeAnswer?200:503));
         if (request.method() === "GET" && path === unavailableStore) {
           const envelope = path === "/api/v1/setup" ? { ...s, setup: null } : { ...o, organization: null, bindings: [] };
@@ -1903,19 +2109,6 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         }
         if(request.method()==="GET")return route.fulfill(json(path==="/api/v1/setup"?s:o));
         const b=request.postDataJSON();posts.push({path,body:b});
-        // Entirely authored source responses. The fixture server has no source
-        // route at this base; no actual successful backend answer is rewritten.
-        if(path.endsWith("/source/preview")){
-          if(delayedSource){const wait=delayedSource;delayedSource=null;await wait;}
-          const files=[b.project&&{target:"PROJECT.yml",relativePath:"missing/PROJECT.yml",digestBefore:null,patch:"--- /dev/null\n+++ missing/PROJECT.yml\n@@ -0,0 +1 @@\n+name: '<script>literal</script>'\n"},b.fleet&&{target:"fleet.yml",relativePath:"fleet.yml",digestBefore:null,patch:"--- /dev/null\n+++ fleet.yml\n@@ -0,0 +1 @@\n+schema: cag-fleet/1\n"}].filter(Boolean);
-          return route.fulfill(json({previewId:iid("pv",++sourceSerial),expiresAt:new Date(Date.now()+600000).toISOString(),applyAllowed:runtimeAnswer.mode==="bundled",files,refusals:[]}));
-        }
-        if(path.endsWith("/source/apply")){
-          if(delayedSource){const wait=delayedSource;delayedSource=null;await wait;}
-          if(runtimeAnswer.mode!=="bundled")return route.fulfill(json({error:"external-owner"},422));
-          if(sourceFault==="drift"||sourceFault==="expired")return route.fulfill(json({error:sourceFault==="drift"?"preview-drift":"preview-expired"},sourceFault==="drift"?409:410));
-          return route.fulfill(json({results:[{target:"PROJECT.yml",outcome:sourceFault==="uncertain"?"failed":"applied",reason:sourceFault==="uncertain"?"durability-uncertain":null,visible:true},{target:"fleet.yml",outcome:"refused",reason:"earlier-file-failed",visible:false}],refreshed:false}));
-        }
         if (path.endsWith("/root/validate")) {
           if (delayedValidation) await delayedValidation;
           if (!b.path || b.path === "~/dev") return route.fallback();
@@ -1979,14 +2172,14 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         await setupButton("Settings").click();
         await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Setup walkthrough" }).click();
       };
-      for (const [path, message] of [["/api/v1/setup", "Workspace settings unavailable"], ["/api/v1/work/organization", "Organization unavailable"]]) {
+      for (const [path, message] of [["/api/v1/setup", "The workspace settings are not available"], ["/api/v1/work/organization", "The groups and names are not available"]]) {
         unavailableStore = path;
         await openWalkthrough();
         await page.getByText(new RegExp(message)).waitFor();
         unavailableStore = null;
         await setupButton("Reload settings").press("Enter");
-        await setupButton("Validate folder").waitFor();
-        check(await page.evaluate(() => document.activeElement?.textContent === "Workspace"), "recovered walkthrough returns focus to its heading");
+        await setupButton("Use this path").waitFor();
+        check(await page.evaluate(() => document.activeElement?.textContent === "Where do you keep your projects?"), "recovered walkthrough returns focus to its heading");
         await setupButton("Pause setup").click();
       }
       await page.getByRole("button",{name:"Work settings",exact:true}).click();
@@ -1994,51 +2187,53 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const workspacePath = page.getByLabel("Workspace folder", { exact: true });
       const folderError = page.locator("#setup-folder-error");
       await workspacePath.fill("~/dev");
-      await setupButton("Validate folder").click();
+      await setupButton("Check folder").click();
       await folderError.waitFor();
-      check((await folderError.textContent()).includes("live AID"), "actual fixture refusal points to live folder validation");
+      check((await folderError.textContent()).includes("The demo cannot open folders on your Mac"), "the actual fixture says that it opens no folder");
       check(await workspacePath.evaluate(n => n.validity.customError && n.getAttribute("aria-invalid") === "true" && n.ariaDescribedByElements.includes(n.nextElementSibling)), "the refused folder carries its inline error");
       await workspacePath.fill("/synthetic/unavailable");
       check(!await folderError.isVisible() && await workspacePath.evaluate(n => n.validity.valid && !n.hasAttribute("aria-invalid")), "editing clears the previous error and invalid state");
-      await setupButton("Validate folder").click();
+      await setupButton("Check folder").click();
       await folderError.getByText(/try again/).waitFor();
       check(await workspacePath.evaluate(n => n.validity.valid), "a failed validation request allows retry without declaring the path invalid");
       let releaseValidation;
       delayedValidation = new Promise(resolve => { releaseValidation = resolve; });
       await workspacePath.fill("/synthetic/projects");
-      await setupButton("Validate folder").click();
+      await setupButton("Check folder").click();
       await workspacePath.fill("/synthetic/other");
       await workspacePath.fill("/synthetic/projects");
       releaseValidation();
-      await page.waitForFunction(() => !Array.from(document.querySelectorAll(".setup-body button")).find(b => b.textContent === "Validate folder").disabled);
+      await page.waitForFunction(() => !Array.from(document.querySelectorAll(".setup-body button")).find(b => b.textContent === "Check folder").disabled);
       delayedValidation = null;
-      check(!await folderError.isVisible() && !await page.getByLabel("Use this canonical folder for Work setup.").count(), "editing during validation discards the old reply even if the same text is restored");
+      check(!await folderError.isVisible() && !await page.getByLabel("Use this folder in Work.").count(), "editing during validation discards the old reply even if the same text is restored");
       await page.getByLabel("Workspace title",{exact:false}).fill("Synthetic workspace");
-      await page.getByRole("button",{name:"Validate folder",exact:true}).click();
-      await page.getByLabel("Use this canonical folder for Work setup.",{exact:true}).check();
+      await page.getByRole("button",{name:"Check folder",exact:true}).click();
+      await page.getByLabel("Use this folder in Work.",{exact:true}).check();
       await page.getByRole("button",{name:"Confirm folder and continue",exact:true}).click();
-      await page.getByRole("heading",{name:"Connect",exact:true}).waitFor();
+      await page.getByRole("heading",{name:"Source",exact:true}).waitFor();
       same(s.setup.workspace.title,"Synthetic workspace","private workspace title saved after root registration");
       await setupButton("Workspace").click();
       await workspacePath.fill("");
-      await setupButton("Validate folder").click();
+      await setupButton("Check folder").click();
       await folderError.waitFor();
       await setupButton("Pause setup").click();
       await setupButton("Work settings").click();
       await setupButton("Workspace").click();
       same(await workspacePath.inputValue(), "/synthetic/projects", "reopening restores the saved workspace path");
       check(!await folderError.isVisible() && await workspacePath.evaluate(n => n.validity.valid && !n.hasAttribute("aria-invalid")), "restoring the saved folder clears the empty draft's error");
-      await setupButton("Connect").click();
-      for(const [choice,mode] of [["AID catalogue","bundled"],["No catalogue for now","none"],["Existing external catalogue","external"]]){
+      await setupButton("Source").click();
+      for(const [choice,mode] of [["Find projects with AID","bundled"],["No project list for now","none"],["Use a project list from another program","external"]]){
         await page.getByLabel(choice,{exact:true}).check();
-        await page.getByRole("button",{name:"Stage provider choice",exact:true}).click();
-        await page.getByText("Provider choice staged. The running source has not been changed by this save.",{exact:true}).waitFor();
+        await page.getByRole("button",{name:"Save this choice",exact:true}).click();
+        await page.getByText("Choice saved. It takes effect after you confirm it in Terminal with the command below.",{exact:true}).waitFor();
         same(s.setup.provider.desired.mode,mode,`${mode} choice uses the existing typed staging route`);
         same(s.setup.provider.applied.mode,"external","staging never rewrites running source configuration");
         if (mode === "none") {
           await setupButton("Pause setup").click();
           await openWalkthrough();
-          await page.getByText(/staged catalogue choice \(none\) is pending/).waitFor();
+          await page.getByText(/waiting for you to confirm it/).waitFor();
+          await page.waitForFunction(() => document.querySelector(".work-setup > [role=status]").textContent === "AID is not looking for projects.");
+          same(await page.getByRole("region", { name: "Projects", exact: true }).locator(".setup-found").textContent(), "AID is not looking for projects.", "the card and the announcement agree while discovery is not expected");
           await page.getByText("aid setup --apply", { exact: true }).waitFor();
           await setupButton("Pause setup").click();
           await setupButton("Work settings").click();
@@ -2046,8 +2241,8 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       }
       await page.getByText("aid setup --apply",{exact:true}).waitFor();
       check(!posts.some(p=>/apply|service|source/.test(p.path)),"onboarding invokes no operator, apply-setup or source API");
-      check(await page.getByText(/staged choice is not evidence/).count()===1,"staging never claims a changed running source and permits an incomplete exit");
-      await page.getByRole("button",{name:"Log out to re-login",exact:true}).click();
+      check(await page.getByText(/Your choice is not in use yet/).count()===1,"staging never claims a changed running source and permits an incomplete exit");
+      await page.getByRole("button",{name:"Log out",exact:true}).click();
       await page.waitForSelector("#login:not([hidden])");
       check(!await page.locator("#work-view").textContent().then(t=>t.includes("/synthetic/projects")),"logout scrubs canonical paths and setup drafts");
       // External operator/startup result, supplied by the fixture, never by a page control.
@@ -2055,15 +2250,15 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await login(page);await page.getByRole("button",{name:"Work settings",exact:true}).click();
       await page.getByRole("heading",{name:"Groups",exact:true}).waitFor();
       same(await page.locator(".setup-suggestion > input[type=checkbox]:checked").count(),0,"all starter suggestions are unchecked");
-      await page.getByRole("button",{name:"Skip all",exact:true}).click();
+      await page.getByRole("button",{name:"Skip",exact:true}).click();
       await page.getByRole("heading",{name:"Projects",exact:true}).waitFor();
-      await page.getByRole("button",{name:"Edit personal choices for Declared one",exact:true}).click();
+      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
       check(await page.evaluate(()=>document.querySelector('.setup-dialog').contains(document.activeElement)),"personal choices dialog receives keyboard focus");
       await page.keyboard.press('Shift+Tab');
       check(await page.evaluate(()=>document.querySelector('.setup-dialog').contains(document.activeElement)),"native dialog contains keyboard focus");
       await page.getByLabel("Personal name",{exact:false}).fill("Personal alias");
       failAssignment=true;await page.locator(".setup-dialog button[type=submit]").click();
-      await page.locator(".setup-dialog").getByText(/Checkout registration remains saved/).waitFor();
+      await page.locator(".setup-dialog").getByText(/AID did not confirm its group and name/).waitFor();
       same([s.setup.bindings.length,o.organization.assignments.length],[1,0],"binding commits before organization and remains Unassigned on assignment failure");
       await page.locator(".setup-dialog button[type=submit]").click();
       await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
@@ -2072,11 +2267,11 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const folderPosts=()=>posts.filter(p=>p.path.includes("/directory/"));
       same(folderPosts().length,0,"entering Projects never starts folder discovery");
       await page.getByRole("button",{name:"Browse workspace",exact:true}).click();
-      await page.getByText(/Incomplete listing:/).waitFor();
-      check(await page.getByText(/Truncated listing:/).count()===1,"truncation remains visible");
-      check(await page.getByText(/Omitted entries: 1 unreadable, 2 symlink/).count()===1,"closed omission counts remain visible");
+      await page.getByText(/This list is incomplete/).waitFor();
+      check(await page.getByText(/has more than 4,096 entries/).count()===1,"truncation remains visible");
+      check(await page.getByText(/Not listed: 1 unreadable folders, 2 symbolic links/).count()===1,"closed omission counts remain visible");
       await page.getByLabel("Select folder missing",{exact:true}).check();
-      await page.getByText(/Keep this selection for later metadata/).waitFor();
+      await page.getByText(/AID found no clear match for this folder in the project list yet/).waitFor();
       same(folderPosts().length,1,"selecting a folder does not list children");
       check(await page.evaluate(()=>document.activeElement?.name?.startsWith('candidate-')),"folder checkbox retains keyboard focus after selection");
       check(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),`chooser fits ${viewport.width}px without horizontal overflow`);
@@ -2090,39 +2285,39 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"More folders",exact:true}).click();
       await page.getByLabel("Select folder incomplete",{exact:true}).check();
       same(folderPosts().at(-1).body.cursor,"page-two","More uses only the server cursor");
-      await page.getByRole("button",{name:"Personal choices for folder incomplete",exact:true}).click();
+      await page.getByRole("button",{name:"Edit group and name of incomplete",exact:true}).click();
       await page.getByLabel("Personal name",{exact:false}).fill("Incomplete alias");
       failAssignment=true;await page.locator(".setup-dialog button[type=submit]").click();
-      await page.locator(".setup-dialog").getByText(/Checkout registration remains saved/).waitFor();
+      await page.locator(".setup-dialog").getByText(/AID did not confirm its group and name/).waitFor();
       check(s.setup.bindings.some(b=>b.recordKey==="project:incomplete"&&b.projectId===null),"one applied incomplete record can register without invented identity");
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       check(o.organization.assignments.some(a=>a.displayName==="Incomplete alias"&&a.namespaceId===null),"incomplete private assignment retries separately and stays Unassigned");
-      await page.getByRole("button",{name:"Personal choices for folder incomplete",exact:true}).click();
+      await page.getByRole("button",{name:"Edit group and name of incomplete",exact:true}).click();
       await page.getByLabel("Personal name",{exact:false}).fill("");
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
 
-      await page.getByRole("button",{name:"Register selected folders",exact:true}).click();
-      await page.getByText(/No new matching records to register/).waitFor();
+      await page.getByRole("button",{name:"Add selected folders",exact:true}).click();
+      await page.getByText(/There is nothing new to add/).waitFor();
       check(!s.setup.bindings.some(b=>b.recordKey.includes("missing")),"no catalogue record means no fabricated binding");
-      await page.getByLabel("Exact relative folder",{exact:true}).focus();
+      await page.getByLabel("Path inside the workspace folder",{exact:true}).focus();
       await page.evaluate(()=>{const el=document.querySelector('input[name="relativePath"]');window.__relInputNode=el;el.value="nested/child";el.setSelectionRange(2,6);el.dispatchEvent(new Event("input",{bubbles:true}));});
       same(await page.evaluate(()=>{const el=document.querySelector('input[name="relativePath"]');return [el===window.__relInputNode,document.activeElement===el,el.selectionStart,el.selectionEnd];}),[true,true,2,6],"typing in Exact relative folder updates draft in place without rebuilding the input node or selection");
-      await page.getByRole("button",{name:"Select exact folder",exact:true}).click();
-      await page.getByText(/Exact folder selected/).waitFor();
+      await page.getByRole("button",{name:"Select this folder",exact:true}).click();
+      await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
       same(folderPosts().at(-1).body,{rootId:s.setup.workspace.root.rootId,relativePath:"nested/child"},"exact paths use resolve without recursive listing");
       const beforeInvalid=folderPosts().length;
-      await page.getByLabel("Exact relative folder",{exact:true}).fill("nested/../child");
-      await page.getByRole("button",{name:"Select exact folder",exact:true}).click();
+      await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("nested/../child");
+      await page.getByRole("button",{name:"Select this folder",exact:true}).click();
       same(folderPosts().length,beforeInvalid,"unsafe relative paths are refused before request");
       await page.getByRole("button",{name:"Browse workspace",exact:true}).click();
       await page.getByRole("button",{name:"More folders",exact:true}).waitFor();
       expireCursor=true;await page.getByRole("button",{name:"More folders",exact:true}).click();
-      await page.getByText(/folder or page ID expired or changed/).waitFor();
+      await page.getByText(/The list is out of date/).waitFor();
       same(await page.getByRole("heading",{name:"Selected folders",exact:true}).count(),0,"cursor expiry clears stale selection rather than treating partial coverage as empty");
       expireCursor=false;await page.getByRole("button",{name:"Browse workspace",exact:true}).click();
       await page.getByRole("button",{name:"Browse nested",exact:true}).waitFor();
       expireCandidate=true;await page.getByRole("button",{name:"Browse nested",exact:true}).click();
-      await page.getByText(/folder or page ID expired or changed/).waitFor();expireCandidate=false;
+      await page.getByText(/The list is out of date/).waitFor();expireCandidate=false;
       let releaseFolder;delayedFolder=new Promise(resolve=>{releaseFolder=resolve;});
       await page.getByRole("button",{name:"Browse workspace",exact:true}).click();
       await page.getByRole("button",{name:"Groups",exact:true}).click();releaseFolder();
@@ -2133,29 +2328,29 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       // actual client remains locked until settlement. Recovery needs no stage
       // change or unrelated settings reload, and retains text and focus.
       for(const operation of ["list","resolve"]){
-        await page.getByLabel("Exact relative folder",{exact:true}).fill("one");
+        await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("one");
         let release;const held=new Promise(resolve=>{release=resolve;});
         if(operation==="list")delayedFolder=held;else delayedResolve=held;
         const sentBefore=folderPosts().length,postCount=posts.length;
-        await page.getByRole("button",{name:operation==="list"?"Browse workspace":"Select exact folder",exact:true}).click();
-        await page.waitForFunction(op=>document.querySelector('.setup-body').textContent.includes(op==="list"?'Reading this folder only':'Resolving this exact folder'),operation);
-        await page.getByLabel("Exact relative folder",{exact:true}).fill("missing");
-        check(await page.getByRole("button",{name:"Browse workspace",exact:true}).isDisabled()&&await page.getByRole("button",{name:"Select exact folder",exact:true}).isDisabled(),`${operation}: editing does not release the outstanding client lock`);
+        await page.getByRole("button",{name:operation==="list"?"Browse workspace":"Select this folder",exact:true}).click();
+        await page.waitForFunction(op=>document.querySelector('.setup-body').textContent.includes(op==="list"?'Reading this folder only':'Checking this folder'),operation);
+        await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
+        check(await page.getByRole("button",{name:"Browse workspace",exact:true}).isDisabled()&&await page.getByRole("button",{name:"Select this folder",exact:true}).isDisabled(),`${operation}: editing does not release the outstanding client lock`);
         same(folderPosts().length,sentBefore+1,`${operation}: input changes issue no overlapping chooser request`);
         await page.getByRole("button",{name:"Workspace",exact:true}).click();
         check(await page.getByRole("button",{name:"Save workspace title",exact:true}).isDisabled(),`${operation}: settings mutation remains blocked while the obsolete chooser operation settles`);
         await page.getByRole("button",{name:"Projects",exact:true}).click();
-        await page.getByLabel("Exact relative folder",{exact:true}).focus();release();
-        await page.getByRole("button",{name:"Select exact folder",exact:true}).waitFor({state:"visible"});
-        await page.waitForFunction(()=>!Array.from(document.querySelectorAll('.setup-body button')).find(b=>b.textContent==='Select exact folder').disabled);
-        same([await page.getByLabel("Exact relative folder",{exact:true}).inputValue(),await page.evaluate(()=>document.activeElement?.name)],["missing","relativePath"],`${operation}: settlement keeps the current draft and keyboard focus`);
-        check(!await page.locator('.setup-body').textContent().then(t=>/Reading this folder only|Resolving this exact folder|Waiting for the previous folder request/.test(t)),`${operation}: obsolete request status clears on settlement`);
+        await page.getByLabel("Path inside the workspace folder",{exact:true}).focus();release();
+        await page.getByRole("button",{name:"Select this folder",exact:true}).waitFor({state:"visible"});
+        await page.waitForFunction(()=>!Array.from(document.querySelectorAll('.setup-body button')).find(b=>b.textContent==='Select this folder').disabled);
+        same([await page.getByLabel("Path inside the workspace folder",{exact:true}).inputValue(),await page.evaluate(()=>document.activeElement?.name)],["missing","relativePath"],`${operation}: settlement keeps the current draft and keyboard focus`);
+        check(!await page.locator('.setup-body').textContent().then(t=>/Reading this folder only|Checking this folder|Waiting for the previous request/.test(t)),`${operation}: obsolete request status clears on settlement`);
         same(posts.length,postCount+1,`${operation}: no settings mutation or request replay occurred`);
         same(await page.getByRole("heading",{name:"Selected folders",exact:true}).count(),0,`${operation}: obsolete list/resolve answer adds no selection`);
-        await page.getByRole("button",{name:"Select exact folder",exact:true}).click();
-        await page.getByText(/Exact folder selected/).waitFor();
+        await page.getByRole("button",{name:"Select this folder",exact:true}).click();
+        await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
         same(folderPosts().at(-1).body.relativePath,"missing",`${operation}: a subsequent explicit selection succeeds with the edited draft`);
-        await page.getByRole("button",{name:"Remove selection missing",exact:true}).click();
+        await page.getByRole("button",{name:"Deselect missing",exact:true}).click();
       }
 
       // Both title paths keep the root and producer identities stable.
@@ -2165,10 +2360,10 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Save workspace title",exact:true}).click();
       await page.getByText("Saved.",{exact:true}).waitFor();
       same(JSON.stringify([s.setup.workspace.root,s.setup.provider.desired]),identityBefore,"title save preserves root and producer IDs");
-      await page.getByRole("button",{name:"Validate folder",exact:true}).click();
-      await page.getByLabel("Use this canonical folder for Work setup.",{exact:true}).check();
+      await page.getByRole("button",{name:"Check folder",exact:true}).click();
+      await page.getByLabel("Use this folder in Work.",{exact:true}).check();
       await page.getByRole("button",{name:"Confirm folder and continue",exact:true}).click();
-      await page.getByRole("heading",{name:"Connect",exact:true}).waitFor();
+      await page.getByRole("heading",{name:"Source",exact:true}).waitFor();
       same(posts.filter(p=>p.path.endsWith('/root/register')).length,rootsBefore,"same path confirmation does not replace root registration");
       // R1: explicit external selection refusal/mismatch is not readiness;
       // valid legacy proof is supported without a frozen-registration claim.
@@ -2182,31 +2377,30 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       ];
       for(const [label,answer,available] of proofCases){
         runtimeAnswer=answer;
-        await page.getByRole("button",{name:"Re-read applied state",exact:true}).click();
-        await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
-        same(await page.getByText(/The running dashboard confirmed this provider registration/).count(),label==="confirmed explicit"?1:0,`${label}: confirmation copy follows current explicit proof`);
-        if(label==="legacy")check(await page.getByText(/selector-free runtime does not confirm a frozen provider registration/).count()===1,"valid legacy proof is described separately from explicit registration");
+        await page.getByRole("button",{name:"Check again",exact:true}).click();
+        await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
+        same(await page.getByText(/This source is in use and matches your workspace folder/).count(),label==="confirmed explicit"?1:0,`${label}: confirmation copy follows current explicit proof`);
+        if(label==="legacy")check(await page.getByText(/The project list from another program is in use/).count()===1,"valid legacy proof is described separately from explicit registration");
         await page.getByRole("button",{name:"Projects",exact:true}).click();
-        same(await page.getByRole("button",{name:"Register selected checkouts",exact:true}).isDisabled(),!available,`${label}: checkout action follows current proof`);
-        await page.getByRole("button",{name:"Connect",exact:true}).click();
+        same(await page.getByRole("button",{name:"Add selected projects",exact:true}).isDisabled(),!available,`${label}: checkout action follows current proof`);
+        await page.getByRole("button",{name:"Source",exact:true}).click();
       }
       // Slice 2: cag-project/2 authoring form is removed from core UI; Projects offers
       // recursive folder search and one-click non-Git folder inclusion without expiring IDs.
-      runtimeAnswer=legacyRuntime();await page.getByRole("button",{name:"Re-read applied state",exact:true}).click();
-      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
+      runtimeAnswer=legacyRuntime();await page.getByRole("button",{name:"Check again",exact:true}).click();
+      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByLabel("Exact relative folder",{exact:true}).fill("missing");
-      await page.getByRole("button",{name:"Select exact folder",exact:true}).click();await page.getByText(/Exact folder selected/).waitFor();
-      same(await page.getByRole("button",{name:"Review shared metadata for missing",exact:true}).count(),0,"legacy cag-project/2 authoring form is removed from core UI");
+      await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
+      await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
       same(await page.getByRole("button",{name:"Search folders",exact:true}).count(),1,"recursive folder search is available in Projects");
-      same(await page.getByRole("button",{name:"Register all discovered projects",exact:true}).count(),1,"one-click register-all is available in Projects");
+      same(await page.getByRole("button",{name:"Add all projects",exact:true}).count(),1,"one-click register-all is available in Projects");
 
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByLabel("Exact relative folder",{exact:true}).fill("missing");
-      await page.getByRole("button",{name:"Select exact folder",exact:true}).click();await page.getByText(/Exact folder selected/).waitFor();
+      await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
+      await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
       s.setup.workspace.root.identity="changed";
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
-      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
+      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
       same(await page.getByRole("heading",{name:"Selected folders",exact:true}).count(),0,"actual root identity drift clears selection");
       check(await page.getByRole("button",{name:"Browse workspace",exact:true}).isDisabled(),"changed root cannot be browsed");
       s.setup.workspace.root.identity="matched";
@@ -2215,22 +2409,22 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       s.setup.provider.desired={mode:"none",producerId:null,catalogueDirectory:null,rootId:null};s.setup.provider.state="in-sync";s.revision++;runtimeAnswer={...legacyRuntime(),mode:"none",catalogueContext:null};
       await page.getByRole("button",{name:"Pause setup",exact:true}).click();
       await page.getByRole("button",{name:"Work settings",exact:true}).click();
-      await page.getByRole("heading",{name:"Connect",exact:true}).waitFor();
-      check(await page.getByText(/Running configuration: none/).count()===1,"resume rechecks running source rather than trusting saved step");
+      await page.getByRole("heading",{name:"Source",exact:true}).waitFor();
+      check(await page.getByText(/In use now: no project list/).count()===1,"resume rechecks running source rather than trusting saved step");
       await setupButton("Pause setup").click();
       await openWalkthrough();
       await page.getByText(/Project discovery is off/).waitFor();
       await setupButton("Pause setup").click();
       await setupButton("Work settings").click();
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByLabel("Exact relative folder",{exact:true}).fill("missing");
-      await page.getByRole("button",{name:"Select exact folder",exact:true}).click();await page.getByText(/Exact folder selected/).waitFor();
-      check(await page.getByRole("button",{name:"Register selected folders",exact:true}).isDisabled(),"none can select an exact folder but cannot fabricate bindings");
+      await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
+      await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
+      check(await page.getByRole("button",{name:"Add selected folders",exact:true}).isDisabled(),"none can select an exact folder but cannot fabricate bindings");
       s.setup.provider.applied=appliedBefore;s.setup.provider.desired=desiredBefore;s.setup.provider.state="in-sync";s.revision++;runtimeAnswer=legacyRuntime();
       const reloadBtn = page.getByRole("button",{name:"Reload settings",exact:true});
       await reloadBtn.focus();
       await page.keyboard.press("Enter");
-      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
+      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
       check(await page.evaluate(() => document.activeElement?.textContent === "Reload settings" && !document.activeElement?.disabled), "Reload settings restores focus after completing the read");
       same(await page.getByRole("heading",{name:"Selected folders",exact:true}).count(),0,"provider identity drift clears candidate selection");
 
@@ -2253,7 +2447,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       const space=o.organization.namespaces[0].id;
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByRole("button",{name:"Edit personal choices for Declared one",exact:true}).click();
+      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
       await page.getByLabel("Group",{exact:true}).selectOption(space);
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       await page.getByRole("button",{name:"Pause setup",exact:true}).click();
@@ -2295,13 +2489,13 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
       await page.getByRole("button",{name:"Delete Replacement C",exact:true}).waitFor();
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByRole("button",{name:"Edit personal choices for Declared one",exact:true}).click();
+      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
       await page.getByLabel("Personal name",{exact:true}).fill("Alias draft after conflict");
       await page.getByLabel("Group",{exact:true}).selectOption(replacementB);
       const beforeProjectConflict=posts.length, projectRevision=o.revision;
       conflictNamespaces=()=>dropSpace(replacementB);
       await page.locator('.setup-dialog button[type=submit]').click();
-      await page.locator('.setup-dialog').getByText(/previously selected group is no longer available/).waitFor();
+      await page.locator('.setup-dialog').getByText(/The group you chose no longer exists/).waitFor();
       same([posts.length-beforeProjectConflict,posts.at(-1).body.ifRevision,posts.at(-1).body.organization.assignments[0].namespaceId],[1,projectRevision,replacementB],"project conflict sends only the reviewed old revision and choice, with no replay");
       same([await page.getByLabel("Personal name",{exact:true}).inputValue(),await page.getByLabel("Group",{exact:true}).inputValue(),await page.locator('.setup-dialog button[type=submit]').isDisabled()],["Alias draft after conflict","choice-required",true],"missing project namespace is disclosed and blocked without losing alias draft");
       await page.locator('.setup-dialog form').evaluate(form=>form.requestSubmit());
@@ -2309,7 +2503,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByLabel("Group",{exact:true}).selectOption(replacementC);
       const secondProjectRevision=o.revision;conflictNamespaces=()=>dropSpace(replacementC);
       await page.locator('.setup-dialog button[type=submit]').click();
-      await page.locator('.setup-dialog').getByText(/previously selected group is no longer available/).waitFor();
+      await page.locator('.setup-dialog').getByText(/The group you chose no longer exists/).waitFor();
       same([posts.length-beforeProjectConflict,posts.at(-1).body.ifRevision,await page.getByLabel("Personal name",{exact:true}).inputValue(),await page.getByLabel("Group",{exact:true}).inputValue()],[2,secondProjectRevision,"Alias draft after conflict","choice-required"],"repeated project conflict requires another explicit choice and preserves the alias");
       await page.getByLabel("Group",{exact:true}).selectOption("");
       const projectRetryRevision=o.revision;
@@ -2319,17 +2513,17 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       // the existing settings refresh handler without dismissing the draft.
       const refreshSpace=addSpace("Refresh choice");
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
-      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
-      await page.getByRole("button",{name:"Edit personal choices for Declared one",exact:true}).click();
+      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
+      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
       await page.getByLabel("Personal name",{exact:true}).fill("Alias draft after refresh");
       await page.getByLabel("Group",{exact:true}).selectOption(refreshSpace);
       dropSpace(refreshSpace);o.revision++;
       await page.getByRole("button",{name:"Reload settings",exact:true}).evaluate(button=>button.click());
-      await page.locator('.setup-dialog').getByText(/previously selected group is no longer available/).waitFor();
+      await page.locator('.setup-dialog').getByText(/The group you chose no longer exists/).waitFor();
       const afterRefreshPosts=posts.length;
       same([await page.getByLabel("Personal name",{exact:true}).inputValue(),await page.getByLabel("Group",{exact:true}).inputValue(),await page.locator('.setup-dialog button[type=submit]').isDisabled()],["Alias draft after refresh","choice-required",true],"refresh invalidates a missing project selection and keeps the unrelated alias");
       await page.getByRole("button",{name:"Reload settings",exact:true}).evaluate(button=>button.click());
-      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading private settings'));
+      await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
       same([posts.length,await page.getByLabel("Group",{exact:true}).inputValue()],[afterRefreshPosts,"choice-required"],"repeated refresh does not silently select Unassigned or replay a write");
       await page.getByLabel("Group",{exact:true}).selectOption(space);
       const refreshedRevision=o.revision;
@@ -2340,51 +2534,51 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
       await page.getByRole("button",{name:"Delete Delete replacement C",exact:true}).waitFor();
       await page.getByRole("button",{name:"Delete Agency customer",exact:true}).click();
-      check(await page.locator('.setup-dialog').textContent().then(t=>t.includes('1 assigned checkouts')),"deletion shows exact assignment count");
+      check(await page.locator('.setup-dialog').textContent().then(t=>t.includes('1 project will move')),"deletion shows exact assignment count");
       await page.keyboard.press('Escape');
       same(await page.evaluate(()=>document.activeElement.textContent),"Delete Agency customer","native dialog cancellation restores focus");
       await page.getByRole("button",{name:"Delete Agency customer",exact:true}).click();
-      await page.getByLabel("Move assignments to",{exact:true}).selectOption(deleteB);
-      await page.getByLabel("I confirm deletion",{exact:false}).check();
+      await page.getByLabel("Move its projects to",{exact:true}).selectOption(deleteB);
+      await page.getByLabel("Delete this group and move",{exact:false}).check();
       const beforeDelete=posts.length, deleteRevision=o.revision;conflictNamespaces=()=>dropSpace(deleteB);
       await page.locator('.setup-dialog button[type=submit]').click();
-      await page.locator('.setup-dialog').getByText(/previously selected group is no longer available/).waitFor();
+      await page.locator('.setup-dialog').getByText(/The group you chose no longer exists/).waitFor();
       same([posts.length-beforeDelete,posts.at(-1).body.ifRevision,posts.at(-1).body.organization.assignments[0].namespaceId],[1,deleteRevision,deleteB],"delete conflict sends one reviewed replacement write and never replays");
-      same([await page.getByLabel("Move assignments to",{exact:true}).inputValue(),await page.getByLabel("I confirm deletion",{exact:false}).isChecked(),await page.locator('.setup-dialog button[type=submit]').isDisabled()],["choice-required",false,true],"missing replacement is visibly unavailable and requires both a new choice and confirmation");
-      await page.getByLabel("I confirm deletion",{exact:false}).check();
+      same([await page.getByLabel("Move its projects to",{exact:true}).inputValue(),await page.getByLabel("Delete this group and move",{exact:false}).isChecked(),await page.locator('.setup-dialog button[type=submit]').isDisabled()],["choice-required",false,true],"missing replacement is visibly unavailable and requires both a new choice and confirmation");
+      await page.getByLabel("Delete this group and move",{exact:false}).check();
       await page.locator('.setup-dialog form').evaluate(form=>form.requestSubmit());
       same(posts.length,beforeDelete+1,"reconfirmation alone cannot submit a missing delete replacement");
-      await page.getByLabel("Move assignments to",{exact:true}).selectOption(deleteC);
-      await page.getByLabel("I confirm deletion",{exact:false}).check();
+      await page.getByLabel("Move its projects to",{exact:true}).selectOption(deleteC);
+      await page.getByLabel("Delete this group and move",{exact:false}).check();
       const secondDeleteRevision=o.revision;conflictNamespaces=()=>dropSpace(deleteC);
       await page.locator('.setup-dialog button[type=submit]').click();
-      await page.locator('.setup-dialog').getByText(/previously selected group is no longer available/).waitFor();
-      same([posts.length-beforeDelete,posts.at(-1).body.ifRevision,await page.getByLabel("Move assignments to",{exact:true}).inputValue()],[2,secondDeleteRevision,"choice-required"],"repeated delete conflict returns to explicit choice without replay");
-      await page.getByLabel("Move assignments to",{exact:true}).selectOption("");
-      await page.getByLabel("I confirm deletion",{exact:false}).check();
+      await page.locator('.setup-dialog').getByText(/The group you chose no longer exists/).waitFor();
+      same([posts.length-beforeDelete,posts.at(-1).body.ifRevision,await page.getByLabel("Move its projects to",{exact:true}).inputValue()],[2,secondDeleteRevision,"choice-required"],"repeated delete conflict returns to explicit choice without replay");
+      await page.getByLabel("Move its projects to",{exact:true}).selectOption("");
+      await page.getByLabel("Delete this group and move",{exact:false}).check();
       const deleteRetryRevision=o.revision;
       await page.locator('.setup-dialog button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       same(posts.at(-1).body,{ifRevision:deleteRetryRevision,organization:{namespaces:[],assignments:[{bindingId:s.setup.bindings[0].bindingId,namespaceId:null,displayName:"Alias draft after refresh"}],legacyMigration:"available"}},"explicit delete Unassigned retry atomically reassigns with fresh revision and retains alias");
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByLabel("Select Declared one (project:same@one)",{exact:true}).check();
-      await page.getByText("Optional: migrate legacy collections",{exact:true}).click();
-      await page.getByLabel("Migrate customers",{exact:true}).check();
-      await page.getByRole("button",{name:"Preview checked migration",exact:true}).click();
-      check(await page.locator('.setup-migration').textContent().then(t=>t.includes('Skips:')),"migration discloses skips before confirmation");
-      check(await page.getByRole("button",{name:"Skip legacy migration permanently",exact:true}).isVisible(),"previewing legacy migration keeps the Skip button");
-      await page.getByRole("button",{name:"Preview checked migration",exact:true}).click();
-      check(await page.getByRole("button",{name:"Skip legacy migration permanently",exact:true}).isVisible() && await page.locator('.setup-migration .setup-migration-preview').count() === 1,"re-previewing legacy migration replaces only the preview box and keeps the Skip button");
-      await page.getByRole("button",{name:"Confirm migration",exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector('.setup-body').textContent.includes('Migration saved.'));
+      await page.getByLabel("Select Declared one (/synthetic/projects/one)",{exact:true}).check();
+      await page.getByText("Optional: create groups from older collections",{exact:true}).click();
+      await page.getByLabel("Create a group from customers",{exact:true}).check();
+      await page.getByRole("button",{name:"Preview",exact:true}).click();
+      check(await page.locator('.setup-migration').textContent().then(t=>t.includes('are skipped.')),"migration discloses skips before confirmation");
+      check(await page.getByRole("button",{name:"Do not offer this again",exact:true}).isVisible(),"previewing legacy migration keeps the Skip button");
+      await page.getByRole("button",{name:"Preview",exact:true}).click();
+      check(await page.getByRole("button",{name:"Do not offer this again",exact:true}).isVisible() && await page.locator('.setup-migration .setup-migration-preview').count() === 1,"re-previewing legacy migration replaces only the preview box and keeps the Skip button");
+      await page.getByRole("button",{name:"Create these groups",exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('.setup-body').textContent.includes(' created; '));
       same(o.organization.legacyMigration,"completed","migration is explicit and one-time");
       s.setup.bindings[0].state="unresolved";s.setup.bindings[0].reason="identity-changed";
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
-      await page.getByRole("heading",{name:"Unresolved saved checkouts",exact:true}).waitFor();
-      check(await page.locator('.setup-body').textContent().then(t=>t.includes('/synthetic/projects/one')&&t.includes('identity-changed')),"unresolved choices remain visible without retargeting");
-      await page.getByRole("button",{name:"Edit retained choices",exact:true}).click();
+      await page.getByRole("heading",{name:"Saved projects that need attention",exact:true}).waitFor();
+      check(await page.locator('.setup-body').textContent().then(t=>t.includes('/synthetic/projects/one')&&t.includes('The folder was replaced')),"unresolved choices remain visible without retargeting");
+      await page.getByRole("button",{name:"Edit group and name",exact:true}).click();
       await page.getByLabel("Personal name",{exact:false}).fill("Retained alias");uncertain=true;
       await page.locator('.setup-dialog button[type=submit]').click();
-      await page.getByText(/durable/).first().waitFor();
+      await page.getByText(/saved to disk/).first().waitFor();
       check(await page.locator('.setup-dialog button[type=submit]').isDisabled(),"durability uncertainty freezes organization writes");
       await page.keyboard.press('Escape');
       await page.getByRole("button",{name:"Groups",exact:true}).click();
@@ -2432,7 +2626,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         if (providers[1]?.serverDirectory) state.body.directory=structuredClone(providers[1].serverDirectory);
         if (providers[1]?.missing) state.body = { ...state.body, status: "missing", reason: "projection-missing", directory: null };
         if (provider?.reason === "catalogue-refresh-failed") {
-          state.body.connection = { state: "offline", message: "The last bundled catalogue refresh failed. Showing saved metadata." };
+          state.body.connection = { state: "offline", message: "The last update of the project list failed. Showing the saved list." };
           if (state.body.directory) state.body.directory.last_attempt = { success: false, attempted_at: "2026-10-15T12:00:00Z", errors: ["Synthetic collection failure."] };
         }
         await page.route("**/api/v1/work", async route => {
@@ -2448,7 +2642,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       };
       const timers = page => page.evaluate(() => window.__refreshClock.due());
       const tick = (page, delay) => page.evaluate(value => window.__refreshClock.run(value), delay);
-      const queued = page => page.waitForFunction(() => document.querySelector("#work-view .work-status").textContent.includes("Catalogue refresh queued."));
+      const queued = page => page.waitForFunction(() => document.querySelector("#work-view .work-status").textContent.includes("AID accepted the update request."));
       const ready = page => page.waitForFunction(() => document.querySelector("#work-view .dir-connection > button")?.textContent === "Refresh" && document.querySelector("#work-view .dir-connection > button").getAttribute("aria-disabled") !== "true");
       const waitFollow = page => page.waitForFunction(() => window.__refreshClock.due().includes(3000));
       const waitStopped = page => page.waitForFunction(() => window.__refreshClock.due().length === 0);
@@ -2469,7 +2663,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         if(provider.refreshAvailable){
           await queued(page);
           same([state.posts.length,state.gets],[1,1],"both healthy and retryable failed workers accept one explicit refresh without inferring completion");
-          if(provider.reason==="catalogue-refresh-failed") check((await workText(page)).includes("Showing last-good metadata"),"retryable failure retains the dated last-good projection and failure evidence");
+          if(provider.reason==="catalogue-refresh-failed") check((await workText(page)).includes("Showing the last good list"),"retryable failure retains the dated last-good projection and failure evidence");
         } else {
           await page.waitForFunction(()=>document.querySelector("#work-view .dir-connection > button")?.getAttribute("aria-disabled")==="false");
           same([state.posts.length,state.gets,await timers(page)],[0,2,[]],"terminal, stopped and independent providers remain GET-only");
@@ -2481,13 +2675,13 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         same([state.posts.length,state.gets,await refreshButton(page).textContent()],[0,1,"Refresh"],"login and showing Work never POST");
         let release; state.postGate = new Promise(resolve => {release=resolve;});
         await refreshButton(page).focus(); await page.keyboard.press("Enter");
-        await page.waitForFunction(() => document.querySelector("#work-view .dir-connection > button").textContent === "Requesting refresh");
+        await page.waitForFunction(() => document.querySelector("#work-view .dir-connection > button").textContent === "Requesting update");
         await page.evaluate(() => { const button=document.querySelector("#work-view .dir-connection > button"); button.dispatchEvent(new MouseEvent("click")); button.dispatchEvent(new MouseEvent("click")); });
         same([state.posts.length,await status(page).then(text=>text.includes("queued")),await page.evaluate(()=>document.activeElement===document.querySelector("#work-view .dir-connection > button"))],[1,false,true],"pending presses coalesce and do not claim queue acceptance before 202");
         same([state.posts[0].method(),state.posts[0].postData(),state.posts[0].headers().authorization,state.posts[0].headers()["content-type"],state.posts[0].headers().origin],
           ["POST","{}",`Bearer ${token}`,"application/json",base],"browser sends exactly the authenticated same-origin empty JSON action");
         release(); state.postGate=null; await queued(page);
-        same([state.gets,await timers(page),await status(page).then(text=>text.includes("Completion is not confirmed."))],[1,[60000,3000],true],"202 is queued only; the saved projection has not changed");
+        same([state.gets,await timers(page),await status(page).then(text=>text.includes("This page checks for the result"))],[1,[60000,3000],true],"202 is queued only; the saved projection has not changed");
         const savedBefore=JSON.parse(await stored(page,KEYS.snapshot));
         await page.locator("#work-view .work-reload").click();
         await page.waitForFunction(() => document.querySelector("#work-view .work-reload").getAttribute("aria-disabled") !== "true");
@@ -2500,16 +2694,16 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         check(await page.evaluate(()=>document.querySelector("#work-view .dir-dialog").open&&document.activeElement===document.querySelector('#work-view .dir-detail-head button[aria-label="Close details"]')),"unchanged follow-up keeps the details and focused Close control");
         state.body.directory.last_attempt={success:false,attempted_at:"2026-10-16T12:00:00Z",errors:["Synthetic attempt failure."]};
         state.body.provider={...available,reason:"catalogue-refresh-failed"};
-        state.body.connection={state:"offline",message:"The last bundled catalogue refresh failed. Showing saved metadata."};
+        state.body.connection={state:"offline",message:"The last update of the project list failed. Showing the saved list."};
         await tick(page,3000); await waitStopped(page);
-        check((await status(page)).includes("new failed catalogue attempt was observed")&&(await status(page)).includes("No receipt identifies it as this request"),"a new attempt is observation, never an attributed completion");
+        check((await status(page)).includes("An update of the project list failed")&&(await status(page)).includes("annot tell whether this was your request"),"a new attempt is observation, never an attributed completion");
         same([state.posts.length,JSON.parse(await stored(page,KEYS.snapshot)).metadata_at,JSON.parse(await stored(page,KEYS.snapshot)).projects],
           [1,savedBefore.metadata_at,savedBefore.projects],"failed-attempt evidence preserves dated last-good records");
         await page.keyboard.press("Escape"); await ready(page);
         state.body.directory.generation="b".repeat(32); state.body.directory.last_attempt.success=true;
         state.body.provider=available; state.body.connection={state:"connected",message:""};
         await refreshButton(page).click(); await queued(page); await tick(page,3000); await waitStopped(page);
-        check((await status(page)).includes("new catalogue generation or attempt was observed")&&!(await status(page)).includes("refresh completed"),"a changed generation stops bounded following without a completion claim");
+        check((await status(page)).includes("AID looked for projects again")&&!(await status(page)).includes("refresh completed"),"a changed generation stops bounded following without a completion claim");
         await context.close();
       }
       {
@@ -2517,7 +2711,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await refreshButton(page).click(); await queued(page);
         for(let n=0;n<18;n++){await tick(page,3000);await waitFollow(page);}
         await tick(page,3000); await waitStopped(page);
-        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("outcome was not confirmed"))],[1,19,true],"unchanged projection stops after at most 18 follow-up GETs and never retries POST");
+        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("update was not confirmed"))],[1,19,true],"unchanged projection stops after at most 18 follow-up GETs and never retries POST");
         await refreshButton(page).click(); await queued(page);
         let release;state.getGate=new Promise(resolve=>{release=resolve;});
         const heldRead=page.waitForRequest(request=>new URL(request.url()).pathname==="/api/v1/work");await tick(page,3000);await heldRead;
@@ -2543,7 +2737,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         const {context,page,state}=await openRefresh(available,{missing});
         let release; state.postGate=new Promise(resolve=>{release=resolve;});
         await refreshButton(page).click();
-        await page.waitForFunction(()=>document.querySelector("#work-view .dir-connection > button").textContent==="Requesting refresh");
+        await page.waitForFunction(()=>document.querySelector("#work-view .dir-connection > button").textContent==="Requesting update");
         if(clear==="here") await page.locator("#work-view .work-clear").click();
         else {
           const other=await context.newPage();await other.goto(base);
@@ -2553,14 +2747,14 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await waitStopped(page);
         await page.waitForFunction(key=>localStorage.getItem(key)===null,KEYS.snapshot);
         release();state.postGate=null;
-        same([state.posts.length,state.gets,await stored(page,KEYS.snapshot).then(value=>value===null),await status(page).then(text=>text.includes("queued"))],[1,1,true,false],`${clear} clear cancels the sent request and late acceptance restores no records or queued state`);
+        same([state.posts.length,state.gets,await stored(page,KEYS.snapshot).then(value=>value===null),await status(page).then(text=>text.includes("accepted"))],[1,1,true,false],`${clear} clear cancels the sent request and late acceptance restores no records or queued state`);
         await context.close();
       }
       {
         const {context,page,state}=await openRefresh();await refreshButton(page).click();await queued(page);
         state.body.directory.generation="c".repeat(32);
         await page.locator("#work-view .work-reload").click();await waitStopped(page);
-        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("new catalogue generation"))],[1,2,true],"an ordinary Reload observing a new generation immediately ends following");
+        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("AID looked for projects again"))],[1,2,true],"an ordinary Reload observing a new generation immediately ends following");
         await context.close();
       }
       {
@@ -2570,12 +2764,12 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         const projection=state.body.directory;
         state.body={...state.body,status:"missing",reason:"projection-missing",directory:null};
         await page.locator("#work-view .dir-empty button").click();await ready(page);
-        check(!(await workText(page)).includes("Start the independent catalogue service"),"bundled missing-projection copy uses the bundled action");
+        check(!(await workText(page)).includes("once its source is running"),"bundled missing-projection copy uses the bundled action");
         await refreshButton(page).click();await queued(page);
         same([state.posts.length,state.gets,await stored(page,KEYS.snapshot)],[1,2,null],"a current available bundled provider permits Refresh before any last-good exists");
         state.body={...state.body,status:"ok",reason:null,directory:{...projection,generation:"d".repeat(32)}};
         await tick(page,3000);await waitStopped(page);
-        check((await status(page)).includes("new catalogue generation")&&await stored(page,KEYS.snapshot).then(value=>value!==null),"the first saved generation is observed without inferring health or request attribution");
+        check((await status(page)).includes("AID looked for projects again")&&await stored(page,KEYS.snapshot).then(value=>value!==null),"the first saved generation is observed without inferring health or request attribution");
         await context.close();
       }
       // Reviewer regressions: first publication may take several follow-up reads;
@@ -2585,12 +2779,12 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         const {context,page,state}=await openRefresh(initialProvider,{missing:true,cache});
         await refreshButton(page).click();await queued(page);
         for(let n=0;n<2;n++){await tick(page,3000);await waitFollow(page);}
-        same([state.posts.length,state.gets,await timers(page),await stored(page,KEYS.snapshot),await status(page).then(text=>text.includes("Catalogue refresh queued.")&&text.includes("Completion is not confirmed."))],
+        same([state.posts.length,state.gets,await timers(page),await stored(page,KEYS.snapshot),await status(page).then(text=>text.includes("AID accepted the update request.")&&!text.includes("looked for projects again"))],
           [1,3,[60000,3000],cache?JSON.stringify(cache):null,true],"missing current-provider responses stay queued independently of absent, unrelated or same-generation browser copies");
         if(cache) check((await workText(page)).includes("Old browser Desk clock")&&(await workText(page)).includes("2025"),"retained browser records keep their original dates and are not treated as current attempt evidence");
         state.body={...state.body,status:"ok",reason:null,provider:available,connection:{state:"connected",message:""},directory:{...structuredClone(original.directory),generation:"e".repeat(32)}};
         await tick(page,3000);await waitStopped(page);
-        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("new catalogue generation")&&text.includes("No receipt identifies it as this request")),await stored(page,KEYS.snapshot).then(value=>value!==null)],
+        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("AID looked for projects again")&&text.includes("annot tell whether this was your request")),await stored(page,KEYS.snapshot).then(value=>value!==null)],
           [1,4,true,true],"a delayed first generation appears without POST retry or attributed completion");
         same(JSON.parse(await stored(page,KEYS.snapshot)).metadata_at,original.directory.metadata_at,"the actual response replaces old display dates even when the browser generation already matched");
         await context.close();
@@ -2610,7 +2804,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         state.body.directory.last_attempt={success:false,attempted_at:"2027-01-01T12:00:00Z",errors:["Synthetic new server attempt."]};
         state.body.provider={...available,reason:"catalogue-refresh-failed"};
         await tick(page,3000);await waitStopped(page);
-        check((await status(page)).includes("new failed catalogue attempt")&&JSON.parse(await stored(page,KEYS.snapshot)).metadata_at===serverLastGood.metadata_at,"only new current-server attempt evidence stops following while last-good dates remain");
+        check((await status(page)).includes("An update of the project list failed")&&JSON.parse(await stored(page,KEYS.snapshot)).metadata_at===serverLastGood.metadata_at,"only new current-server attempt evidence stops following while last-good dates remain");
         await context.close();
       }
       {
@@ -2657,7 +2851,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await page.waitForFunction(()=>document.querySelector("#work-view .dir-empty h2")?.textContent==="Saved browser copy cleared");await waitStopped(page);
         state.body={...state.body,status:"ok",reason:null,directory:structuredClone(original.directory)};
         const lateReadDone=state.lastGetDone;release();state.getGate=null;await lateReadDone;
-        same([state.posts.length,state.gets,await stored(page,KEYS.snapshot),await refreshButton(page).textContent(),await status(page).then(text=>text.includes("new catalogue generation"))],[1,3,null,"Reload",false],"a cross-tab clear cancels the owned read; its late generation restores neither copy, attempt evidence nor authority");
+        same([state.posts.length,state.gets,await stored(page,KEYS.snapshot),await refreshButton(page).textContent(),await status(page).then(text=>text.includes("AID looked for projects again"))],[1,3,null,"Reload",false],"a cross-tab clear cancels the owned read; its late generation restores neither copy, attempt evidence nor authority");
         await context.close();
       }
       {
@@ -2666,7 +2860,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await other.evaluate(({key,copy})=>localStorage.setItem(key,JSON.stringify(copy)),{key:KEYS.snapshot,copy:olderCopy});
         await waitStopped(page);
         await page.waitForFunction(()=>document.querySelector("#work-view .dir-connection > button")?.textContent==="Reload");
-        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("new catalogue generation"))],[1,1,false],"another tab's saved generation is never treated as provider attempt evidence");
+        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("AID looked for projects again"))],[1,1,false],"another tab's saved generation is never treated as provider attempt evidence");
         await refreshButton(page).click();await ready(page);await refreshButton(page).click();await queued(page);await tick(page,3000);await waitFollow(page);
         same([state.posts.length,state.gets],[2,3],"only a fresh server GET restores authority and supplies the baseline after another tab updates display data");
         await context.close();
@@ -2684,7 +2878,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         await tick(page,3000);await waitStopped(page);
         if(outcome==="unauthorized") {await page.waitForSelector("#login:not([hidden])");await page.waitForFunction(key=>localStorage.getItem(key)===null,KEYS.snapshot);}
         same([state.posts.length,state.gets,await stored(page,KEYS.snapshot).then(value=>value===(outcome==="unauthorized"||!cache?null:JSON.stringify(cache)))],[1,3,true],`${outcome} stops current-provider following, preserving display-only copies except on logout, without POST retry`);
-        if(outcome!=="unauthorized") check((await status(page)).includes(outcome==="failed"?"failure was reported":"outcome was not confirmed"),"failure and refusal copy does not claim request completion");
+        if(outcome!=="unauthorized") check((await status(page)).includes(outcome==="failed"?"update of the project list failed":"update could not be confirmed"),"failure and refusal copy does not claim request completion");
         if(outcome==="failed"){
           await ready(page);await refreshButton(page).click();await queued(page);await tick(page,3000);await waitFollow(page);
           same(state.posts.length,2,"an explicit new retry of the reported transient failure is followed despite unchanged old failure evidence");
@@ -2693,11 +2887,11 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       }
       for(const cache of [null,olderCopy]) {
         const {context,page,state}=await openRefresh(available,{missing:true,cache});
-        const retainedWords=cache?"Showing the saved catalogue with its original dates":"No saved catalogue is held";
+        const retainedWords=cache?"Showing the saved project list with its original dates":"There is no saved project list";
         await refreshButton(page).click();await queued(page);
         for(let n=0;n<18;n++){await tick(page,3000);await waitFollow(page);}
         await tick(page,3000);await waitStopped(page);
-        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("outcome was not confirmed")&&text.includes(retainedWords)),await stored(page,KEYS.snapshot).then(value=>value===(cache?JSON.stringify(cache):null))],[1,19,true,true],"current-provider initialization stops at 18 follow-up reads independently of any retained copy");
+        same([state.posts.length,state.gets,await status(page).then(text=>text.includes("update was not confirmed")&&text.includes(retainedWords)),await stored(page,KEYS.snapshot).then(value=>value===(cache?JSON.stringify(cache):null))],[1,19,true,true],"current-provider initialization stops at 18 follow-up reads independently of any retained copy");
         await ready(page);await refreshButton(page).click();await queued(page);
         let release;state.getGate=new Promise(resolve=>{release=resolve;});
         const heldRead=page.waitForRequest(request=>new URL(request.url()).pathname==="/api/v1/work");await tick(page,3000);await heldRead;
@@ -2709,7 +2903,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         const {context,page,state}=await openRefresh();state.reply=reply;
         await refreshButton(page).click();
         if(reply.status===401){await page.waitForSelector("#login:not([hidden])");check(!await workText(page).then(text=>text.includes("Desk clock")),"401 scrubs saved records and request state");}
-        else await page.waitForFunction(()=>document.querySelector("#work-view .work-status").textContent.includes("Reload reads it again"));
+        else await page.waitForFunction(()=>document.querySelector("#work-view .work-status").textContent.includes("Choose Reload to check"));
         same([state.posts.length,state.gets,await timers(page)],[1,1,[]],"refused and malformed acceptance never start following or retry");
         await context.close();
       }
@@ -2718,7 +2912,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
         if(changed==="provider") state.body.provider={mode:"external",refreshAvailable:false,reason:null};
         else state.body={...state.body,status:"unsafe",reason:"directory-identity-changed",directory:null};
         await tick(page,3000);await waitStopped(page);
-        check((await status(page)).includes("outcome was not confirmed")&&(await workText(page)).includes("Desk clock"),"changed authority or read refusal stops following while retaining dated metadata");
+        check((await status(page)).includes("update could not be confirmed")&&(await workText(page)).includes("Desk clock"),"changed authority or read refusal stops following while retaining dated metadata");
         same([state.posts.length,state.gets],[1,2],"context changes do not trigger POST recovery");await context.close();
       }
     }

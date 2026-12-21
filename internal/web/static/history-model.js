@@ -25,20 +25,20 @@ const timestamp = value => {
 };
 
 export const HISTORY_REASONS = Object.freeze({
-  uncertain: "Refresh continuity is uncertain. Waiting for a newer complete observation.",
-  "source-not-ready": "Source observations are unavailable, partial or incomplete.",
-  "not-fresh": "Source observations are stale or their freshness is unknown.",
-  "observation-order": "Source observation order is inconsistent. Changes cannot be compared.",
-  "observation-gap": "Observations are separated by the previous freshness limit.",
-  "source-changed": "Source version or coverage scope changed.",
-  "engine-changed": "The observed engine namespace changed. Container changes cannot be compared across engines.",
-  "record-limit": "History coverage exceeded its 10,000-record source limit.",
-  "port-limit": "Container history exceeded its 10,000-input-port baseline limit.",
-  "invalid-metadata": "Source metadata exceeds the history contract or is invalid.",
-  "identity-limit": "Dashboard identity exceeds the history limit. Session history was cleared.",
-  "unconfirmed-listeners": "Unconfirmed listeners are omitted. Listener changes cannot be compared safely.",
-  "awaiting-observation": "Waiting for the first complete fresh observation.",
-  "awaiting-newer": "Waiting for a newer complete observation to establish a baseline."
+  uncertain: "The page may have missed an update. Waiting for a newer complete reading.",
+  "source-not-ready": "The reading is unavailable, partial or incomplete.",
+  "not-fresh": "The reading is stale, or its age is unknown.",
+  "observation-order": "The readings arrived out of order. Changes cannot be compared.",
+  "observation-gap": "Too much time passed between two readings.",
+  "source-changed": "The source's version or scope changed.",
+  "engine-changed": "The container engine changed. Containers of different engines cannot be compared.",
+  "record-limit": "The source has more than 10,000 entries, which is more than AID compares.",
+  "port-limit": "The containers have more than 10,000 ports, which is more than AID compares.",
+  "invalid-metadata": "The data of this source cannot be compared.",
+  "identity-limit": "AID's identity could not be read. The changes of this session were cleared.",
+  "unconfirmed-listeners": "Some listeners have no confirmed process. Listener changes cannot be compared safely.",
+  "awaiting-observation": "Waiting for the first current, complete reading.",
+  "awaiting-newer": "Waiting for a newer complete reading to start comparing."
 });
 
 export function emptyHistory() {

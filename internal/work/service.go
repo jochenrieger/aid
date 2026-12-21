@@ -263,17 +263,17 @@ func (s *Service) View() Envelope {
 		}
 		e.Connection = s.view.connection(now)
 	case "unconfigured":
-		e.Connection = Connection{State: "error", Message: "No catalogue directory is configured for this AID instance."}
+		e.Connection = Connection{State: "error", Message: "No project list is set up for this AID."}
 	case "missing":
-		e.Connection = Connection{State: "error", Message: "No saved catalogue projection is available. Check the catalogue collector, then Reload."}
+		e.Connection = Connection{State: "error", Message: "There is no saved project list yet. If this stays, check the source of the list, then choose Reload."}
 	default:
-		e.Connection = Connection{State: "error", Message: "The saved catalogue projection could not be read safely. Check the catalogue collector, then Reload."}
+		e.Connection = Connection{State: "error", Message: "The saved project list could not be read safely. Check the source of the list, then choose Reload."}
 	}
 	if provider.Mode == "bundled" || s.registrationLost {
 		if !provider.RefreshAvailable && (provider.Mode == "bundled" || s.directory != nil) {
-			e.Connection = Connection{State: "offline", Message: "The catalogue is unavailable. Saved metadata may be stale."}
+			e.Connection = Connection{State: "offline", Message: "The project list cannot be updated. The saved list may be stale."}
 		} else if provider.Reason != nil && *provider.Reason == "catalogue-refresh-failed" {
-			e.Connection = Connection{State: "offline", Message: "The last bundled catalogue refresh failed. Showing saved metadata."}
+			e.Connection = Connection{State: "offline", Message: "The last update of the project list failed. Showing the saved list."}
 		}
 	}
 	return e

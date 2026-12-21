@@ -5,7 +5,7 @@ import {
   SCOPES, FILTER_CHIPS, FILTER_GROUPS, SORT_OPTIONS,
   effectiveLifecycle, stateLabel, scopeCounts, purgeQueueSummary, filterBundles,
   groupBundlesByProject, normalizeProjectPath, matchesFilterChip,
-  scanStaleness, formatRelativeAge, formatExpiry,
+  scanStaleness, formatRelativeAge, formatExpiry, formatRevisit, staleWords, decisionReason,
   bundleTypeSummary, gitStatusBadge, decisionEligibility, decisionErrorMessage,
   summarizeArtifactsByProject, matchWorkProjectArtifacts, validateArtifacts
 } from '../static/artifacts-model.js';
@@ -280,7 +280,7 @@ test('decision eligibility, type summary, git badge and Work project cross-link 
 
   assert.equal(bundleTypeSummary(makeBundle({ types: { png: 12, sql: 1 } })), '12 PNGs · 1 SQL');
   assert.match(decisionErrorMessage({ errorCode: 'digest-mismatch' }), /changed since the last scan/);
-  assert.match(decisionErrorMessage({ errorCode: 'decisions-unavailable' }), /unavailable/i);
+  assert.match(decisionErrorMessage({ errorCode: 'decisions-unavailable' }), /cannot be saved here/);
 
   // Work-to-Artifacts canonical project path matching (trailing slash normalization & multi-checkout parity)
   assert.equal(normalizeProjectPath('/synthetic/dev/alpha///'), '/synthetic/dev/alpha');
@@ -296,7 +296,7 @@ test('decision eligibility, type summary, git badge and Work project cross-link 
   };
   const map = summarizeArtifactsByProject(inv, NOW);
   const alphaMatch = matchWorkProjectArtifacts(map, ['/synthetic/dev/alpha']);
-  assert.equal(alphaMatch.label, '2 to purge');
+  assert.equal(alphaMatch.label, '2 for the Trash');
   assert.equal(alphaMatch.scope, 'purge');
   assert.equal(alphaMatch.badgeCount, 2);
   assert.equal(alphaMatch.total, 2);
@@ -304,12 +304,12 @@ test('decision eligibility, type summary, git badge and Work project cross-link 
   assert.deepEqual(alphaMatch.projectPaths, ['/synthetic/dev/alpha']);
   assert.equal(filterBundles(inv.bundles, '', alphaMatch.scope, 'name', { projects: alphaMatch.projectPaths, now: NOW }).length, alphaMatch.badgeCount);
 
-  // Multi-checkout Work project with purgeReady > 0 shows '2 to purge' and opens 'purge' (2 rows).
+  // Multi-checkout Work project with purgeReady > 0 shows '2 for the Trash' and opens 'purge' (2 rows).
   const multiMatch = matchWorkProjectArtifacts(map, ['/synthetic/dev/alpha/', '/synthetic/dev/alpha-wt']);
   assert.equal(multiMatch.total, 3);
   assert.equal(multiMatch.needsReview, 1);
   assert.equal(multiMatch.purgeReady, 2);
-  assert.equal(multiMatch.label, '2 to purge');
+  assert.equal(multiMatch.label, '2 for the Trash');
   assert.equal(multiMatch.scope, 'purge');
   assert.equal(multiMatch.badgeCount, 2);
   assert.deepEqual(multiMatch.projectPaths, ['/synthetic/dev/alpha', '/synthetic/dev/alpha-wt']);
@@ -430,7 +430,7 @@ test('decision toast names the bundle or the count, and undo errors explain the 
   assert.equal(decisionToastText('ephemeral', [{ id: 'a' }, { id: 'b' }]), 'Marked 2 bundles Ephemeral');
   assert.match(undoErrorMessage({ errorCode: 'undo-unavailable' }), /changed since/);
   assert.match(undoErrorMessage({ errorCode: 'scan-running' }), /scan is running/);
-  assert.match(undoErrorMessage({ errorCode: 'state-locked' }), /state lock/);
+  assert.match(undoErrorMessage({ errorCode: 'state-locked' }), /still running/);
 });
 
 test('a layout patch keeps the other saved fields', () => {
@@ -450,4 +450,26 @@ test('the layout writer never produces more than the reader accepts', () => {
   assert.equal(read.scope, 'keep', 'an oversized fold list must not reset the layout');
   assert.ok(read.collapsed.length > 0 && read.collapsed.length < 350);
   assert.equal(read.collapsed.at(-1), long.at(-1), 'the newest folds are kept');
+});
+
+test('the archive decision has one name, and a deferred bundle says when it is due', () => {
+  const now = new Date('2026-10-13T12:00:00Z');
+  const decided = (id, choice, extra = {}) => ({ id, path: `/synthetic/${id}`, complete: true, protected: false, metadata_digest: 'digest', git: {}, decision: { choice, digest: 'digest', ...extra } });
+  assert.equal(stateLabel(decided('a', 'preserve'), now), 'Archive');
+  assert.equal(decisionToastText('preserve', [decided('a', 'preserve')]), 'Marked Archive: a');
+  assert.equal(stateLabel(decided('b', 'defer'), now), 'Deferred');
+  assert.deepEqual([formatRevisit('2026-10-20T12:00:00Z', now), formatRevisit('2026-10-13T11:00:00Z', now), formatRevisit(undefined, now)], ['Decide again in 7d', 'Time to decide', 'No date set']);
+  const order = filterBundles([decided('none', 'defer'), decided('later', 'defer', { revisit_at: '2099-01-02T00:00:00Z' }), decided('task', 'task', { expires_at: '2099-01-01T00:00:00Z' })], '', 'task');
+  assert.deepEqual(order.map(b => b.id), ['task', 'later', 'none'], 'sorted by the date each is due');
+});
+
+test('a stale record says what the last scan saw, and an earlier default reason is shown in the new words', () => {
+  const b = { metadata_digest: 'now', complete: true };
+  assert.equal(staleWords({ digest: 'then' }, b), 'names, sizes or dates had changed at the last scan');
+  assert.equal(staleWords({ digest: 'then', stale: true, stale_reason: 'scan-incomplete' }, b), 'the last scan of this bundle was incomplete');
+  assert.equal(staleWords({ digest: 'now' }, { ...b, complete: false }), 'the last scan of this bundle was incomplete');
+  assert.equal(staleWords({ digest: 'now', stale: true, stale_reason: 'constructor' }, b), 'it did not match the last scan');
+  assert.equal(decisionReason('Marked preserve elsewhere in Artifacts desk'), 'Marked Archive in Artifacts');
+  assert.equal(decisionReason('My own note'), 'My own note');
+  assert.equal(decisionReason(undefined), undefined);
 });

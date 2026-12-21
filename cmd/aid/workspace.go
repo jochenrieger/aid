@@ -537,9 +537,9 @@ func workspaceAdd(ctx context.Context, port int, stateDir, dirPath string, out i
 			}
 		}
 		if providerMode == setupstore.ModeBundled && providerState == "in-sync" {
-			fmt.Fprintf(out, "Added workspace folder %s (provider: %s/%s; %d resolved project(s) active in AID).\n", safePath, prerequisites.HumanText(providerMode), prerequisites.HumanText(providerState), resolvedCount)
+			fmt.Fprintf(out, "Added workspace folder %s. Project folders added to AID so far: %d.\n", safePath, resolvedCount)
 		} else {
-			fmt.Fprintf(out, "Saved workspace folder %s (provider: %s/%s).\n", safePath, prerequisites.HumanText(providerMode), prerequisites.HumanText(providerState))
+			fmt.Fprintf(out, "Saved workspace folder %s. AID is not looking for projects in it yet; check the source of the project list in Work settings.\n", safePath)
 		}
 		return nil
 	}

@@ -76,7 +76,7 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
     const saved = create("p", "", "names-saved");
     const actions = create("div", "", "names-actions");
     const buttons = {};
-    for (const [mode, label] of [["rename", "Rename"], ["target", "Choose record"], ["remove", "Remove"]]) {
+    for (const [mode, label] of [["rename", "Rename"], ["target", "Assign again"], ["remove", "Remove"]]) {
       buttons[mode] = button(label, () => toggleNamesPanel(nameId, mode), "names-action");
       actions.append(buttons[mode]);
     }
@@ -127,16 +127,16 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
       }
     } else if (mode === "remove") {
       // The removal of a process entry says what goes with it; renderNames keeps the sentence to the entry's hidden choice.
-      panel.removal = create("p", settings ? removeSettingsText(row.row.hidden) : "Removing deletes this saved name only. Nothing about the observed record changes.", "names-panel-text");
+      panel.removal = create("p", settings ? removeSettingsText(row.row.hidden) : "This removes only the saved name. The job or route itself does not change.", "names-panel-text");
       element.append(panel.removal);
       if (settings) element.append(panel.scope);
       panel.confirm = panel.focus = button(settings ? "Remove" : "Remove name", () => { void runNamesPanel(); }, "");
     } else {
       element.append(create("p", settings
-        ? "Select the program these settings belong to. Each program of a fresh observation that has no saved settings is offered once, with the processes it covers. The settings then cover every process started that way."
-        : "Select the record this name belongs to. Only records of a fresh observation that have no saved name are offered.", "names-panel-text"));
+        ? "Select the program these settings belong to. The list shows only programs from a current reading that have no saved settings. The settings then apply to every process started from that program."
+        : "Select what this name belongs to. The list shows only entries from a current reading that have no saved name.", "names-panel-text"));
       if (settings) element.append(panel.scope);
-      const label = create("label", "Filter records");
+      const label = create("label", "Filter entries");
       const filter = create("input", "", "field-input");
       filter.id = "names-target-filter";
       filter.type = "search";
@@ -148,7 +148,7 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
       panel.filter = filter;
       panel.list = create("div", "", "names-targets");
       panel.list.setAttribute("role", "radiogroup");
-      panel.list.setAttribute("aria-label", settings ? "Programs these settings can be given to" : "Records this name can be given to");
+      panel.list.setAttribute("aria-label", settings ? "Programs these settings can be given to" : "Entries this name can be given to");
       panel.list.addEventListener("change", event => {
         // A request in flight keeps the record it was sent for.
         if (panel.pending) {
@@ -163,7 +163,7 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
       });
       panel.more = create("p", "", "names-panel-text");
       panel.selected = create("p", "", "names-panel-text names-selected");
-      panel.confirm = create("button", settings ? "Use this program" : "Use this record");
+      panel.confirm = create("button", settings ? "Use this program" : "Use this entry");
       panel.confirm.type = "submit";
       panel.focus = panel.confirm;
       element.append(label, filter, panel.list, panel.more, panel.selected);
@@ -201,7 +201,7 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
     // A selected record that is no longer offered as it was shown is no selection.
     if (panel.choice && !all.choices.some(choice => choice.recordId === panel.choice.recordId && choice.binding === panel.choice.binding)) {
       panel.choice = null;
-      panel.note = "The selected record changed or is no longer offered. Select a record again.";
+      panel.note = "The selected entry changed or is no longer listed. Select one again.";
     }
     const shown = offered.choices.slice(0, TARGET_WINDOW);
     panel.offered = shown;
@@ -226,11 +226,11 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
     }
     for (const radio of panel.list.querySelectorAll("input")) radio.checked = radio.value === panel.choice?.recordId;
     const chosen = panel.choice ? all.choices.find(choice => choice.recordId === panel.choice.recordId) : null;
-    text(panel.more, [offered.note, offered.choices.length > shown.length ? `Showing the first ${shown.length} of ${offered.choices.length} records. Filter to narrow the list.` : "",
-      offered.total > 0 && offered.choices.length === 0 ? "No record matches this filter." : ""].filter(Boolean).join(" "));
+    text(panel.more, [offered.note, offered.choices.length > shown.length ? `Showing the first ${shown.length} of ${offered.choices.length} entries. Filter to narrow the list.` : "",
+      offered.total > 0 && offered.choices.length === 0 ? "No entry matches this filter." : ""].filter(Boolean).join(" "));
     panel.more.hidden = panel.more.textContent === "";
     // The reported identity of the selected record is stated before the choice is confirmed.
-    text(panel.selected, !chosen ? panel.settings ? "No program selected." : "No record selected."
+    text(panel.selected, !chosen ? panel.settings ? "No program selected." : "No entry selected."
       : panel.settings ? `The settings of “${row.name}” will belong to: ${chosen.title} · ${chosen.detail}. ${chosen.scope}`
         : `“${row.name}” will belong to: ${chosen.title} · ${chosen.detail}`);
     return Boolean(chosen);
@@ -332,8 +332,8 @@ export function mountNamesManager(ui, { client, services, getState, getNames, en
         setEnabled(panel.confirm, open && !panel.pending && chosen);
         panel.element.setAttribute("aria-busy", String(panel.pending));
         text(panel.cancel, "Cancel");
-        text(panel.message, [!panel.diverged ? "" : panel.settings ? "These settings were changed in another browser. Confirming acts on them as they are now."
-          : `This name was changed in another browser and is now “${row.name}”. Confirming acts on that name.`,
+        text(panel.message, [!panel.diverged ? "" : panel.settings ? "These settings were changed in another browser. Your confirmation applies to them as they are now."
+          : `This name was changed in another browser and is now “${row.name}”. Your confirmation applies to that name.`,
           open || panel.pending ? "" : editingPause(names, state.uncertain), panel.note].filter(Boolean).join(" "));
       }
       return item.element;

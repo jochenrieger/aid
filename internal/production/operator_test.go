@@ -95,6 +95,9 @@ func newWorld(t *testing.T) *world {
 	h := &Host{Platform: "darwin", Arch: "arm64", Account: account, Paths: AccountLayout(account), PID: 4242, Root: filepath.Join(base, "checkout"), Environment: map[string]string{"LANG": "en_GB.UTF-8", "HOME": "/not-used", "AID_GO": filepath.Join(w.tools, "go")}, TemporaryRoots: []string{w.tmp}}
 	mkdir(t, h.Root, 0700)
 	put(t, filepath.Join(h.Root, "go.mod"), []byte("module github.com/jochenrieger/aid\n\ngo 1.26\n"), 0600)
+	for _, name := range licenseFiles {
+		put(t, filepath.Join(h.Root, name), []byte("synthetic license text\n"), 0600)
+	}
 	put(t, filepath.Join(h.Root, "scripts", "go.sh"), []byte("synthetic injected compiler wrapper"), 0700)
 	mkdir(t, filepath.Dir(h.Paths.Runtime), 0755)
 	mkdir(t, h.Paths.State, 0700)
@@ -309,7 +312,7 @@ func (w *world) run(_ context.Context, c Command) Result {
 		return Result{Stdout: string(b) + "\n"}
 	case "version":
 		w.calls = append(w.calls, "version "+filepath.Base(c.Binary))
-		return Result{Stdout: "0.1.0 · " + rev[:12] + "\n"}
+		return Result{Stdout: "0.9.0 · " + rev[:12] + "\n"}
 	case "capabilities":
 		name := filepath.Base(c.Binary)
 		w.calls = append(w.calls, "capabilities "+name)
@@ -352,7 +355,7 @@ func (w *world) bundle(rev string) string {
 	w.t.Helper()
 	root := filepath.Join(w.base, "bundle-"+rev[:12])
 	mkdir(w.t, root, 0700)
-	m := Manifest{Schema: "aid.release/1", Version: "0.1.0", Revision: rev, BuiltAt: w.time.Format(time.RFC3339), Go: "go1.27.1"}
+	m := Manifest{Schema: "aid.release/1", Version: "0.9.0", Revision: rev, BuiltAt: w.time.Format(time.RFC3339), Go: "go1.27.1"}
 	m.Platform.OS = "darwin"
 	m.Platform.Arch = "arm64"
 	m.Platform.MinimumMacOS = "15.0"

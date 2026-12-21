@@ -112,13 +112,13 @@ test('decision payload builders enforce server parity and reject mixed ineligibl
 
   const badTTL = buildDecisionItem(ok, { choice: 'task', ttlDays: 999 });
   assert.equal(badTTL.item, null);
-  assert.match(badTTL.error, /1 and 365/);
+  assert.match(badTTL.error, /1 to 365/);
 
   // Mixed batch with ineligible bundles MUST reject rather than silently dropping ineligible items.
   const mixedEphemeral = buildBatchDecisionPayload([ok, prot, partial, ok], { choice: 'ephemeral' });
   assert.equal(mixedEphemeral.payload, null);
   assert.equal(mixedEphemeral.ineligible.length, 2);
-  assert.match(mixedEphemeral.error, /2 selected bundles are not eligible/);
+  assert.match(mixedEphemeral.error, /2 selected bundles are not available/);
 
   // Bulk availability disables ephemeral/task for mixed selection while keeping keep/defer enabled.
   const availMixed = bulkChoiceAvailability([ok, prot]);
@@ -691,15 +691,15 @@ test('member snippet finishes updating after member filter redraw and cleanup re
     const firstToggle = root.querySelector('.artifact-snippet-toggle');
     firstToggle.click();
     const loadingBox = root.querySelector('.artifact-snippet-box');
-    assert.equal(loadingBox.children[0].textContent, 'Loading snippet…');
+    assert.equal(loadingBox.children[0].textContent, 'Loading preview…');
 
     // Filter member list while snippet fetch is STILL in flight (replaces DOM row!)
     const filterInput = root.querySelector('.artifact-member-filter');
     filterInput.value = 'alpha';
     filterInput.dispatch('input');
-    assert.equal(root.querySelector('.artifact-snippet-box').children[0].textContent, 'Loading snippet…');
+    assert.equal(root.querySelector('.artifact-snippet-box').children[0].textContent, 'Loading preview…');
 
-    // Now resolve snippet fetch -> replacement row MUST update with the loaded code (not stay stuck on Loading snippet…)
+    // Now resolve snippet fetch -> replacement row MUST update with the loaded code (not stay stuck on Loading preview…)
     resolveText({
       ok: true,
       text: { schema: 'aid.artifact-preview-text/v1', lines: ['SELECT 42;'], truncated: false, totalBytes: 10, lineCount: 1 }
@@ -724,8 +724,8 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
   assert.equal(formatPurgeReceiptSummary(1, 1024 * 1024), 'Moved 1 item (1 MiB) to Trash');
   assert.doesNotMatch(formatPurgeReceiptSummary(3, 5 * 1024 * 1024), /\bfreed\b|\breclaimed\b/i);
   assert.match(purgeRefusalLabel('recently-modified'), /5 minutes/);
-  assert.match(purgeRefusalLabel('target-in-use'), /open file/);
-  assert.match(purgeRefusalLabel('process-check-unavailable'), /fail-closed/i);
+  assert.match(purgeRefusalLabel('target-in-use'), /running process is using it/);
+  assert.match(purgeRefusalLabel('process-check-unavailable'), /could not check whether a process is using it/);
   assert.match(purgeErrorMessage({ errorCode: 'scan-running' }), /scan is currently running/i);
 
   const h = createClientHarness();
@@ -803,13 +803,13 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
       error: 'purge-receipt-exceeded-response-limit',
       batchId: 'prg-limit-42',
       hasAnomalies: true,
-      message: 'Purge receipt with identity anomalies exceeded response limit; inspect purge-log.jsonl and macOS Trash.'
+      message: 'Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl.'
     }),
     text: async () => JSON.stringify({
       error: 'purge-receipt-exceeded-response-limit',
       batchId: 'prg-limit-42',
       hasAnomalies: true,
-      message: 'Purge receipt with identity anomalies exceeded response limit; inspect purge-log.jsonl and macOS Trash.'
+      message: 'Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl.'
     })
   }));
   const limitRes = await h.client.purgeArtifacts({ targets: [{ id: 'aa-0001', digest: 'digest-1' }], confirm: true });
@@ -822,11 +822,11 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
   assert.equal(h.client.artifacts.status, 'unavailable');
   assert.equal(h.client.artifacts.reason, 'purge-receipt-exceeded-response-limit');
   assert.equal(h.client.artifacts.inventory, null);
-  assert.match(artifactStatus(h.client.artifacts), /response size limit/i);
+  assert.match(artifactStatus(h.client.artifacts), /too long to show/i);
   assert.match(artifactStatus(h.client.artifacts), /purge-log\.jsonl/);
-  assert.doesNotMatch(artifactStatus(h.client.artifacts), /snapshot could not be updated/i);
+  assert.doesNotMatch(artifactStatus(h.client.artifacts), /scan results could not be updated/i);
   assert.match(purgeErrorMessage(limitRes), /purge-log\.jsonl/);
-  assert.doesNotMatch(purgeErrorMessage(limitRes), /unavailable in this server mode/i);
+  assert.doesNotMatch(purgeErrorMessage(limitRes), /cannot be moved to the Trash here/i);
 
   // 503 purge-receipt-exceeded-response-limit (hasAnomalies: false) MUST NOT
   // invent a fake post-move-identity-mismatch anomaly row.
@@ -838,13 +838,13 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
       error: 'purge-receipt-exceeded-response-limit',
       batchId: 'prg-limit-clean-7',
       hasAnomalies: false,
-      message: 'Purge completed, but the receipt exceeded response limit; inspect purge-log.jsonl and refresh.'
+      message: 'The move to the Trash finished, but its result was too long to show. See purge-log.jsonl, then refresh.'
     }),
     text: async () => JSON.stringify({
       error: 'purge-receipt-exceeded-response-limit',
       batchId: 'prg-limit-clean-7',
       hasAnomalies: false,
-      message: 'Purge completed, but the receipt exceeded response limit; inspect purge-log.jsonl and refresh.'
+      message: 'The move to the Trash finished, but its result was too long to show. See purge-log.jsonl, then refresh.'
     })
   }));
   const limitCleanRes = await h.client.purgeArtifacts({ targets: [{ id: 'aa-0001', digest: 'digest-1' }], confirm: true });
@@ -856,18 +856,18 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
   assert.match(limitCleanRes.purge?.summary || '', /purge-log\.jsonl/);
   assert.equal(h.client.artifacts.status, 'unavailable');
   assert.equal(h.client.artifacts.reason, 'purge-receipt-exceeded-response-limit');
-  assert.match(artifactStatus(h.client.artifacts), /response size limit/i);
+  assert.match(artifactStatus(h.client.artifacts), /too long to show/i);
   assert.match(artifactStatus(h.client.artifacts), /purge-log\.jsonl/);
-  assert.doesNotMatch(artifactStatus(h.client.artifacts), /snapshot could not be updated/i);
+  assert.doesNotMatch(artifactStatus(h.client.artifacts), /scan results could not be updated/i);
   const maskedByFailedScan = artifactStatus({
     ...h.client.artifacts,
     scan: { state: 'failed', finishedAt: '2026-11-22T15:00:00Z', error: 'scan-failed' }
   });
-  assert.match(maskedByFailedScan, /response size limit/i);
+  assert.match(maskedByFailedScan, /too long to show/i);
   assert.match(maskedByFailedScan, /purge-log\.jsonl/);
-  assert.doesNotMatch(maskedByFailedScan, /Last AID scan failed/i);
+  assert.doesNotMatch(maskedByFailedScan, /The last scan failed/i);
   assert.match(purgeErrorMessage(limitCleanRes), /purge-log\.jsonl/);
-  assert.doesNotMatch(purgeErrorMessage(limitCleanRes), /identity anomalies/i);
+  assert.doesNotMatch(purgeErrorMessage(limitCleanRes), /could not be verified/i);
 
   // 409 scan-running triggers background refresh.
   let getsAfterConflict = 0;
@@ -930,8 +930,8 @@ test('DashboardClient.fetchArtifactBundleMembers supports pagination, timeout al
   assert.deepEqual(classified.refused.map(r => r.id), ['aa-ref']);
   assert.deepEqual(classified.partial.map(r => r.id), ['aa-part']);
   assert.deepEqual(classified.moved.map(r => r.id), ['aa-ok']);
-  assert.match(purgeRefusalLabel('request-timeout'), /time limit/i);
-  assert.match(purgeRefusalLabel('batch-halted-after-anomaly'), /anomaly/i);
+  assert.match(purgeRefusalLabel('request-timeout'), /Time ran out/);
+  assert.match(purgeRefusalLabel('batch-halted-after-anomaly'), /stopped after an earlier item could not be verified/);
 
   // Verify paginated fetchArtifactBundleMembers sends offset/limit query params and validates pagination fields.
   const seenUrls = [];

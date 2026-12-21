@@ -20,15 +20,15 @@ export function scheduledProofMatches(proof, definition) {
 // label with its file. Two files that declare one label stay two records,
 // told apart by their filenames. Both strings are escaped for display.
 export function scheduledIdentity(proof) {
-  return { title: safe(proof.label), detail: `Definition file ${safe(proof.fileName)}` };
+  return { title: safe(proof.label), detail: `Job file ${safe(proof.fileName)}` };
 }
 
 // Why the service offers no name for a file, by its reason.
 export const SCHEDULED_TARGET_REASONS = Object.freeze({
-  unrepresentable: "its filename or declared label is outside the naming bounds",
-  "unsupported-source": "it is not a LaunchAgents definition of the current user",
+  unrepresentable: "its filename or job label is too long to be named",
+  "unsupported-source": "it is not in your ~/Library/LaunchAgents folder",
   "file-name-unknown": "its filename is unknown",
-  "not-parsed": "the file is not a readable job definition",
-  "label-unknown": "it declares no readable label",
-  ambiguous: "more than one record is reported for this file"
+  "not-parsed": "the file is not a readable job file",
+  "label-unknown": "it has no readable label",
+  ambiguous: "more than one entry is reported for this file"
 });

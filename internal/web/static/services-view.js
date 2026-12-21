@@ -3,7 +3,7 @@
 // row keyboard navigation.
 import { bundleMatches, searchableInventory } from "./artifacts-model.js";
 import {
-  SOURCE_NAMES, AVAILABILITY, isSourceDisabledInSettings, safe, unknown, timestamp, effectiveFreshness, freshnessLabel, coverageLabel,
+  SOURCE_NAMES, SOURCE_ICONS, AVAILABILITY, isSourceDisabledInSettings, safe, unknown, timestamp, effectiveFreshness, freshnessLabel, coverageLabel,
   sourceMessage, records, projectDerived,
   sourceTone, sourceTones, recordTone, observationKnown,
   projectStatus, containerStatus, listenerStatus, listenerGroupTone,
@@ -27,10 +27,6 @@ import {
   makeDetails, updateDetails, setEnabled, visible
 } from "./dom-helpers.js";
 
-const SOURCE_ICONS = {
-  native: "cpu", tailscale: "route", ddev: "folder", containers: "cube",
-  "launchd-definitions": "calendar", "launchd-runtime": "terminal", "launchd-disabled": "toggle"
-};
 const RECORD_ICONS = { "": "folder", "process-record": "cpu" };
 const VISIBLE_STATE = { session: "none", savedHidden: false, effective: "visible" };
 const PLOT_LINES = ".node-role, .node-value, .node-meta, .plot-hop > p, .plot-outcome, .plot-evidence li, .plot-limits";
@@ -51,27 +47,27 @@ export function definitionDetails(record, source, snapshot, context) {
   // they are configuration or history, not a current state. Issues are amber whatever they concern.
   const issues = record.ambiguous || record.raw.issues.length !== 0;
   return [
-    ["Definition file", literal(unknown(record.raw.fileName))], ["Classification", observed.classification],
-    ["Definition presence", toned(definitionPresence(record.raw, source, context), recordTone(record, snapshot, context))],
-    ["Disabled loading default", fields.disabled], ["Declared interval", fields.interval],
-    ["Declared calendar", literal(fields.calendar)], ["RunAtLoad", fields.runAtLoad], ["KeepAlive", fields.keepAlive],
-    ["Caller runtime", toned(observed.loaded, observed.status.tone)], ["Runtime PID", observed.runtimePID],
-    ["GUI override", toned(observed.override, observed.overrideTone)], ["Last reported exit", observed.lastExit],
-    ["Runtime evidence", observed.runtimeEvidence],
-    ["Runtime observed", observed.runtime.row ? timestamp(observed.runtime.row.observedAt, context.now) : "No observation"],
-    freshnessField("Runtime source", observed.runtime.source, context),
-    ["GUI override evidence", observed.overrideEvidence],
-    ["Override observed", observed.disabled.row ? timestamp(observed.disabled.row.observedAt, context.now) : "No observation"],
-    freshnessField("Override source", observed.disabled.source, context),
-    ["Effective enablement", fields.effectiveEnabled], ["Next execution", fields.nextRun],
-    ["Definition issues", issues ? toned(literal(definitionIssueLabels(record)), "attention") : literal(definitionIssueLabels(record))]
+    ["Job file", literal(unknown(record.raw.fileName))], ["File check", observed.classification],
+    ["File status", toned(definitionPresence(record.raw, source, context), recordTone(record, snapshot, context))],
+    ["Disabled in the job file", fields.disabled], ["Interval", fields.interval],
+    ["Calendar", literal(fields.calendar)], ["RunAtLoad", fields.runAtLoad], ["KeepAlive", fields.keepAlive],
+    ["Status", toned(observed.loaded, observed.status.tone)], ["Process ID", observed.runtimePID],
+    ["On/off state in macOS", toned(observed.override, observed.overrideTone)], ["Last exit code", observed.lastExit],
+    ["Status evidence", observed.runtimeEvidence],
+    ["Status read", observed.runtime.row ? timestamp(observed.runtime.row.observedAt, context.now) : "Not read"],
+    freshnessField("Status freshness", observed.runtime.source, context),
+    ["On/off evidence", observed.overrideEvidence],
+    ["On/off state read", observed.disabled.row ? timestamp(observed.disabled.row.observedAt, context.now) : "Not read"],
+    freshnessField("On/off freshness", observed.disabled.source, context),
+    ["Will macOS run it", fields.effectiveEnabled], ["Next run", fields.nextRun],
+    ["Problems in the job file", issues ? toned(literal(definitionIssueLabels(record)), "attention") : literal(definitionIssueLabels(record))]
   ];
 }
 
 // The source band's availability word, shared with the folded section headings.
 function availabilityLabel(source) {
   if (isSourceDisabledInSettings(source)) return "Disabled";
-  return source.availability === "ok" ? source.complete ? "Complete" : "Coverage unknown" : AVAILABILITY[source.availability];
+  return source.availability === "ok" ? source.complete ? "Complete" : "Completeness unknown" : AVAILABILITY[source.availability];
 }
 
 // A state pill with its shape mark.
@@ -132,8 +128,8 @@ function list(className = "") {
 function renderPlot(panel, plot, evidenceMarks) {
   const chain = list("plot-chain");
   chain.append(
-    plotNode("route", "Configured route", plot.route.value, plot.route.meta, plot.route.exposure === "public" ? exposureMark(plot.route.exposureText) : null),
-    plotHop("target", plot.targetHop), plotNode("target", "Configured target", plot.target.value, plot.target.meta));
+    plotNode("route", "Tailscale route", plot.route.value, plot.route.meta, plot.route.exposure === "public" ? exposureMark(plot.route.exposureText) : null),
+    plotHop("target", plot.targetHop), plotNode("target", "Target", plot.target.value, plot.target.meta));
   const lanes = list("plot-lanes");
   const addLane = (items, className = "plot-lane") => {
     const lane = create("li", "", className);
@@ -149,13 +145,13 @@ function renderPlot(panel, plot, evidenceMarks) {
     addLane(items);
   }
   if (plot.gap) {
-    const node = plotNode("gap", "No listener candidate", plot.gap.label, plot.gap.detail);
-    if (plot.gap.explanation !== null) node.append(create("p", `Recorded explanation: ${plot.gap.explanation}`, "node-meta"));
+    const node = plotNode("gap", "No matching listener", plot.gap.label, plot.gap.detail);
+    if (plot.gap.explanation !== null) node.append(create("p", `Explanation: ${plot.gap.explanation}`, "node-meta"));
     addLane([plotHop("gap", plot.gap.hop), node], "plot-lane gap");
   }
-  const closing = [create("p", `Outcome: ${plot.outcome.label} · Evidence state: ${plot.outcome.evidenceState}`, "plot-outcome")];
+  const closing = [create("p", `Outcome: ${plot.outcome.label} · Evidence: ${plot.outcome.evidenceState}`, "plot-outcome")];
   closing[0].dataset.mark = plot.tone;
-  if (plot.outcome.explanation !== null) closing.push(create("p", `Recorded explanation: ${plot.outcome.explanation}`, "plot-outcome"));
+  if (plot.outcome.explanation !== null) closing.push(create("p", `Explanation: ${plot.outcome.explanation}`, "plot-outcome"));
   const evidence = create("ul", "", "plot-evidence");
   evidence.setAttribute("role", "list");
   evidence.append(...plot.evidence.map((item, index) => {
@@ -347,7 +343,7 @@ export function mountServices(ui, {
       nodes.freshness.dataset.freshness = effectiveFreshness(source, context);
       text(nodes.coverage, coverageLabel(source));
       const disabled = snapshot.mode === "live" && id === "ddev" && source.availability === "unsupported";
-      const reason = disabled ? sourceMessage(source, snapshot.mode, "projects") : source.availability === "partial" ? "Some observations may be missing" : "";
+      const reason = disabled ? sourceMessage(source, snapshot.mode, "projects") : source.availability === "partial" ? "Some entries may be missing" : "";
       nodes.reason.hidden = !reason;
       text(nodes.reason, reason);
       let details = sourceDetails.get(id);
@@ -364,19 +360,19 @@ export function mountServices(ui, {
         ["Source ID", literal(source.id)],
         ["Availability", toned(AVAILABILITY[source.availability], tones.availability)],
         ["Freshness", toned(freshnessLabel(source, context), tones.freshness)],
-        ["API source state", safe(source.freshness)],
-        ["Coverage", toned(coverageLabel(source), tones.coverage)],
-        ["Reported scope", literal(safe(source.coverage))],
-        ["Observation", timestamp(source.observationTime, context.now)],
-        ["Source generation", literal(String(source.observationGeneration))],
+        ["Freshness code", safe(source.freshness)],
+        ["Completeness", toned(coverageLabel(source), tones.coverage)],
+        ["Scope code", literal(safe(source.coverage))],
+        ["Last reading", timestamp(source.observationTime, context.now)],
+        ["Reading number", literal(String(source.observationGeneration))],
         ["Last attempt", timestamp(source.lastAttempt, context.now)],
         ["Last success", timestamp(source.lastSuccess, context.now)],
-        ["Last duration", `${source.durationMillis} ms`],
-        ["Interval / TTL", `${source.intervalMillis} ms / ${source.ttlMillis} ms`],
-        ["Reported records", String(source.recordCount)],
+        ["Time taken", `${source.durationMillis} ms`],
+        ["Read every / stale after", `${source.intervalMillis} ms / ${source.ttlMillis} ms`],
+        ["Entries", String(source.recordCount)],
         ["Version", literal(unknown(source.version))],
         ["Executable", literal(unknown(source.executablePath))],
-        ["Resolved executable", literal(unknown(source.resolvedExecutablePath))],
+        ["Executable after links", literal(unknown(source.resolvedExecutablePath))],
         ["Diagnostics", literal(source.diagnostics.length ? source.diagnostics.map(d => `${safe(d.code)}: ${safe(d.message)}`).join("\n") : "None reported")]
       ]);
     }
@@ -407,12 +403,12 @@ export function mountServices(ui, {
     // The caption is hidden on a project row; the hint still sits after it.
     applyHint(row.caption.parentNode, row.caption, row, historySection.hintFor(record, "project", snapshot), TREND_WORDING.prefix);
     updateDetails(row.details, [
-      ["State evidence", projectDerived(record.raw) ? "Derived from registry and local engine" : "Source-reported state"],
+      ["State from", projectDerived(record.raw) ? "DDEV's project registry and the container engine" : "Reported by DDEV"],
       ["Directory", literal(record.address)],
-      ["URLs", literal(record.raw.urls.length ? record.raw.urls.map(safe).join("\n") : projectDerived(record.raw) ? "Not derived" : "None reported")],
-      ["Observed", timestamp(record.raw.observedAt, context.now)],
+      ["URLs", literal(record.raw.urls.length ? record.raw.urls.map(safe).join("\n") : projectDerived(record.raw) ? "Not read" : "None reported")],
+      ["Last seen", timestamp(record.raw.observedAt, context.now)],
       freshnessField("Freshness", source, context),
-      ["Limits", "Project state does not establish application health or native process ownership."]
+      ["Limits", "The DDEV state does not show whether the application works, or which process on this Mac belongs to it."]
     ]);
     disclosure(row, record.id, `${record.name} project details`, searching);
     row.element.classList.toggle("selected", getSelectedId() === record.id);
@@ -477,10 +473,10 @@ export function mountServices(ui, {
     applyHint(row.caption.parentNode, row.caption, row, historySection.hintFor(record, "container", snapshot), TREND_WORDING.prefix);
     updateDetails(row.details, [
       ["Reported names", literal(raw.names.length ? raw.names.map(safe).join("\n") : "Unknown")],
-      ["Reported state", toned(containerState(raw), status.state.tone)], ["Reported health status", toned(containerHealth(raw), status.health.tone)],
+      ["Reported state", toned(containerState(raw), status.state.tone)], ["Health reported by the engine", toned(containerHealth(raw), status.health.tone)],
       ["Port entries", literal(containerPortsMessage(raw, source, context))],
-      ["Observed", timestamp(raw.observedAt, context.now)], freshnessField("Freshness", source, context),
-      ["Limits", "AID has not tested application health or reachability. Publication does not establish Internet access or native process ownership."]
+      ["Last seen", timestamp(raw.observedAt, context.now)], freshnessField("Freshness", source, context),
+      ["Limits", "AID has not tested whether the application works or can be reached. A published port does not mean it is reachable from the Internet."]
     ]);
     disclosure(row, record.id, `${record.name} container details`, searching);
     row.element.classList.toggle("selected", getSelectedId() === record.id);
@@ -515,23 +511,23 @@ export function mountServices(ui, {
     const displayName = alias === null ? record.name : safe(alias);
     text(row.nameText, displayName);
     row.actualLabel.hidden = alias === null;
-    text(row.actualLabel, alias === null ? "" : `Declared label: ${unknown(record.raw.label)}`);
+    text(row.actualLabel, alias === null ? "" : `Job label: ${unknown(record.raw.label)}`);
     const observed = scheduledObservation(record.raw, snapshot, context);
     text(row.caption, `${observed.caption}${record.ambiguous ? " · Duplicate label" : ""}`);
     const dated = !definitionCurrent(record.raw, source, context);
-    text(row.directory, `${dated ? "Last declaration: " : ""}${definitionPresentation(record.raw).summary}`);
+    text(row.directory, `${dated ? "Last read: " : ""}${definitionPresentation(record.raw).summary}`);
     text(row.runtime.label, observed.status.label);
     row.runtime.element.dataset.tone = row.runtime.tone.dataset.tone = observed.status.tone;
     row.gui.element.hidden = observed.gui === null;
     text(row.gui.label, observed.gui?.label ?? "");
     if (observed.gui) row.gui.element.dataset.tone = row.gui.tone.dataset.tone = observed.gui.tone;
-    row.button.setAttribute("aria-label", `Evidence for ${displayName} definition`);
+    row.button.setAttribute("aria-label", `Evidence for ${displayName} job file`);
     updateDetails(row.details, [
       ...definitionDetails(record, source, snapshot, context),
-      ["Observed", timestamp(record.raw.observedAt, context.now)], freshnessField("Freshness", source, context),
-      ["Limits", "Caller runtime and GUI overrides are separate observations about a label. A matching name does not identify the loaded file. No purpose, health or ownership is inferred."]
+      ["Last seen", timestamp(record.raw.observedAt, context.now)], freshnessField("Freshness", source, context),
+      ["Limits", "The status and the on/off state belong to a job label. A matching label does not show which file macOS loaded, what the job is for or whether it works."]
     ]);
-    disclosure(row, record.id, `${displayName} definition details`, searching);
+    disclosure(row, record.id, `${displayName} job file details`, searching);
     row.element.classList.toggle("selected", getSelectedId() === record.id);
     return row;
   }
@@ -594,8 +590,8 @@ export function mountServices(ui, {
     row.element.dataset.named = group.named ? "saved" : "";
     row.reported.hidden = !group.named;
     text(row.reported, group.named ? `${PROCESS_REPORTED} ${group.reported} · ${PROCESS_NAMED}` : "");
-    const qualifier = effectiveFreshness(source, context) !== "fresh" ? ` · ${freshnessLabel(source, context)}` : source.complete && source.availability === "ok" ? "" : " · Partial source";
-    text(row.caption, `${group.confirmed ? `PID ${group.process.pid}` : "Identity unavailable"}${qualifier}`);
+    const qualifier = effectiveFreshness(source, context) !== "fresh" ? ` · ${freshnessLabel(source, context)}` : source.complete && source.availability === "ok" ? "" : " · Partial reading";
+    text(row.caption, `${group.confirmed ? `PID ${group.process.pid}` : "Process unknown"}${qualifier}`);
     text(row.directory, group.confirmed ? unknown(group.process.cwd, group.process.cwdReason) : "Working directory unknown");
     // The user's note annotates the program, not the observation, so freshness does not remove it.
     let last = row.caption;
@@ -615,7 +611,7 @@ export function mountServices(ui, {
     toneMark(row.count, listenerGroupTone(snapshot, context));
     text(row.ports, group.rows.map(record => `:${record.raw.port}`).join("  "));
     // Spoken labels keep the reported short label beside a saved name.
-    row.button.setAttribute("aria-label", `Evidence for ${unknown(group.label)}${group.confirmed ? `, PID ${group.process.pid}` : ", unconfirmed identity"}`);
+    row.button.setAttribute("aria-label", `Evidence for ${unknown(group.label)}${group.confirmed ? `, PID ${group.process.pid}` : ", unconfirmed process"}`);
     updateListeners(row.listenerContent, row.listeners, group.rows, snapshot, context, hints);
     row.sessionControl.hidden = !group.confirmed;
     const hidingState = group.confirmed ? visibility.states.get(group.id) : VISIBLE_STATE;
@@ -650,7 +646,7 @@ export function mountServices(ui, {
     if (!row) {
       const element = create("article", "", "trace-route");
       const chain = create("div", "", "trace-chain");
-      const stages = [makeStage("Configured route"), makeStage("Configured target"), makeStage("Observed listener"), makeStage("Process", false)];
+      const stages = [makeStage("Route"), makeStage("Target"), makeStage("Matching listener"), makeStage("Process", false)];
       stages[0].value.classList.add("route-name");
       // A named route leads with its name and says where the name comes from; the configured host, port and mount stay under it.
       const title = create("p", "", "route-title");
@@ -705,8 +701,8 @@ export function mountServices(ui, {
     text(row.label, result.label);
     row.button.setAttribute("aria-label", `Evidence for route ${naming.label}`);
     // A search opens no plot: the chain already shows the matched candidates.
-    disclosure(row, record.id, `Plot for route ${naming.label}`, false);
-    row.panel.setAttribute("aria-label", `Plot for route ${naming.label}`);
+    disclosure(row, record.id, `Diagram for route ${naming.label}`, false);
+    row.panel.setAttribute("aria-label", `Diagram for route ${naming.label}`);
     // Defer plot DOM construction while the plot panel stays closed; expanding or beforeprint flushes it.
     row.pendingPlot = { plot, snapshot, record, context };
     if (!row.panel.hidden) flushRoutePlot(row);
@@ -718,8 +714,8 @@ export function mountServices(ui, {
     row.stages[3].element.classList.toggle("process-gap", !hasCandidates);
     text(row.stages[2].value, result.label);
     text(row.stages[2].meta, result.gapDetail);
-    text(row.stages[3].value, "No process attributed");
-    text(row.stages[3].meta, "No compatible listener identity supplied");
+    text(row.stages[3].value, "Process unknown");
+    text(row.stages[3].meta, "No matching listener");
     const ids = new Set(result.candidates.map(candidate => candidate.id));
     for (const [id, item] of row.candidates) if (!ids.has(id)) { item.listener.element.remove(); item.process.element.remove(); row.candidates.delete(id); }
     const items = result.candidates.map((candidate, index) => {
@@ -736,7 +732,7 @@ export function mountServices(ui, {
         item = { listener: makeCandidate(), process: makeCandidate() };
         row.candidates.set(candidate.id, item);
       }
-      for (const stage of [item.listener, item.process]) { stage.label.hidden = !result.multiple; text(stage.label, `Candidate ${index + 1}`); }
+      for (const stage of [item.listener, item.process]) { stage.label.hidden = !result.multiple; text(stage.label, `Match ${index + 1}`); }
       // The plot's lanes read the same function for the listener. The row's process column is cut to last components;
       // the plot and the drawer keep the full label and path.
       const texts = candidateTexts(candidate, result.current, context);
@@ -785,7 +781,7 @@ export function mountServices(ui, {
     render(state);
     announce(control.action === "restore" ? "Process restored in the process list."
       : control.action === "show" ? showAnnouncement
-        : `Process hidden for this session.${query.trim() || revealHidden ? " Search and reveal keep matching hidden processes visible." : ""} Routes and evidence retain its listeners.`);
+        : `Process hidden for this session.${query.trim() || revealHidden ? " It stays visible while you search or show hidden processes." : ""} Routes and evidence still show it.`);
   }
 
   // What this page's own names edit did to a saved hidden choice.
@@ -912,17 +908,17 @@ export function mountServices(ui, {
     text(ui["fold-all"], foldAllLabel(folds));
     const knownCount = (id, value) => {
       const source = snapshot.sources.find(item => item.id === id);
-      if (!observationKnown(source)) return "Counts unknown until source is observed";
-      const prefix = context.uncertain ? "Last received: " : effectiveFreshness(source, context) !== "fresh" || source.availability !== "ok" || !source.complete ? "Last observed: " : "";
+      if (!observationKnown(source)) return "Counts appear after the first reading";
+      const prefix = context.uncertain ? "Last received: " : effectiveFreshness(source, context) !== "fresh" || source.availability !== "ok" || !source.complete ? "Last seen: " : "";
       return prefix + value;
     };
     text(ui["project-count"], knownCount("ddev", searching ? `${model.primary.length + model.stopped.length} of ${model.projects.length} projects` : `${model.activeCount} active / ${model.projects.length} total`));
-    text(ui["route-count"], knownCount("tailscale", searching ? `${model.routes.length} of ${model.allRoutes.length} routes` : `${model.allRoutes.length} configured ${model.allRoutes.length === 1 ? "route" : "routes"}`));
-    text(ui["container-count"], knownCount("containers", searching ? `${model.containers.length} of ${model.allContainers.length} containers` : `${model.allContainers.length} reported ${model.allContainers.length === 1 ? "container" : "containers"}`));
-    text(ui["definition-count"], knownCount("launchd-definitions", searching ? `${model.definitions.length} of ${model.allDefinitions.length} definitions` : `${model.allDefinitions.length} ${model.allDefinitions.length === 1 ? "definition" : "definitions"}`));
+    text(ui["route-count"], knownCount("tailscale", searching ? `${model.routes.length} of ${model.allRoutes.length} routes` : `${model.allRoutes.length} ${model.allRoutes.length === 1 ? "route" : "routes"}`));
+    text(ui["container-count"], knownCount("containers", searching ? `${model.containers.length} of ${model.allContainers.length} containers` : `${model.allContainers.length} ${model.allContainers.length === 1 ? "container" : "containers"}`));
+    text(ui["definition-count"], knownCount("launchd-definitions", searching ? `${model.definitions.length} of ${model.allDefinitions.length} job files` : `${model.allDefinitions.length} ${model.allDefinitions.length === 1 ? "job file" : "job files"}`));
     const confirmed = model.allGroups.filter(group => group.confirmed).length;
     const unconfirmed = model.allGroups.length - confirmed;
-    text(ui["process-count"], knownCount("native", searching ? `${model.processGroups.length} of ${model.allGroups.length} groups` : `${confirmed} processes / ${model.listenerCount} listeners${unconfirmed ? ` / ${unconfirmed} unconfirmed` : ""}${hiddenCountSuffix(hiding, visibility.suppressedGroups.length)}`));
+    text(ui["process-count"], knownCount("native", searching ? `${model.processGroups.length} of ${model.allGroups.length} groups` : `${confirmed} ${confirmed === 1 ? "process" : "processes"} · ${model.listenerCount} ${model.listenerCount === 1 ? "listener" : "listeners"}${unconfirmed ? ` · ${unconfirmed} unconfirmed` : ""}${hiddenCountSuffix(hiding, visibility.suppressedGroups.length)}`));
     ui["process-hiding"].hidden = visibility.counts.total === 0;
     text(ui["hidden-process-count"], hidingStripText(hiding, visibility.counts));
     // Hidden counts are the user's choices and stay neutral; only the pause, which follows the native source, is amber.
@@ -946,9 +942,9 @@ export function mountServices(ui, {
     const descriptions = [];
     if (view === "overview" || view === "projects") descriptions.push(`${model.primary.length + model.stopped.length} projects`);
     if (view === "overview" || view === "routes") descriptions.push(`${model.routes.length} forwards`);
-    if (view === "overview" || view === "processes") descriptions.push(`${visibility.visibleGroups.length} process groups${hiddenSearchSuffix(hiding, visibility.suppressedGroups.length)}`);
+    if (view === "overview" || view === "processes") descriptions.push(`${visibility.visibleGroups.length} processes${hiddenSearchSuffix(hiding, visibility.suppressedGroups.length)}`);
     if (view === "overview" || view === "containers") descriptions.push(`${model.containers.length} containers`);
-    if (view === "overview" || view === "scheduled") descriptions.push(`${model.definitions.length} definitions`);
+    if (view === "overview" || view === "scheduled") descriptions.push(`${model.definitions.length} scheduled job ${model.definitions.length === 1 ? "file" : "files"}`);
     text(ui["search-summary"], `${searching ? "Search results: " : "Showing "}${descriptions.join(", ")}.`);
   }
 
@@ -973,7 +969,7 @@ export function mountServices(ui, {
   function applyFolds(next) {
     folds = next;
     const saved = writeFolds(foldStorage, folds);
-    text(ui["fold-notice"], saved ? "" : "Folds apply to this page. This choice could not be saved.");
+    text(ui["fold-notice"], saved ? "" : "This browser could not save which sections are collapsed. The choice applies to this page only.");
     ui["fold-notice"].hidden = saved;
     render(getState());
   }

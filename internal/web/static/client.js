@@ -1,8 +1,8 @@
-import { confirmsSourceTargets, sourceOutcome, sourceReady, sourceTargets, validSourceRequest, validateSourceApply, validateSourcePreview } from "./setup-source-model.js";
 import { validateArtifacts } from "./artifacts-model.js";
-import { SETUP_OPERATIONS, confirmsOperation, editable, exact, id, setupOutcome, validRelativePath, validateOperationAnswer, validateOrganization, validateRuntime, validateSetup } from "./setup-model.js";
+import { SETUP_OPERATIONS, confirmsOperation, editable, exact, id, setupOutcome, validRelativePath, validateOperationAnswer, validateOrganization, validateRuntime, validateSetup, validateSurvey } from "./setup-model.js";
 import { DataError, validateHistory, validateSnapshot } from "./model.js";
 import { confirmsEdit, nameWriteOutcome, validateNames, validateNamesEdit } from "./names-model.js";
+import { browserSessionKeys } from "./session-key.js";
 import { CONTROLS_LIMIT, CONTROLS_PATH, ControlsDataError, controlAction, validateControls } from "./work-local.js";
 import {
   DIRECTORY_LIMIT, PRESENTATION_LIMIT, PREFERENCES_LIMIT, THUMBNAIL_LIMIT, THUMBNAIL_NAME, THUMBNAIL_TYPES, WorkDataError, preferencesSaveOutcome, samePreferences, validatePreferencesEnvelope,
@@ -15,7 +15,7 @@ import {
   ARTIFACTS_CONFIG_LIMIT, ArtifactsConfigDataError, artifactsConfigSaveOutcome, validateArtifactsConfigEnvelope
 } from "./artifacts-config-model.js";
 
-const RETAINED = "Showing the last received snapshot; current observations unknown.";
+const RETAINED = "Showing the last data received; the current state is unknown.";
 const TOKEN_KEY = "aid.debug.tab-token";
 const SESSION_KEY = "aid.session.key";
 // Retained history: the size of a full page, the bound of the held view, the
@@ -27,9 +27,9 @@ const HISTORY_POLLS = 6;
 const ARTIFACTS_SEARCH_COOLDOWN_MS = 5000;
 const UTF8 = new TextEncoder();
 const HISTORY_NOTICES = {
-  schema: "Retained history format changed; reload this page",
-  identity: "Retained history is from another host or mode; showing the last accepted entries",
-  regression: "Retained history sequence went backwards; showing the last accepted entries"
+  schema: "AID was updated; reload this page to see saved history",
+  identity: "Saved history belongs to another AID installation; showing the last entries received",
+  regression: "Saved history was older than the entries shown; showing the last entries received"
 };
 
 // The held view is merged by sequence, holds nothing below retainedFrom and
@@ -56,9 +56,9 @@ export class RequestError extends Error {
 export function errorMessage(error, login = false) {
   if (error?.code === "unauthorized") return login ? "Token not accepted" : "Session ended. Log in again";
   if (error?.code === "authority") return "Open the exact URL printed when AID started";
-  if (error?.code === "schema") return "Dashboard was updated; reload this page";
-  if (error?.code === "network") return "Dashboard not reachable";
-  return "Could not read dashboard data";
+  if (error?.code === "schema") return "AID was updated. Reload this page";
+  if (error?.code === "network") return "AID is not reachable";
+  return "AID's data could not be read";
 }
 
 // Single-flight request slot owning one AbortController, one timeout timer,
@@ -120,10 +120,6 @@ class RequestSlot {
 export class DashboardClient {
   #setupRequests = new Set();
   #setupWrite = false;
-  #sourceTurn = 0;
-  #sourcePreview = null;
-  #sourceSetup = null;
-  #sourceRuntime = null;
   #setupEditable = { setup: false, organization: false };
   #setupExternalDirectory = null;
   #setupCandidates = new Map();
@@ -149,6 +145,7 @@ export class DashboardClient {
   #cookieAuth = false;
   #sessionKey = "";
   #cookieProbe = null;
+  #renewal = null;
   #loggingOut = false;
   #epoch = 0;
   #session = 0;
@@ -181,9 +178,10 @@ export class DashboardClient {
   #artifactsConfigWriteDone = null;
   #artifactsConfigReadSeq = 0;
 
-  constructor({ fetch: fetcher, wall, monotonic, visible, setTimer, clearTimer, change, clear, loginComplete, sessionStorage = () => null, allowCookieRestore = false }) {
+  constructor({ fetch: fetcher, wall, monotonic, visible, setTimer, clearTimer, change, clear, loginComplete, sessionStorage = () => null, allowCookieRestore = false, sessionKeys = browserSessionKeys() }) {
     this.sessionStorage = sessionStorage;
     this.allowCookieRestore = allowCookieRestore;
+    this.sessionKeys = sessionKeys;
     this.storageNotice = "";
     this.fetcher = fetcher;
     this.wall = wall;
@@ -231,7 +229,25 @@ export class DashboardClient {
   // Shared authenticated same-origin fetch transport. Keeps bearer tokens
   // inside this class (credentials: "omit") and binds cookie sessions to this
   // origin with X-AID-Session + credentials: "same-origin".
-  #fetch(path, { method = "GET", body, signal } = {}) {
+  //
+  // A request key ends when AID restarts. The server refuses it before it reads
+  // the request, so a 401 did nothing and the same request may be sent once
+  // more with a renewed key.
+  async #fetch(path, options = {}) {
+    const session = this.#session;
+    const sentKey = this.#sessionKey;
+    const response = await this.#send(path, options);
+    if (response.status !== 401 || !this.#cookieAuth || session !== this.#session || options.signal?.aborted) return response;
+    if (sentKey === this.#sessionKey) {
+      const { outcome, sessionKey } = await this.#renewSession();
+      if (session !== this.#session) return response;
+      if (outcome === "failed") throw new RequestError("network");
+      if (outcome !== "renewed") return response;
+      this.#adoptSessionKey(sessionKey);
+    }
+    return this.#send(path, options);
+  }
+  #send(path, { method = "GET", body, signal } = {}) {
     const hasBody = body !== undefined;
     const headers = {};
     if (this.#cookieAuth) headers["X-AID-Session"] = this.#sessionKey;
@@ -278,9 +294,11 @@ export class DashboardClient {
     }
   }
 
-  // A refused credential on any authenticated route ends the session and forgets saved copies.
+  // A refused credential on any authenticated route ends the session and forgets saved copies. The private page is
+  // cleared at once and nothing is revoked: the server has already refused, and a passing refusal must not end a
+  // sign-in that a reload could still resume.
   #refused() {
-    this.logout({ message: errorMessage(new RequestError("unauthorized")), focus: true, announce: true });
+    this.logout({ message: errorMessage(new RequestError("unauthorized")), focus: true, announce: true, revokeCookie: false });
     this.loginComplete(false);
   }
 
@@ -365,9 +383,9 @@ export class DashboardClient {
         if (epoch !== this.#epoch || generation !== this.#artifactsGeneration || !this.#artifactsSlot.isCurrent(ctrl)) return;
         if (search) this.#artifactsSearchFailedAt = this.monotonic();
         this.#cancelArtifacts();
-        this.artifactsError = scan ? "Scan request timed out. Refresh to check its state." : "Inventory request timed out. Refresh to try again.";
+        this.artifactsError = scan ? "Scan request timed out. Refresh to check its state." : "Loading the scan results timed out. Refresh to try again.";
         if (!scan && this.artifacts?.scan.state === "running") {
-          this.artifactsError = background ? "Scan status timed out. Checking again." : "Inventory timed out. Checking scan status again.";
+          this.artifactsError = background ? "Scan status timed out. Checking again." : "Loading the scan results timed out. Checking the scan status again.";
           this.#scheduleArtifactPoll();
         }
         this.#notifyArtifacts();
@@ -409,11 +427,11 @@ export class DashboardClient {
       if (!current()) return;
       if (search) this.#artifactsSearchFailedAt = this.monotonic();
       this.artifactsError = error?.code === "scan-unavailable"
-        ? "AID refused the scan. Refresh the inventory to check the scanner and saved folders."
+        ? "AID refused the scan. Refresh the results, then check your scan folders in Settings."
         : error?.code === "invalid-project"
-          ? "AID refused the project scan because that project path is outside configured roots."
+          ? "AID refused to scan this project, because it is outside your scan folders."
           : scan ? "Scan could not be confirmed. Refresh to check its state."
-            : "Could not refresh inventory. Any inventory shown is the last received.";
+            : "The scan results could not be refreshed. Any results shown are the last ones received.";
     }
     if (!current()) return;
     this.#cancelArtifacts(); this.#notifyArtifacts();
@@ -596,16 +614,16 @@ export class DashboardClient {
             || (typeof answer.headers?.get === "function" ? (answer.headers.get("X-AID-Purge-Batch-ID") || "") : "");
           const hasAnomalies = answer.data?.hasAnomalies === true;
           const defaultMsg = hasAnomalies
-            ? "Purge receipt with identity anomalies exceeded response limit; inspect purge-log.jsonl and macOS Trash."
-            : "Purge completed, but the receipt exceeded response limit; inspect purge-log.jsonl and refresh.";
+            ? "Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl."
+            : "The move to the Trash finished, but its result was too long to show. See purge-log.jsonl, then refresh.";
           const msg = (typeof answer.data?.message === "string" && answer.data.message) ? answer.data.message : defaultMsg;
           const summary = hasAnomalies
             ? (batchId
-              ? `Purge batch ${batchId} had identity anomalies, but the receipt exceeded the response limit. Inspect purge-log.jsonl and macOS Trash, then rescan.`
-              : "Purge had identity anomalies, but the receipt exceeded the response limit. Inspect purge-log.jsonl and macOS Trash, then rescan.")
+              ? `In batch ${batchId}, some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl, then rescan.`
+              : "Some moved items could not be verified, and the result was too long to show. Check the Trash and purge-log.jsonl, then rescan.")
             : (batchId
-              ? `Purge batch ${batchId} completed, but the receipt exceeded the response limit. Inspect purge-log.jsonl and refresh.`
-              : "Purge completed, but the receipt exceeded the response limit. Inspect purge-log.jsonl and refresh.");
+              ? `Batch ${batchId} finished, but its result was too long to show. See purge-log.jsonl, then refresh.`
+              : "The move to the Trash finished, but its result was too long to show. See purge-log.jsonl, then refresh.");
           partialPurge = {
             schema: "aid.artifacts-purge-result/v1",
             error: code,
@@ -619,7 +637,7 @@ export class DashboardClient {
             results: hasAnomalies
               ? [{
                 id: batchId || "purge-batch",
-                path: batchId ? `Batch ${batchId}` : "Purge batch",
+                path: batchId ? `Batch ${batchId}` : "The batch",
                 outcome: "refused",
                 errorCode: "post-move-identity-mismatch",
                 message: msg,
@@ -776,7 +794,6 @@ export class DashboardClient {
     this.#setupWrite = false;
     this.#setupEditable = { setup: false, organization: false };
     this.#setupExternalDirectory = null;
-    this.discardSourcePreview(); this.#sourceSetup = this.#sourceRuntime = null;
     this.#setupCandidates.clear(); this.#setupIdentity = this.#setupRuntimeIdentity = null;
     this.#cancelWorkRefresh();
     this.#workSlot.cancel();
@@ -812,16 +829,19 @@ export class DashboardClient {
 
   // Fixed setup/organization routes only. Answers and drafts live in the Work
   // host, never in browser storage. A logout ends even a fetcher that ignores abort.
-  async #privateWork(path, body, validate, member, { limit = 3 * 1024 * 1024, timeout = 10000, source = false } = {}) {
+  async #privateWork(path, body, validate, member, { limit = 3 * 1024 * 1024, timeout = 10000, signal = null } = {}) {
     if (!this.active) return null;
     const session = this.#session, request = new AbortController();
     this.#setupRequests.add(request);
     let expired = false;
     const aborted = new Promise(resolve => request.signal.addEventListener("abort", () => resolve(null), { once: true }));
     const timer = this.setTimer(() => { expired = true; request.abort(); }, timeout);
+    const cancel = () => request.abort();
+    if (signal?.aborted) cancel(); else signal?.addEventListener("abort", cancel, { once: true });
     const sending = this.#requestStatusJSON(path, { method: body === undefined ? "GET" : "POST", body, signal: request.signal, maxBytes: limit, byteLength: true });
     const answer = await Promise.race([sending, aborted]);
     this.clearTimer(timer);
+    signal?.removeEventListener("abort", cancel);
     this.#setupRequests.delete(request);
     if (session !== this.#session || !this.active) return null;
     if (answer?.status === 401) { this.#refused(); return null; }
@@ -832,16 +852,14 @@ export class DashboardClient {
         if (member === "setup") {
           this.#setupExternalDirectory = envelope.setup?.provider.applied.mode === "external" ? envelope.setup.provider.applied.catalogueDirectory : null;
           const identity = JSON.stringify([envelope.setup?.workspace.root, envelope.setup?.provider]);
-          if (identity !== this.#setupIdentity) { this.#setupCandidates.clear(); this.discardSourcePreview(); }
-          this.#sourceSetup = envelope;
+          if (identity !== this.#setupIdentity) this.#setupCandidates.clear();
           this.#setupIdentity = identity;
         }
         return { outcome: "saved", envelope };
       } catch { /* A malformed success confirms nothing. */ }
     }
     if (member) this.#setupEditable[member] = false;
-    if (member === "setup") { this.#sourceSetup = null; this.discardSourcePreview(); }
-    return { outcome: body === undefined ? "unread" : (source ? sourceOutcome : setupOutcome)(answer?.status, answer?.data?.error), code: answer?.data?.error ?? (expired ? "timeout" : "network") };
+    return { outcome: body === undefined ? "unread" : setupOutcome(answer?.status, answer?.data?.error), code: answer?.data?.error ?? (expired ? "timeout" : "network") };
   }
   async readSetup() {
     const result = await this.#privateWork("/api/v1/setup", undefined, validateSetup, "setup");
@@ -855,44 +873,17 @@ export class DashboardClient {
     const result = await this.#privateWork("/api/v1/setup/runtime", undefined, validateRuntime, null, { limit: 8192, timeout: 2000 });
     if (!result) return null;
     const identity = JSON.stringify(result.envelope ?? null);
-    if (identity !== this.#setupRuntimeIdentity) { this.#setupCandidates.clear(); this.discardSourcePreview(); }
-    this.#sourceRuntime = result.envelope ?? null;
+    if (identity !== this.#setupRuntimeIdentity) this.#setupCandidates.clear();
     this.#setupRuntimeIdentity = identity;
     return result.envelope ?? { problem: "unread" };
   }
-  discardSourcePreview() { this.#sourceTurn++; this.#sourcePreview = null; }
-  async previewSource(body) {
-    if (!this.active) return { outcome: "cancelled" };
-    if (this.#setupWrite) return { outcome: "busy" };
-    this.discardSourcePreview();
-    if (!validSourceRequest(body) || !sourceReady(this.#sourceSetup, this.#sourceRuntime)
-      || body.rootId !== this.#sourceSetup.setup.workspace.root.rootId || this.#setupCandidates.get(body.candidateId)?.rootId !== body.rootId) return { outcome: "refused" };
-    const turn = this.#sourceTurn, session = this.#session, mode = this.#sourceRuntime.mode, expected = sourceTargets(body);
-    this.#setupWrite = true;
-    const result = await this.#privateWork("/api/v1/setup/source/preview", body, validateSourcePreview, null, { limit: 2 * 1024 * 1024, source: true });
-    if (session === this.#session) this.#setupWrite = false;
-    if (!result || turn !== this.#sourceTurn) return { outcome: "cancelled" };
-    if (result.outcome !== "saved") return result;
-    const preview = result.envelope;
-    if (!confirmsSourceTargets(preview, expected, "files") || preview.applyAllowed !== (mode === "bundled") || Date.parse(preview.expiresAt) <= Date.now()) return { outcome: "unknown" };
-    this.#sourcePreview = { preview, expected, turn };
-    return { outcome: "previewed", preview };
-  }
-  async applySource(previewId) {
-    if (!this.active) return { outcome: "cancelled" };
-    if (this.#setupWrite) return { outcome: "busy" };
-    const held = this.#sourcePreview;
-    if (!held || held.preview.previewId !== previewId || !held.preview.applyAllowed || !sourceReady(this.#sourceSetup, this.#sourceRuntime)
-      || this.#sourceRuntime.mode !== "bundled") return { outcome: "refused" };
-    this.#sourcePreview = null; // Consume before dispatch, including timeout and response loss.
-    if (Date.parse(held.preview.expiresAt) <= Date.now()) return { outcome: "expired" };
-    const session = this.#session;
-    this.#setupWrite = true;
-    const result = await this.#privateWork("/api/v1/setup/source/apply", { previewId }, validateSourceApply, null, { limit: 16384, source: true });
-    if (session === this.#session) this.#setupWrite = false;
-    if (!result) return { outcome: "cancelled" };
-    if (result.outcome !== "saved") return result;
-    return confirmsSourceTargets(result.envelope, held.expected, "results") ? { outcome: "applied", answer: result.envelope } : { outcome: "unknown" };
+  // Counts the Git repositories below one suggested folder. It is a read beside
+  // the setup operations, so it never holds one up; null means it was cancelled.
+  async surveySuggestion(path, { signal } = {}) {
+    if (signal?.aborted) return null;
+    const result = await this.#privateWork("/api/v1/setup/root/survey", { path }, value => validateSurvey(value, path), null, { limit: 8192, timeout: 5000, signal });
+    if (!result || signal?.aborted) return null;
+    return result.outcome === "saved" ? result.envelope : { problem: result.code === "survey-busy" ? "busy" : "unread" };
   }
   async setupOperation(operation, body) {
     const spec = SETUP_OPERATIONS[operation];
@@ -1363,6 +1354,85 @@ export class DashboardClient {
     try { this.sessionStorage()?.removeItem(SESSION_KEY); }
     catch { /* Best-effort clear of origin-scoped session key. */ }
   }
+  // Proves this browser's earlier sign-in with its stored signing key and
+  // returns a new request key. "refused" means the sign-in has ended or this
+  // browser holds no key, "unavailable" that the key could not be read, and
+  // "failed" that the genuine AID could not be asked. Concurrent callers share
+  // one attempt, and the end of the session cancels it.
+  #renewSession() {
+    if (!this.#renewal) {
+      const controller = new AbortController();
+      const renewal = { controller, outcome: null };
+      renewal.outcome = this.#proveSession(controller).finally(() => {
+        if (this.#renewal === renewal) this.#renewal = null;
+      });
+      this.#renewal = renewal;
+    }
+    return this.#renewal.outcome;
+  }
+  #cancelRenewal() {
+    const renewal = this.#renewal;
+    this.#renewal = null;
+    renewal?.controller.abort();
+  }
+  async #proveSession(controller) {
+    const ended = outcome => ({ outcome, sessionKey: "" });
+    const timer = this.setTimer(() => controller.abort(), 4000);
+    const stopped = new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(new RequestError("network")), { once: true }));
+    const post = async (path, body) => {
+      const response = await this.fetcher(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store"
+      });
+      if (response.status === 401) return null;
+      if (!response.ok) throw new RequestError("http");
+      return this.#parseBody(response);
+    };
+    const prove = async () => {
+      let attempt;
+      try { attempt = await this.sessionKeys.load(); }
+      catch { return ended("unavailable"); }
+      if (!attempt) return ended("refused");
+      const issued = await post("/api/v1/auth/challenge", { nonce: attempt.nonce });
+      if (!issued) return ended("refused");
+      const signature = await attempt.answer(issued.challenge, issued.proof);
+      // Not the AID that this browser signed in to: nothing is signed for it.
+      if (!signature) return ended("failed");
+      const resumed = await post("/api/v1/auth/resume", { challenge: issued.challenge, signature });
+      if (!resumed) return ended("refused");
+      if (typeof resumed.sessionKey !== "string" || !resumed.sessionKey) throw new RequestError("invalid");
+      return { outcome: "renewed", sessionKey: resumed.sessionKey };
+    };
+    try { return await Promise.race([prove(), stopped]); }
+    catch { return ended("failed"); }
+    finally { this.clearTimer(timer); }
+  }
+  // Only the holder of the running session calls this, never the attempt itself.
+  #adoptSessionKey(sessionKey) {
+    this.#sessionKey = sessionKey;
+    this.#saveSessionKey(sessionKey);
+  }
+  #saveSessionKey(sessionKey) {
+    try { this.sessionStorage()?.setItem(SESSION_KEY, sessionKey); }
+    catch { /* Session still works in page memory even if tab storage is blocked. */ }
+  }
+  #forgetSigningKey() {
+    this.sessionKeys.forget().catch(() => { /* The server session is revoked, so a leftover key opens nothing. */ });
+  }
+  // Whether this browser may hold a sign-in that the next reload would resume.
+  // Storage that fails or does not answer counts as yes.
+  async #mayHoldSignIn() {
+    let timer;
+    const unanswered = new Promise(resolve => { timer = this.setTimer(() => resolve(true), 1000); });
+    try { return await Promise.race([this.sessionKeys.load().then(Boolean), unanswered]); }
+    catch { return true; }
+    finally { this.clearTimer(timer); }
+  }
   #cancelCookieProbe() {
     if (this.#cookieProbe !== null) {
       const controller = this.#cookieProbe;
@@ -1400,10 +1470,13 @@ export class DashboardClient {
     try {
       let sessionKey = claimSecret ? null : savedSessionKey;
       if (claimSecret) {
+        // The server enrolls this browser only with a key it has already stored.
+        const signingKey = await this.sessionKeys.create().catch(() => null);
+        if (!current()) return;
         const claimResp = await this.fetcher("/api/v1/auth/claim", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ claim: claimSecret }),
+          body: JSON.stringify({ claim: claimSecret, ...(signingKey ? { publicKey: signingKey.publicKey } : {}) }),
           signal: controller.signal,
           credentials: "same-origin",
           redirect: "error",
@@ -1413,11 +1486,16 @@ export class DashboardClient {
         const claimData = await this.#parseBody(claimResp);
         if (!current() || typeof claimData?.sessionKey !== "string" || !claimData.sessionKey) return;
         sessionKey = claimData.sessionKey;
-        try { this.sessionStorage()?.setItem(SESSION_KEY, sessionKey); }
-        catch { /* Session still works in page memory even if tab storage is blocked. */ }
+        let kept = false;
+        try {
+          await signingKey?.keep(claimData.serverKey);
+          kept = Boolean(signingKey);
+        } catch { /* Reported below; the sign-in itself stands. */ }
+        if (!current()) return;
+        this.#saveSessionKey(sessionKey);
+        if (!kept) this.storageNotice = "This browser could not save your sign-in. Run `aid open` again after AID restarts, or after 24 hours.";
       }
-      if (!sessionKey) return;
-      const response = await this.fetcher("/api/v1/snapshot", {
+      const probe = () => this.fetcher("/api/v1/snapshot", {
         method: "GET",
         headers: { "X-AID-Session": sessionKey },
         signal: controller.signal,
@@ -1425,7 +1503,19 @@ export class DashboardClient {
         redirect: "error",
         cache: "no-store"
       });
+      let response = sessionKey ? await probe() : null;
       if (!current()) return;
+      // A new tab has no request key, and one from before a restart has ended.
+      if (!claimSecret && (!response || response.status === 401)) {
+        ({ sessionKey } = await this.#renewSession());
+        if (!current()) return;
+        if (sessionKey) {
+          this.#saveSessionKey(sessionKey);
+          response = await probe();
+        }
+        if (!current()) return;
+      }
+      if (!response) return;
       if (response.status === 401) {
         this.#forgetSessionKey();
         return;
@@ -1446,6 +1536,8 @@ export class DashboardClient {
       this.uncertain = false;
       this.message = "";
       this.error = "";
+      // From here on this tab has no use for the permanent token. Kept, it would win over the cookie on the next reload.
+      this.#forgetSavedToken();
       this.#notify(false);
       this.loginComplete(true);
       void this.#refreshHistory(false);
@@ -1464,47 +1556,78 @@ export class DashboardClient {
     this.#reset({ message: "", focus: false, announce: false });
   }
   logout(options = {}) {
-    const revokeCookie = this.#cookieAuth && options.revokeCookie !== false;
-    if (revokeCookie) {
-      return this.#logoutCookie(options);
+    // A token sign-in is revoked like a cookie one: this browser may be signed in as well, and the next reload would
+    // silently resume that.
+    if (options.revokeCookie !== false && (this.#cookieAuth || (this.active && this.allowCookieRestore))) {
+      return this.#logoutServer(options);
     }
+    this.#logoutPage(options);
+  }
+  #logoutPage(options) {
     this.storageNotice = "";
     this.#forgetSavedToken();
     this.#forgetSessionKey();
     this.#reset({ forget: true, ...options });
   }
-  async #logoutCookie(options = {}) {
+  // Ends the sign-in on the server before the page reports it. Until that is confirmed the page stays as it is, says
+  // so, and Log out can be tried again.
+  async #logoutServer(options = {}) {
     if (this.#loggingOut) return false;
     this.#loggingOut = true;
-    const sessionKey = this.#sessionKey;
-    const controller = new AbortController();
-    const timer = this.setTimer(() => controller.abort(), 4000);
+    const session = this.#session;
+    let timer = null;
     try {
-      const response = await this.fetcher("/api/v1/auth/logout", {
+      if (!this.#cookieAuth && !await this.#mayHoldSignIn()) {
+        if (session !== this.#session) return false;
+        this.#logoutPage(options);
+        return true;
+      }
+      if (session !== this.#session) return false;
+      const controller = new AbortController();
+      timer = this.setTimer(() => controller.abort(), 4000);
+      const revoke = () => this.fetcher("/api/v1/auth/logout", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-AID-Session": sessionKey },
+        headers: {
+          "Content-Type": "application/json",
+          ...(this.#cookieAuth ? { "X-AID-Session": this.#sessionKey } : { Authorization: `Bearer ${this.#token}` })
+        },
         body: "{}",
         signal: controller.signal,
         credentials: "same-origin",
         redirect: "error",
         cache: "no-store"
       });
-      if (!response.ok && response.status !== 401) {
-        this.storageNotice = "Could not revoke the server session. Check that AID is reachable and try Log out again.";
-        this.#notify();
-        return false;
+      let response = await revoke();
+      // After a restart the old request key is refused while the sign-in itself
+      // still stands, so prove it again and revoke that. A refused token was
+      // replaced, which ended every sign-in.
+      if (response.status === 401 && this.#cookieAuth) {
+        const { outcome, sessionKey } = await this.#renewSession();
+        // A refusal or a reset from another request ended this page meanwhile.
+        if (session !== this.#session) return false;
+        if (outcome === "failed" || outcome === "unavailable") throw new RequestError("network");
+        if (outcome === "renewed") {
+          this.#adoptSessionKey(sessionKey);
+          response = await revoke();
+        }
       }
-      this.storageNotice = "";
-      this.#forgetSavedToken();
-      this.#forgetSessionKey();
-      this.#reset({ forget: true, ...options });
+      // Only the session of this browser's current cookie owns the stored key. An older tab leaves a newer sign-in alone.
+      let cookieRevoked = false;
+      if (response.ok) {
+        try { cookieRevoked = (await this.#parseBody(response))?.cookieRevoked === true; } catch { /* The status is the answer. */ }
+      }
+      if (cookieRevoked) this.#forgetSigningKey();
+      if (session !== this.#session) return response.ok;
+      if (!response.ok && response.status !== 401) throw new RequestError("http");
+      this.#logoutPage(options);
       return true;
     } catch {
-      this.storageNotice = "Could not revoke the server session. Check that AID is reachable and try Log out again.";
+      if (session !== this.#session) return false;
+      this.storageNotice = "Could not revoke the server session. This browser may still be signed in. Check that AID is reachable and try Log out again, or run `aid open --revoke-all`.";
       this.#notify();
       return false;
     } finally {
-      this.clearTimer(timer);
+      if (timer !== null) this.clearTimer(timer);
       this.#loggingOut = false;
     }
   }
@@ -1512,6 +1635,7 @@ export class DashboardClient {
     this.#epoch++;
     this.#session++;
     this.#cancelCookieProbe();
+    this.#cancelRenewal();
     this.#stopPoll();
     this.#cancelSnapshot();
     this.#clearHistory();
@@ -1536,6 +1660,7 @@ export class DashboardClient {
   async login(candidate, { remember = false, restoring = false } = {}) {
     if (this.busy || this.active) return;
     this.#cancelCookieProbe();
+    this.#cancelRenewal();
     this.storageNotice = "";
     if (!restoring) this.#forgetSavedToken();
     this.#cookieAuth = false;
@@ -1550,7 +1675,7 @@ export class DashboardClient {
     candidate = "";
     this.#pollFailures = 0;
     if (!/^[A-Za-z0-9_-]+$/.test(this.#token)) {
-      this.logout({ message: "Token not accepted", focus: true, announce: true });
+      this.logout({ message: "Token not accepted", focus: true, announce: true, revokeCookie: false });
       this.loginComplete(false);
       return;
     }
@@ -1824,7 +1949,7 @@ export class DashboardClient {
       if (failureHandled) return;
       failureHandled = true;
       this.#pollFailures++;
-      if (this.#pollFailures >= 12) this.logout({ message: "Dashboard connection ended after repeated refresh failures. Log in again", focus: true, announce: true, forget: false, revokeCookie: false });
+      if (this.#pollFailures >= 12) this.logout({ message: "The connection to AID ended after repeated failed updates. Reload this page to reconnect", focus: true, announce: true, forget: false, revokeCookie: false });
       else this.#demote(message);
     };
     this.busy = true;
@@ -1835,9 +1960,9 @@ export class DashboardClient {
         if (epoch !== this.#epoch || !this.#snapshotSlot.isCurrent(ctrl)) return;
         ctrl.abort();
         if (login) {
-          this.logout({ message: "Dashboard not reachable", focus: true, announce: true, forget: false, revokeCookie: false });
+          this.logout({ message: "AID is not reachable", focus: true, announce: true, forget: false, revokeCookie: false });
           this.loginComplete(false);
-        } else failPoll("Dashboard not reachable");
+        } else failPoll("AID is not reachable");
       }
     });
     const current = () => epoch === this.#epoch && this.#snapshotSlot.isCurrent(controller);

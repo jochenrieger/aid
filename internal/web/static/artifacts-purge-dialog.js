@@ -81,9 +81,9 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
     confirmBtn.disabled = confirmDisabled;
     confirmBtn.setAttribute('aria-disabled', String(confirmDisabled));
     if (submitting) {
-      confirmBtn.textContent = 'Moving to Trash...';
+      confirmBtn.textContent = 'Moving to Trash…';
     } else if (loadingMembers) {
-      confirmBtn.textContent = 'Loading full file list...';
+      confirmBtn.textContent = 'Loading the file list…';
     } else {
       updateConfirmLabel();
     }
@@ -97,7 +97,7 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
   function updateConfirmLabel() {
     const totalBytes = currentTargets.reduce((sum, b) => sum + (Number(b.bytes) || 0), 0);
     if (overrideCooldown) {
-      confirmBtn.textContent = `Override 5m cooldown and ${formatPurgeActionLabel(currentTargets.length, totalBytes).toLowerCase()}`;
+      confirmBtn.textContent = `${formatPurgeActionLabel(currentTargets.length, totalBytes)} anyway`;
     } else {
       confirmBtn.textContent = formatPurgeActionLabel(currentTargets.length, totalBytes);
     }
@@ -152,7 +152,7 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
       close({ restoreFocus: true });
     } catch {
       setBusy(false);
-      errorBox.textContent = 'Could not complete Move to Trash. Refresh the inventory and try again.';
+      errorBox.textContent = 'The items could not be moved to the Trash. Refresh the results and try again.';
       errorBox.hidden = false;
     }
   }
@@ -217,13 +217,13 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
       const totalBytes = list.reduce((sum, b) => sum + (Number(b.bytes) || 0), 0);
 
       title.textContent = overrideCooldown
-        ? 'Override 5-minute cooldown and move to macOS Trash'
+        ? 'Move recently changed items to the Trash anyway?'
         : 'Move items to macOS Trash';
 
-      desc.textContent = `Destination: macOS Trash (~/.Trash). ${list.length.toLocaleString()} ${list.length === 1 ? 'bundle' : 'bundles'} (${fileCount(totalFiles)}, ${bytes(totalBytes)} logical bytes). Moved items can be recovered from macOS Trash; volume space changes only when Trash is emptied.`;
+      desc.textContent = `Destination: macOS Trash (~/.Trash). ${list.length.toLocaleString()} ${list.length === 1 ? 'bundle' : 'bundles'} (${fileCount(totalFiles)}, ${bytes(totalBytes)}). You can drag moved items back from the Trash. You get disk space back only when you empty it.`;
 
       if (overrideCooldown) {
-        cooldownWarning.textContent = 'These items were modified within the last 5 minutes. Confirm only if no active agent or process still writes to them.';
+        cooldownWarning.textContent = 'These items changed within the last 5 minutes. Continue only if no agent or program is still writing to them.';
         cooldownWarning.hidden = false;
       } else {
         cooldownWarning.textContent = '';
@@ -237,7 +237,7 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
         const pathCode = el('code', b.path, 'artifact-purge-dialog-path');
         const meta = el(
           'span',
-          `${fileCount(b.files)} · ${bytes(b.bytes)} · 0 Git-tracked files verified · Destination: macOS Trash`,
+          `${fileCount(b.files)} · ${bytes(b.bytes)} · no files tracked by Git · goes to the Trash`,
           'artifact-purge-dialog-meta'
         );
         li.append(pathCode, meta);
@@ -250,9 +250,9 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
           const inlineMembers = Array.isArray(b.members) ? b.members : [];
           const expectedTotal = Math.max(Number(b.members_total || 0), Number(b.files || 0), inlineMembers.length);
           const memberList = el('ul', null, 'artifact-purge-dialog-members');
-          memberList.setAttribute('aria-label', 'Exact files to move to Trash');
+          memberList.setAttribute('aria-label', 'Files to move to the Trash');
           if (expectedTotal > inlineMembers.length) {
-            memberList.append(el('li', `Loading all ${expectedTotal.toLocaleString()} exact file paths...`, 'artifact-purge-dialog-meta'));
+            memberList.append(el('li', `Loading all ${expectedTotal.toLocaleString()} file paths…`, 'artifact-purge-dialog-meta'));
             pendingLoads.push({ bundle: b, baseDir, expectedTotal, memberList });
           } else {
             renderMemberPaths(memberList, baseDir, inlineMembers);
@@ -265,7 +265,7 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
       if (pendingLoads.length > 0) {
         if (typeof loadBundleMembers !== 'function') {
           membersLoadFailed = true;
-          errorBox.textContent = 'Could not load complete file list for confirmation. Refresh the inventory and try again.';
+          errorBox.textContent = 'The complete file list could not be loaded. Refresh the results and try again.';
           errorBox.hidden = false;
         } else {
           loadingMembers = true;
@@ -283,11 +283,11 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
                 const res = await loadBundleMembers(item.bundle.id, { offset, limit: pageLimit, signal: controller.signal });
                 if (epoch !== openEpoch || controller.signal.aborted) return;
                 if (!res?.ok || !res.data || !Array.isArray(res.data.members)) {
-                  failedMessage = 'Could not load all file paths for confirmation. Close this dialog and refresh the inventory.';
+                  failedMessage = 'Not all file paths could be loaded. Close this dialog and refresh the results.';
                   break;
                 }
                 if (res.data.metadata_digest !== item.bundle.metadata_digest) {
-                  failedMessage = 'Inventory changed while loading exact file paths. Close this dialog and refresh the inventory.';
+                  failedMessage = 'The scan results changed while the file list was loading. Close this dialog and refresh the results.';
                   break;
                 }
                 if (Number.isSafeInteger(res.data.members_total) && res.data.members_total > expectedTotal) {
@@ -297,21 +297,21 @@ export function createPurgeDialog({ onConfirm, loadBundleMembers = null }) {
                 if (res.data.has_more === true) {
                   const nextOffset = res.data.next_offset;
                   if (!Number.isSafeInteger(nextOffset) || nextOffset <= offset || res.data.members.length === 0) {
-                    failedMessage = 'Server returned an invalid member page offset for this bundle. Close this dialog and refresh the inventory.';
+                    failedMessage = 'The file list of this bundle was not valid. Close this dialog and refresh the results.';
                     break;
                   }
                   offset = nextOffset;
                   continue;
                 }
                 if (res.data.has_more !== false) {
-                  failedMessage = 'Server returned an incomplete member list for this bundle. Close this dialog and refresh the inventory.';
+                  failedMessage = 'The file list of this bundle was not complete. Close this dialog and refresh the results.';
                   break;
                 }
                 break;
               }
               if (failedMessage) break;
               if (collected.length < expectedTotal) {
-                failedMessage = 'Server returned an incomplete member list for this bundle. Close this dialog and refresh the inventory.';
+                failedMessage = 'The file list of this bundle was not complete. Close this dialog and refresh the results.';
                 break;
               }
               renderMemberPaths(item.memberList, item.baseDir, collected);

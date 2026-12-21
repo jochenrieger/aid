@@ -114,14 +114,14 @@ export function validateWork(value) {
 // words are fixed here: nothing a server or a file wrote is shown as a reason.
 export const WORK_PROBLEMS = {
   unconfigured: "No workspace folder is configured yet. Choose Setup walkthrough to discover projects in a folder, or run aid workspace add <dir>.",
-  missing: "Waiting for initial project discovery. Reload in a moment.",
-  unsafe: "The saved catalogue projection was refused because its file or directory is not private to this user. Nothing was read.",
-  invalid: "The saved catalogue projection does not match the expected format. Nothing was read.",
-  "too-large": "The saved catalogue projection exceeds the size AID reads. Nothing was read.",
-  network: "AID did not answer the catalogue read.",
-  timeout: "The catalogue read timed out.",
+  missing: "AID is looking for projects for the first time. Reload in a moment.",
+  unsafe: "AID did not read the saved project list, because its file or folder is not private to your account.",
+  invalid: "AID did not read the saved project list, because it does not have the expected format.",
+  "too-large": "AID did not read the saved project list, because it is too large.",
+  network: "AID did not answer the request for the project list.",
+  timeout: "Reading the project list timed out.",
   schema: "AID was updated; reload this page.",
-  data: "AID's answer to the catalogue read was not usable."
+  data: "AID's answer to the request for the project list could not be used."
 };
 export const workProblem = code => WORK_PROBLEMS[code] ?? WORK_PROBLEMS.data;
 
@@ -129,21 +129,21 @@ export const defaultPreferences = () => ({ pins: [], view: "compact", filters: {
 // Why a value is not a set of launcher preferences in the current format, or
 // null. It bounds no identifier's length; strictPreferences adds that rule.
 export function preferencesProblem(value, { idLimit = Infinity } = {}) {
-  if (!object(value)) return "The preferences are not an object.";
+  if (!object(value)) return "The saved settings have an unexpected format.";
   if (!Array.isArray(value.pins)) return "The favourites are not a list.";
   if (value.pins.length > PIN_LIMIT) return `More than ${PIN_LIMIT} favourites.`;
-  if (value.pins.some(pin => typeof pin !== "string" || pin === "")) return "A favourite is not a catalogue identifier.";
-  if (value.pins.some(pin => [...pin].length > idLimit)) return `A favourite's identifier is longer than ${idLimit} characters.`;
+  if (value.pins.some(pin => typeof pin !== "string" || pin === "")) return "A favourite has no valid ID.";
+  if (value.pins.some(pin => [...pin].length > idLimit)) return `A favourite's ID is longer than ${idLimit} characters.`;
   if (new Set(value.pins).size !== value.pins.length) return "A favourite is listed twice.";
-  if (!WORK_VIEWS.includes(value.view)) return "The list form is neither compact nor cards.";
-  if (!object(value.filters) || !WORK_GROUPS.includes(value.filters.group)) return "The tab is not one of the six launcher tabs.";
-  if (value.collectionsVersion !== 2) return "The preferences are not in the current format.";
+  if (!WORK_VIEWS.includes(value.view)) return "The layout is neither compact nor cards.";
+  if (!object(value.filters) || !WORK_GROUPS.includes(value.filters.group)) return "The opening tab is not one of the six tabs in Work.";
+  if (value.collectionsVersion !== 2) return "The saved settings are not in the current format.";
   return null;
 }
 const normalPreferences = value => ({ pins: [...value.pins], view: value.view, filters: { group: value.filters.group }, collectionsVersion: 2 });
 // A favourite needs one unambiguous catalogue identity.
 export function togglePin(preferences, entries, id, pinned) {
-  if (entries.filter(entry => entry.id === id).length !== 1) throw new Error("Ambiguous identity cannot be pinned.");
+  if (entries.filter(entry => entry.id === id).length !== 1) throw new Error("This entry cannot be a favourite, because another entry has the same ID.");
   const pins = pinned ? [...new Set([...preferences.pins, id])] : preferences.pins.filter(pin => pin !== id);
   if (pins.length > PIN_LIMIT) throw new Error("Too many favourites.");
   return { ...preferences, pins };
@@ -185,9 +185,9 @@ const encoder = new TextEncoder();
 // Why AID does not store one identifier, or null. A lone surrogate counts as
 // the replacement character, which is what a decoder puts in its place.
 export function pinLimit(pin) {
-  if (encoder.encode(pin).length > PIN_BYTES) return `A favourite's identifier is longer than ${PIN_BYTES} bytes.`;
-  if (/\p{Cc}/u.test(pin)) return "A favourite's identifier holds a control character.";
-  if (/[\uFFFD\uD800-\uDFFF]/u.test(pin)) return "A favourite's identifier holds the replacement character.";
+  if (encoder.encode(pin).length > PIN_BYTES) return `A favourite's ID is longer than ${PIN_BYTES} bytes.`;
+  if (/\p{Cc}/u.test(pin)) return "A favourite's ID contains a control character.";
+  if (/[\uFFFD\uD800-\uDFFF]/u.test(pin)) return "A favourite's ID contains an invalid character.";
   return null;
 }
 // The first identifier of readable preferences that AID does not store, as its sentence, or null.
@@ -253,32 +253,32 @@ export function preferencesSaveOutcome(status, code) {
 // Every sentence the area shows about the preferences. The words are fixed
 // here, as WORK_PROBLEMS are: nothing a server or a file wrote is shown.
 export const PREFERENCE_NOTICES = {
-  conflict: "Favourites or layout were changed in another tab or browser. That state is shown, and your last change was not applied.",
-  deadline: "AID did not answer your last change to favourites and layout within 12 seconds. The change may or may not be saved. Reload reads again.",
+  conflict: "Favourites or layout were changed in another tab or browser. The newer version is shown, and your last change was not applied.",
+  deadline: "AID did not answer your last change to favourites and layout within 12 seconds. The change may or may not be saved. Choose Reload to check.",
   reorder: "The favourites were changed in another tab or browser. Their current order is shown. Reorder again if you still want to.",
   failed: "AID could not save your last change to favourites and layout. Nothing was changed.",
   refused: "AID refused your last change to favourites and layout. Nothing was changed.",
   unknown: "AID did not confirm your last change to favourites and layout. What AID holds now is shown.",
-  unknownUnread: "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Reload reads again.",
-  unread: "Your last change to favourites and layout was not saved, and AID's state could not be read again. Reload reads again.",
+  unknownUnread: "AID did not confirm your last change to favourites and layout, and its state could not be read again. The change may or may not be saved. Choose Reload to check.",
+  unread: "Your last change to favourites and layout was not saved, and AID's state could not be read again. Choose Reload to check.",
   waiting: "A change to favourites and layout made meanwhile was not sent.",
-  readFailedCache: "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until Reload reads them.",
-  readFailed: "AID's saved favourites and layout could not be read. Reload reads them again.",
-  uncertain: "AID could not confirm that its last write is durable. Favourites and layout are shown and cannot be changed until AID is restarted.",
-  memory: "This AID instance keeps favourites and layout in memory only. They go when it stops."
+  readFailedCache: "AID's saved favourites and layout could not be read. They are shown as this browser last saw them and cannot be changed until you reload them.",
+  readFailed: "AID's saved favourites and layout could not be read. Choose Reload to try again.",
+  uncertain: "AID could not confirm that your last change was saved to disk. Favourites and layout cannot be changed until AID restarts.",
+  memory: "Favourites and layout are kept in memory only. They are lost when AID stops."
 };
 export const PREFERENCE_REASON_WORDS = {
-  disabled: "this instance has no preferences store",
-  "unsafe-file": "its preferences file or state directory is not private to this user",
-  unreadable: "its preferences file could not be read",
-  oversize: "its preferences file exceeds the size AID reads",
-  malformed: "its preferences file does not match the expected format",
-  "foreign-host": "its preferences file belongs to another installation",
-  "newer-version": "its preferences file was written by a newer AID"
+  disabled: "saving is turned off",
+  "unsafe-file": "the settings file or its folder is not private to your account",
+  unreadable: "the settings file could not be read",
+  oversize: "the settings file is larger than AID reads",
+  malformed: "the settings file does not have the expected format",
+  "foreign-host": "the settings file belongs to another installation",
+  "newer-version": "the settings file was written by a newer AID"
 };
 // A store that serves nothing. cached says the page shows this browser's copy.
-export const unavailableNotice = (reason, cached) => `AID cannot keep favourites and layout now: ${PREFERENCE_REASON_WORDS[reason] ?? PREFERENCE_REASON_WORDS.unreadable}. Its file was not changed.${cached ? " They are shown as this browser last saw them." : ""}`;
-export const CATALOGUE_MEMORY_ONLY = "This browser could not save the catalogue copy. It stays in this page's memory until it is closed.";
+export const unavailableNotice = (reason, cached) => `AID cannot keep favourites and layout now: ${PREFERENCE_REASON_WORDS[reason] ?? PREFERENCE_REASON_WORDS.unreadable}. The file was not changed.${cached ? " They are shown as this browser last saw them." : ""}`;
+export const CATALOGUE_MEMORY_ONLY = "This browser could not save a copy of the project list. This page keeps it until you close it.";
 
 function clock(value, now) {
   const date = new Date(value), today = new Date(now);
@@ -292,16 +292,16 @@ function clock(value, now) {
 export function workReceipt(state, now = Date.now()) {
   const { directory = null, connection = null, read = null, pending = false, cleared = false } = state ?? {};
   if (!directory) {
-    if (pending) return { tone: "unknown", text: "Reading catalogue…" };
-    if (cleared) return { tone: "attention", text: "Saved catalogue cleared" };
+    if (pending) return { tone: "unknown", text: "Reading project list…" };
+    if (cleared) return { tone: "attention", text: "Saved copy cleared" };
     if (read === "unconfigured") return { tone: "bad", text: "Work is not set up" };
-    return { tone: "bad", text: "No catalogue available" };
+    return { tone: "bad", text: "No project list available" };
   }
-  if (read !== "ok") return { tone: "attention", text: pending ? "Saved catalogue, reading…" : read === null ? "Saved catalogue, not read now" : "Saved catalogue, read failed" };
+  if (read !== "ok") return { tone: "attention", text: pending ? "Saved project list, updating…" : read === null ? "Saved project list, not updated now" : "Saved project list, update failed" };
   if (directory.last_attempt?.success === false) {
     const failed = clock(directory.last_attempt.attempted_at, now);
-    return { tone: "attention", text: `Catalogue refresh failed${failed ? ` ${failed}` : ""}, showing last good` };
+    return { tone: "attention", text: `Update failed${failed ? ` ${failed}` : ""}, showing the last good list` };
   }
-  if (connection?.state !== "connected") return { tone: "attention", text: "Saved catalogue, service unavailable" };
-  return { tone: "present", text: `Catalogue read ${clock(directory.metadata_at, now)}` };
+  if (connection?.state !== "connected") return { tone: "attention", text: "Saved project list, update unavailable" };
+  return { tone: "present", text: `Project list updated ${clock(directory.metadata_at, now)}` };
 }

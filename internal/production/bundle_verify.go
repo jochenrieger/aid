@@ -264,7 +264,7 @@ func isBenignBundleFile(relativePath string, isDir, isSymlink bool) bool {
 	if filepath.Base(relativePath) == ".DS_Store" {
 		return true
 	}
-	return relativePath == "README.md" || relativePath == "LICENSE"
+	return relativePath == "README.md" || slices.Contains(licenseFiles, relativePath)
 }
 
 func (o *Operator) verifyReleaseAccess(ctx context.Context, view releaseAccess, allowSourceProvenance, private bool) (m Manifest, result error) {
@@ -383,7 +383,7 @@ func (o *Operator) verifyReleaseAccess(ctx context.Context, view releaseAccess, 
 			if relative != "" {
 				name = relative + "/" + name
 			}
-			if !private && isBenignBundleFile(name, entry.IsDir(), entry.Type()&os.ModeSymlink != 0) {
+			if !private && entry.Type().IsRegular() && isBenignBundleFile(name, entry.IsDir(), entry.Type()&os.ModeSymlink != 0) {
 				continue
 			}
 			if entry.IsDir() {

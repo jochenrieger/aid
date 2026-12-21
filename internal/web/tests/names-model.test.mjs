@@ -123,7 +123,7 @@ test("the Go-serialized names envelope validates, and its proofs are confirmed o
   for (const target of described) assert.deepEqual([names.target("process", target.recordId).verified, names.target("process", target.recordId).binding], [false, null]);
   const listed = managerRows(names).find(row => row.kind === "process");
   assert.deepEqual([listed.name, listed.note, listed.identity, listed.row.record, listed.row.covered], ["Synthetic program", "Synthetic note of a program", "", null, 0]);
-  assert.equal(listed.scope, "Covers every process started from the executable and directory it was saved for. Neither is stored; both are shown while such a process is listed. None is listed now.");
+  assert.equal(listed.scope, "Covers every process started from the program and folder it was saved for. AID does not store either; both are shown while such a process is listed. None is listed now.");
 });
 
 test("an envelope outside its closed shape is refused whole", () => {
@@ -191,8 +191,8 @@ test("a view that is not refreshed, a retained snapshot and a store that takes n
   }
   const gone = projectNames(held(envelope([], [], { available: false, reason: "malformed", persistent: true })), data, context());
   assert.deepEqual([gone.status, gone.reason, gone.editable, gone.rows.length], ["unavailable", "malformed", false, 0]);
-  assert.match(namesNotice(gone), /unavailable.*left untouched.*Observations are unaffected/);
-  assert.match(namesNotice(projectNames(held({ ...view, reason: "durability-uncertain" }), data, context())), /durable.*editing is off/);
+  assert.match(namesNotice(gone), /unavailable.*not changed.*The rest of the page is not affected/);
+  assert.match(namesNotice(projectNames(held({ ...view, reason: "durability-uncertain" }), data, context())), /saved to disk.*not edit them until AID restarts/);
   assert.match(namesNotice(projectNames(held({ ...view, targetsTruncated: true }), data, context())), /cannot be named or selected/);
   assert.equal(namesNotice(projectNames(held(view), data, context())), "");
 });
@@ -219,9 +219,9 @@ test("an edit's answer is saved only when the service accepted it; a refusal nam
   assert.match(nameStorageText(disk), /Nothing is saved in the browser/);
   for (const result of [nameWriteOutcome(503, "names-write-failed"), nameWriteOutcome(503, "names-unavailable"), nameWriteOutcome(409, "revision-conflict"),
     nameWriteOutcome(422, "name-invalid"), nameWriteOutcome(503, "response-limit"), { outcome: "busy", code: null }, { outcome: "unavailable", code: null }]) {
-    for (const action of ["save", "remove", "reassociate"]) assert.doesNotMatch(nameOutcomeText(result, action, disk), /^(Saved|Friendly name removed|The name now belongs)/);
+    for (const action of ["save", "remove", "reassociate"]) assert.doesNotMatch(nameOutcomeText(result, action, disk), /^(Saved|Name removed|The name now belongs)/);
   }
-  assert.match(nameOutcomeText(nameWriteOutcome(503, "response-limit"), "save", disk), /^Outcome unknown.*may or may not have been made/);
+  assert.match(nameOutcomeText(nameWriteOutcome(503, "response-limit"), "save", disk), /^AID did not confirm the change.*may or may not have been saved/);
   assert.match(nameOutcomeText(nameWriteOutcome(503, "names-write-failed"), "save", disk), /Nothing changed/);
   assert.match(nameOutcomeText(nameWriteOutcome(422, "name-invalid"), "save", disk), /joiner inside some combined emoji/);
   assert.match(nameOutcomeText(nameWriteOutcome(409, "revision-conflict"), "save", disk), /Your text is kept/);
@@ -279,14 +279,14 @@ test("a saved name is moved only to a fresh, confirmed, unnamed record of its ow
   assert.equal(offered.owned, 1);
   const choices = targetChoices(names, row);
   assert.deepEqual(choices.choices.map(choice => [choice.title, choice.detail, choice.binding]), [
-    ["sample.conditions", `Definition file ${third.fileName}`, HEX("8")], ["sample.calendar", `Definition file ${second.fileName}`, HEX("6")]]);
-  assert.match(choices.note, /1 record already has a saved name and is not offered/);
+    ["sample.conditions", `Job file ${third.fileName}`, HEX("8")], ["sample.calendar", `Job file ${second.fileName}`, HEX("6")]]);
+  assert.match(choices.note, /1 entry already has a saved name and is not listed here/);
   assert.deepEqual(targetChoices(names, row, "CALENDAR").choices.map(choice => choice.recordId), [second.id]);
   // A stale definitions source leaves no record current on this page, whatever the service said when it answered.
   data.sources.find(source => source.id === "launchd-definitions").freshness = "stale";
   const stale = projectNames(held(view), data, context());
   assert.deepEqual(reassociationTargets(stale, stale.rows[1]).targets, []);
-  assert.match(targetChoices(stale, stale.rows[1]).note, /No scheduled job without a name is in a fresh observation now/);
+  assert.match(targetChoices(stale, stale.rows[1]).note, /There is no current reading of a job file without a name/);
   assert.equal(stale.scheduled.get(first.id), "Nightly sync", "the name stays on the dated record");
 });
 
@@ -302,13 +302,13 @@ test("a record at the place of a name that is not matched takes no new name and 
   // The service refuses a new name there for as long as the earlier one is kept, so Evidence offers no form and names the way out.
   const editing = nameEditing(names, "scheduled", third.id);
   assert.equal(editing.form, false);
-  assert.match(editing.note, /“Old backup”.*Saved names.*Choose record/);
+  assert.match(editing.note, /“Old backup”.*Saved names.*Assign again/);
   assert.equal(nameEditing(names, "scheduled", second.id).form, true);
   // Its own name is offered the record, first; another name is not, and is told why.
   const [orphan, other] = names.rows;
   assert.deepEqual(reassociationTargets(names, orphan).targets.map(candidate => candidate.recordId), [third.id, second.id]);
   assert.deepEqual(targetChoices(names, other).choices.map(choice => choice.recordId), [second.id]);
-  assert.match(targetChoices(names, other).note, /1 record is at the place of another saved name and is not offered/);
+  assert.match(targetChoices(names, other).note, /1 entry is in the place of another saved name and is not listed here/);
 });
 
 test("the saved names list qualifies every resolution and states no identity it could not confirm", () => {
@@ -329,13 +329,13 @@ test("the saved names list qualifies every resolution and states no identity it 
     ["Nightly sync", "Scheduled job", "ok"], ["Dated job", "Scheduled job", "attention"], ["Absent fresh", "Scheduled job", "off"],
     ["Absent partial", "Scheduled job", "unknown"], ["Absent dated", "Route", "unknown"], ["Never observed", "Route", "unknown"],
     ["Unreadable", "Scheduled job", "unknown"], ["Twice", "Scheduled job", "attention"]]);
-  assert.equal(rows[0].identity, `Given to: sample.interval · Definition file ${first.fileName}`);
+  assert.equal(rows[0].identity, `Given to: sample.interval · Job file ${first.fileName}`);
   // No stored label or path exists for a name without a record: its row is the name and its kind.
   for (const row of rows.slice(2)) assert.equal(row.identity, "", row.name);
   // Absence is never worded as a job that stopped or was removed.
-  assert.match(rows[2].resolution, /does not show that the job stopped or was removed/);
-  for (const row of rows.slice(3, 6)) assert.match(row.resolution, /Nothing follows from its absence|nothing is known/);
-  assert.match(rows[1].resolution, /as last observed\. The source is not fresh now/);
+  assert.match(rows[2].resolution, /latest complete reading\. That does not mean it was removed/);
+  for (const row of rows.slice(3, 6)) assert.match(row.resolution, /that reading was incomplete|that reading is stale|has not read this source yet/);
+  assert.match(rows[1].resolution, /as last seen\. The reading is stale/);
   // The filter matches the name, the kind and the confirmed identity.
   assert.deepEqual(managerRows(names, "route").map(row => row.name), ["Absent dated", "Never observed"]);
   assert.deepEqual(managerRows(names, "SAMPLE.INTERVAL").map(row => row.name), ["Nightly sync"]);
@@ -343,6 +343,6 @@ test("the saved names list qualifies every resolution and states no identity it 
     ["8 saved names", "Showing 50 of 120 saved names", "2 of 8 saved names match", ""]);
   // A file that cannot be read as a job offers no form and says why.
   assert.deepEqual([nameEditing(names, "scheduled", data.launchdDefinitions[3].id).form, nameEditing(names, "scheduled", first.id).form], [false, true]);
-  assert.match(nameEditing(names, "scheduled", data.launchdDefinitions[3].id).note, /not a readable job definition/);
-  assert.match(nameEditing(names, "scheduled", data.launchdDefinitions[2].id).note, /has not described this definition file/);
+  assert.match(nameEditing(names, "scheduled", data.launchdDefinitions[3].id).note, /not a readable job file/);
+  assert.match(nameEditing(names, "scheduled", data.launchdDefinitions[2].id).note, /has not prepared this job file/);
 });

@@ -19,7 +19,7 @@ export function snapshot(delta = 0) {
   });
   return {
     schemaVersion: "7", collectorInstance: "synthetic-instance", generation: 1, generatedAt: observedAt, mode: "fixture",
-    host: { id: "synthetic-host", os: "fixture", architecture: "synthetic", collectorVersion: "0.1.0", bootId: "synthetic-boot", bootIdReason: null },
+    host: { id: "synthetic-host", os: "fixture", architecture: "synthetic", collectorVersion: "0.9.0", bootId: "synthetic-boot", bootIdReason: null },
     sources: [source("native", 5000), source("tailscale", 30000), source("ddev", 30000), { ...source("containers", 30000), recordCount: 3,
       availability: "partial", complete: false, diagnostics: [{ code: "synthetic-missing-fields", message: "One synthetic container has unreported fields." }] },
       { ...source("launchd-definitions", 30000), recordCount: 6, availability: "partial", complete: false,

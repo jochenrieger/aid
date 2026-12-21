@@ -15,28 +15,28 @@ const texts = value => typeof value === "string" ? [value] : value !== null && t
 
 // Every fixture record is observed at stamp(0); the plots below read it two seconds later.
 const seen = timestamp(stamp(0), NOW);
-const SERVE = `From the Serve configuration · ${seen}`;
+const SERVE = `From the Tailscale Serve settings · ${seen}`;
 const UNREFRESHED = `Unknown: not refreshed since ${absolute(stamp(0))}`;
-const LIMITS = "Every supplied listener candidate is retained. Address compatibility does not prove reachability or project ownership.";
-const EXPOSURE_TEXT = ": configured Funnel exposure. Reachability is not tested.";
-const GAP_HOP = "No listener candidate supplied";
-const COMPATIBLE = "Compatible by method synthetic-fixture";
-const LAST_KNOWN = "Last known observation: compatible by method synthetic-fixture";
-const RETAINED = "Retained candidate · method synthetic-fixture · no current match";
-const ATTRIBUTED = "Attributed by the native source";
-const PROJECT_HOP = "Process directory within the canonical project directory, as the collector resolved it · ownership not proven";
-const NOT_ESTABLISHED = "Indeterminate: source evidence cannot establish a current match";
+const LIMITS = "All matching listeners are shown. A matching address does not prove that the route works or that the process belongs to a project.";
+const EXPOSURE_TEXT = ": open to the Internet through Tailscale Funnel, as configured. AID does not test whether it can be reached.";
+const GAP_HOP = "No matching listener";
+const COMPATIBLE = "Address matches · method synthetic-fixture";
+const LAST_KNOWN = "Last known: address matched · method synthetic-fixture";
+const RETAINED = "Earlier match · method synthetic-fixture · no current match";
+const ATTRIBUTED = "Process reported by macOS";
+const PROJECT_HOP = "The working directory of the process is inside the project directory · this does not prove it belongs to the project";
+const NOT_ESTABLISHED = "Unclear: the data does not show a current match";
 const FIXTURE_EXPLANATION = "Synthetic fixture evidence; no backend health was tested.";
 const SAME_PORT = "A listener on the same port has a different address or family.";
 const DEGRADED = "Matching requires fresh complete native and Serve observations; related rows are last observed evidence.";
 const FIXTURE_ROUTE = { value: "fixture.example", meta: "https · Port 8443 · Mount / · Tailnet", exposure: "tailnet", exposureText: null };
-const FIXTURE_TARGET = { value: "http://127.0.0.1:4317", meta: "Target type http-proxy · Supported for this slice" };
-const FIXTURE_EVIDENCE = [`Native listeners: observed ${seen} · Fresh`, `Tailscale: observed ${seen} · Fresh`];
-const CONFIRMED = { value: "worker-preview · PID 101", meta: "CWD /fixture/project" };
-const UNCONFIRMED = { value: "Identity unconfirmed", meta: "No process attribution" };
-const PROJECT = { hop: PROJECT_HOP, value: "sample-project", meta: "Root /fixture/project · Paused" };
+const FIXTURE_TARGET = { value: "http://127.0.0.1:4317", meta: "Target type http-proxy · Supported" };
+const FIXTURE_EVIDENCE = [`Listening processes: read ${seen} · Current`, `Tailscale: read ${seen} · Current`];
+const CONFIRMED = { value: "worker-preview · PID 101", meta: "Directory /fixture/project" };
+const UNCONFIRMED = { value: "Process not confirmed", meta: "Process unknown" };
+const PROJECT = { hop: PROJECT_HOP, value: "sample-project", meta: "Directory /fixture/project · Paused" };
 const lane = (extra = {}) => ({
-  role: "Observed listener", listenerHop: COMPATIBLE, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Observed ${seen}` },
+  role: "Matching listener", listenerHop: COMPATIBLE, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Seen ${seen}` },
   processHop: ATTRIBUTED, process: CONFIRMED, projects: [], ...extra
 });
 
@@ -67,8 +67,8 @@ function associated() {
 const live = () => validateSnapshot(JSON.parse(readFileSync(new URL("./live-shaped.json", import.meta.url), "utf8")));
 const liveContext = data => ({ now: Date.parse(data.generatedAt) + 2000, uncertain: false, receivedAt: data.generatedAt });
 const liveEvidence = (data, ctx) => [
-  `Native listeners: observed ${timestamp(sourceOf(data, "native").observationTime, ctx.now)} · Fresh`,
-  `Tailscale: observed ${timestamp(sourceOf(data, "tailscale").observationTime, ctx.now)} · Fresh · Partial`
+  `Listening processes: read ${timestamp(sourceOf(data, "native").observationTime, ctx.now)} · Current`,
+  `Tailscale: read ${timestamp(sourceOf(data, "tailscale").observationTime, ctx.now)} · Current · Partial`
 ];
 
 test("the fixture helper's one route plots one current lane that ends at the confirmed process", () => {
@@ -76,8 +76,8 @@ test("the fixture helper's one route plots one current lane that ends at the con
   const original = structuredClone(data);
   const route = routeFor(data);
   const expected = {
-    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Fresh`, target: FIXTURE_TARGET, lanes: [lane()], gap: null,
-    outcome: { label: "Compatible listener observed", evidenceState: "Fresh and complete", explanation: FIXTURE_EXPLANATION },
+    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Current`, target: FIXTURE_TARGET, lanes: [lane()], gap: null,
+    outcome: { label: "Matching listener found", evidenceState: "Current and complete", explanation: FIXTURE_EXPLANATION },
     evidence: FIXTURE_EVIDENCE, limits: LIMITS, connected: true, tone: "ok"
   };
   assert.deepEqual(tracePlot(data, route, context()), expected);
@@ -88,7 +88,7 @@ test("the fixture helper's one route plots one current lane that ends at the con
 test("the unsupported routes of the live shape end in a gap and are not correlated", () => {
   const data = live(), ctx = liveContext(data), original = structuredClone(data);
   for (const [port, route, target] of [
-    [9000, { value: "Unknown (unsupported-tcp-handler)", meta: "tcp · Port 9000 · Mount Unknown (unsupported-tcp-handler) · Exposure unknown", exposure: "unknown", exposureText: null },
+    [9000, { value: "Unknown (unsupported-tcp-handler)", meta: "tcp · Port 9000 · Mount Unknown (unsupported-tcp-handler) · Access unknown", exposure: "unknown", exposureText: null },
       { value: "Unknown (unsupported-tcp-handler)", meta: "Target type tcp · Unsupported (unsupported-tcp-handler)" }],
     [9443, { value: "empty.ts.net", meta: "Unknown (web-handler-unobserved) · Port 9443 · Mount Unknown (web-handler-unobserved) · Tailnet", exposure: "tailnet", exposureText: null },
       { value: "Unknown (web-handler-unobserved)", meta: "Target type Unknown (web-handler-unobserved) · Unsupported (web-handler-unobserved)" }]
@@ -96,9 +96,9 @@ test("the unsupported routes of the live shape end in a gap and are not correlat
     const exposure = data.exposures.find(item => item.port === port);
     const plot = tracePlot(data, routeFor(data, exposure.id), ctx);
     assert.deepEqual(plot, {
-      route, targetHop: `From the Serve configuration · ${timestamp(exposure.observedAt, ctx.now)} · Fresh · not correlated`, target, lanes: [],
-      gap: { hop: GAP_HOP, label: "Unsupported", detail: "Configured handler is unsupported in this slice.", explanation: null },
-      outcome: { label: "Unsupported", evidenceState: "Not correlated: unsupported target", explanation: null },
+      route, targetHop: `From the Tailscale Serve settings · ${timestamp(exposure.observedAt, ctx.now)} · Current · not matched`, target, lanes: [],
+      gap: { hop: GAP_HOP, label: "Not supported", detail: "Configured handler is unsupported in this slice.", explanation: null },
+      outcome: { label: "Not supported", evidenceState: "Not matched: this type of target is not supported", explanation: null },
       evidence: liveEvidence(data, ctx), limits: LIMITS, connected: false, tone: "unknown"
     }, String(port));
     assert.ok(plot.evidence.every(item => !item.startsWith("DDEV")), "no ddev evidence is invented");
@@ -110,19 +110,19 @@ test("the indeterminate routes of the live shape keep their candidates as retain
   const data = live(), ctx = liveContext(data), original = structuredClone(data);
   for (const [port, route, target, address, family] of [
     [80, { value: "fixture.ts.net", meta: "http · Port 80 · Mount / · Tailnet", exposure: "tailnet", exposureText: null }, "http://127.0.0.1:8080", "0.0.0.0:8080 TCP", "IPv4"],
-    [443, { value: "service.ts.net", meta: "https · Port 443 · Mount / · Exposure unknown", exposure: "unknown", exposureText: null }, "http://[::1]:8081", "[::1]:8081 TCP", "IPv6"]
+    [443, { value: "service.ts.net", meta: "https · Port 443 · Mount / · Access unknown", exposure: "unknown", exposureText: null }, "http://[::1]:8081", "[::1]:8081 TCP", "IPv6"]
   ]) {
     const exposure = data.exposures.find(item => item.port === port);
     const listener = data.listeners.find(item => item.family === family);
     assert.deepEqual(tracePlot(data, routeFor(data, exposure.id), ctx), {
-      route, targetHop: `From the Serve configuration · ${timestamp(exposure.observedAt, ctx.now)} · Fresh`,
-      target: { value: target, meta: "Target type http-proxy · Supported for this slice" },
+      route, targetHop: `From the Tailscale Serve settings · ${timestamp(exposure.observedAt, ctx.now)} · Current`,
+      target: { value: target, meta: "Target type http-proxy · Supported" },
       lanes: [{
-        role: "Observed listener", listenerHop: "Retained candidate · method literal-address-family-port · no current match",
-        listener: { value: address, meta: `${family} · Last observed ${timestamp(listener.observedAt, ctx.now)}` },
-        processHop: "No process attribution (identity-unconfirmed)", process: UNCONFIRMED, projects: []
+        role: "Matching listener", listenerHop: "Earlier match · method literal-address-family-port · no current match",
+        listener: { value: address, meta: `${family} · Last seen ${timestamp(listener.observedAt, ctx.now)}` },
+        processHop: "Process unknown (identity-unconfirmed)", process: UNCONFIRMED, projects: []
       }],
-      gap: null, outcome: { label: "Indeterminate", evidenceState: NOT_ESTABLISHED, explanation: DEGRADED },
+      gap: null, outcome: { label: "Match unclear", evidenceState: NOT_ESTABLISHED, explanation: DEGRADED },
       evidence: liveEvidence(data, ctx), limits: LIMITS, connected: false, tone: "unknown"
     }, String(port));
   }
@@ -135,10 +135,10 @@ test("an indeterminate correlation with two candidates under fresh complete sour
   addListener(data, ID("a"), { port: 4318 });
   const plot = plotFor(data);
   assert.deepEqual(plot.lanes, [
-    lane({ role: "Observed listener, candidate 1 of 2", listenerHop: RETAINED }),
-    lane({ role: "Observed listener, candidate 2 of 2", listenerHop: RETAINED, listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Observed ${seen}` } })
+    lane({ role: "Matching listener 1 of 2", listenerHop: RETAINED }),
+    lane({ role: "Matching listener 2 of 2", listenerHop: RETAINED, listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Seen ${seen}` } })
   ]);
-  assert.deepEqual(plot.outcome, { label: "Multiple compatible listeners observed", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION });
+  assert.deepEqual(plot.outcome, { label: "Several matching listeners found", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION });
   assert.equal(plot.outcome.label, trace(data, routeFor(data), context()).label, "the label is the row's");
   assert.equal(plot.gap, null);
   assert.equal(plot.connected, false);
@@ -151,17 +151,17 @@ test("a loopback target with a wildcard candidate names the method only", () => 
   data.correlations[0].method = "literal-address-family-port";
   const plot = plotFor(data);
   assert.equal(plot.target.value, "http://127.0.0.1:4317");
-  assert.deepEqual(plot.lanes, [lane({ listenerHop: "Compatible by method literal-address-family-port", listener: { value: "0.0.0.0:4317 TCP", meta: `IPv4 · Observed ${seen}` } })]);
+  assert.deepEqual(plot.lanes, [lane({ listenerHop: "Address matches · method literal-address-family-port", listener: { value: "0.0.0.0:4317 TCP", meta: `IPv4 · Seen ${seen}` } })]);
 });
 
 test("a method other than the literal one is repeated as supplied", () => {
   const data = snapshot();
   data.correlations[0].method = "future-method-v2";
-  assert.equal(plotFor(data).lanes[0].listenerHop, "Compatible by method future-method-v2");
+  assert.equal(plotFor(data).lanes[0].listenerHop, "Address matches · method future-method-v2");
   sourceOf(data, "native").complete = false;
-  assert.equal(plotFor(data).lanes[0].listenerHop, "Last known observation: compatible by method future-method-v2");
+  assert.equal(plotFor(data).lanes[0].listenerHop, "Last known: address matched · method future-method-v2");
   data.correlations[0].outcome = "indeterminate";
-  assert.equal(plotFor(data).lanes[0].listenerHop, "Retained candidate · method future-method-v2 · no current match");
+  assert.equal(plotFor(data).lanes[0].listenerHop, "Earlier match · method future-method-v2 · no current match");
 });
 
 test("a matched current route shows the project of its confirmed process, and none without an association", () => {
@@ -181,15 +181,15 @@ test("two associations for one process give two project nodes in the collector's
   addProject(data, ID("b"), { name: "second-project", root: "/fixture", state: "running", reportedState: "running" });
   associate(data, ID("c"), ID("1"), ID("b"));
   data.correlations[0].projectIds.reverse();
-  assert.deepEqual(plotFor(data).lanes[0].projects, [PROJECT, { hop: PROJECT_HOP, value: "second-project", meta: "Root /fixture · Running" }]);
+  assert.deepEqual(plotFor(data).lanes[0].projects, [PROJECT, { hop: PROJECT_HOP, value: "second-project", meta: "Directory /fixture · Running" }]);
 });
 
 test("two candidates of one process repeat the project node per lane", () => {
   const data = associated();
   addListener(data, ID("b"), { family: "IPv6", address: "::1" });
   assert.deepEqual(plotFor(data).lanes, [
-    lane({ role: "Observed listener, candidate 1 of 2", projects: [PROJECT] }),
-    lane({ role: "Observed listener, candidate 2 of 2", listener: { value: "[::1]:4317 TCP", meta: `IPv6 · Observed ${seen}` }, projects: [PROJECT] })
+    lane({ role: "Matching listener 1 of 2", projects: [PROJECT] }),
+    lane({ role: "Matching listener 2 of 2", listener: { value: "[::1]:4317 TCP", meta: `IPv6 · Seen ${seen}` }, projects: [PROJECT] })
   ]);
 });
 
@@ -211,16 +211,16 @@ test("an association naming an unconfirmed or absent process gives no node", () 
   addListener(data, ID("f"), { processId: ID("9"), port: 4319 });
   associate(data, ID("0"), ID("9"), ID("3"), false);
   assert.deepEqual(plotFor(data).lanes, [
-    lane({ role: "Observed listener, candidate 1 of 3", projects: [PROJECT] }),
-    lane({ role: "Observed listener, candidate 2 of 3", listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Observed ${seen}` }, processHop: "Process identity unconfirmed", process: UNCONFIRMED }),
-    lane({ role: "Observed listener, candidate 3 of 3", listener: { value: "127.0.0.1:4319 TCP", meta: `IPv4 · Observed ${seen}` }, processHop: "Process identity unconfirmed", process: UNCONFIRMED })
+    lane({ role: "Matching listener 1 of 3", projects: [PROJECT] }),
+    lane({ role: "Matching listener 2 of 3", listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Seen ${seen}` }, processHop: "Process not confirmed", process: UNCONFIRMED }),
+    lane({ role: "Matching listener 3 of 3", listener: { value: "127.0.0.1:4319 TCP", meta: `IPv4 · Seen ${seen}` }, processHop: "Process not confirmed", process: UNCONFIRMED })
   ]);
 });
 
 test("a project association that is not current keeps its node and says last known observation", () => {
-  const suffixed = `${PROJECT_HOP} · last known observation`;
-  const lastKnown = { hop: suffixed, value: "sample-project", meta: "Root /fixture/project · Last known: Paused" };
-  const unprefixed = { hop: suffixed, value: "sample-project", meta: "Root /fixture/project · Paused" };
+  const suffixed = `${PROJECT_HOP} · last known`;
+  const lastKnown = { hop: suffixed, value: "sample-project", meta: "Directory /fixture/project · Last known: Paused" };
+  const unprefixed = { hop: suffixed, value: "sample-project", meta: "Directory /fixture/project · Paused" };
 
   const ddevStale = associated();
   sourceOf(ddevStale, "ddev").ttlMillis = 1000;
@@ -231,15 +231,15 @@ test("a project association that is not current keeps its node and says last kno
   const tailscaleStale = associated();
   sourceOf(tailscaleStale, "tailscale").ttlMillis = 1000;
   const second = plotFor(tailscaleStale);
-  assert.deepEqual(second.lanes, [lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last observed ${seen}` }, projects: [unprefixed] })], "Tailscale stale, DDEV fresh");
-  assert.equal(second.outcome.label, "Last known observation: Compatible listener observed");
+  assert.deepEqual(second.lanes, [lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last seen ${seen}` }, projects: [unprefixed] })], "Tailscale stale, DDEV fresh");
+  assert.equal(second.outcome.label, "Last known: Matching listener found");
   assert.equal(second.targetHop, `${SERVE} · Stale`);
   assert.equal(second.tone, "attention");
   // The entry is compared with the source's recorded freshness, not the effective one.
-  assert.deepEqual(second.evidence, [`Native listeners: observed ${seen} · Fresh`, `Tailscale: observed ${seen} · Stale`]);
+  assert.deepEqual(second.evidence, [`Listening processes: read ${seen} · Current`, `Tailscale: read ${seen} · Stale`]);
 
   const third = plotFor(associated(), context(NOW, true));
-  assert.deepEqual(third.lanes, [lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last observed ${seen}` }, projects: [lastKnown] })], "uncertain clock");
+  assert.deepEqual(third.lanes, [lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last seen ${seen}` }, projects: [lastKnown] })], "uncertain clock");
 
   // The association's own evidence and sources decide with the route's currency.
   for (const [name, change] of [
@@ -264,9 +264,9 @@ test("four candidates keep their numbers and state how each process is attribute
   addListener(data, ID("c"), { processId: null, processReason: null, port: 4320 });
   // An empty reason says nothing and is omitted like null.
   addListener(data, ID("d"), { processId: null, processReason: "", port: 4321 });
-  const hops = ["Process identity unconfirmed", "Process identity unconfirmed", "No process attribution (identity-unconfirmed)", "No process attribution", "No process attribution"];
+  const hops = ["Process not confirmed", "Process not confirmed", "Process unknown (identity-unconfirmed)", "Process unknown", "Process unknown"];
   assert.deepEqual(plotFor(data).lanes, hops.map((processHop, index) => lane({
-    role: `Observed listener, candidate ${index + 1} of 5`, listener: { value: `127.0.0.1:${4317 + index} TCP`, meta: `IPv4 · Observed ${seen}` },
+    role: `Matching listener ${index + 1} of 5`, listener: { value: `127.0.0.1:${4317 + index} TCP`, meta: `IPv4 · Seen ${seen}` },
     processHop, process: UNCONFIRMED
   })));
 });
@@ -277,9 +277,9 @@ test("a listener id without a record keeps its lane and its number", () => {
   addListener(data, ID("b"), { port: 4318 });
   const plot = plotFor(data);
   assert.deepEqual(plot.lanes, [
-    lane({ role: "Observed listener, candidate 1 of 3" }),
-    { role: "Observed listener, candidate 2 of 3", listenerHop: COMPATIBLE, listener: { value: "Listener record not in this snapshot", meta: "" }, processHop: null, process: null, projects: [] },
-    lane({ role: "Observed listener, candidate 3 of 3", listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Observed ${seen}` } })
+    lane({ role: "Matching listener 1 of 3" }),
+    { role: "Matching listener 2 of 3", listenerHop: COMPATIBLE, listener: { value: "This listener is not in the latest reading", meta: "" }, processHop: null, process: null, projects: [] },
+    lane({ role: "Matching listener 3 of 3", listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Seen ${seen}` } })
   ]);
   assert.equal(plot.gap, null);
   // The row numbers the resolved records only: its "Candidate 2" is the plot's candidate 3 of 3.
@@ -288,7 +288,7 @@ test("a listener id without a record keeps its lane and its number", () => {
   const only = snapshot();
   only.correlations[0].listenerIds = [ID("a")];
   const single = plotFor(only);
-  assert.deepEqual(single.lanes, [{ role: "Observed listener", listenerHop: COMPATIBLE, listener: { value: "Listener record not in this snapshot", meta: "" }, processHop: null, process: null, projects: [] }]);
+  assert.deepEqual(single.lanes, [{ role: "Matching listener", listenerHop: COMPATIBLE, listener: { value: "This listener is not in the latest reading", meta: "" }, processHop: null, process: null, projects: [] }]);
   assert.equal(single.gap, null, "the plot keeps the lane where the row shows its gap stage");
   assert.equal(trace(only, routeFor(only), context()).candidates.length, 0);
   assert.equal(single.outcome.explanation, FIXTURE_EXPLANATION);
@@ -298,13 +298,13 @@ test("matched without listener ids ends in the gap lane with the row's label", (
   const data = snapshot();
   data.correlations[0].listenerIds = [];
   assert.deepEqual(plotFor(data), {
-    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Fresh`, target: FIXTURE_TARGET, lanes: [],
-    gap: { hop: GAP_HOP, label: "Compatible listener observed", detail: FIXTURE_EXPLANATION, explanation: null },
-    outcome: { label: "Compatible listener observed", evidenceState: "Fresh and complete", explanation: null },
+    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Current`, target: FIXTURE_TARGET, lanes: [],
+    gap: { hop: GAP_HOP, label: "Matching listener found", detail: FIXTURE_EXPLANATION, explanation: null },
+    outcome: { label: "Matching listener found", evidenceState: "Current and complete", explanation: null },
     evidence: FIXTURE_EVIDENCE, limits: LIMITS, connected: true, tone: "ok"
   });
   const row = trace(data, routeFor(data), context());
-  assert.equal(row.label, "Compatible listener observed");
+  assert.equal(row.label, "Matching listener found");
   assert.equal(row.gapDetail, FIXTURE_EXPLANATION);
 });
 
@@ -313,15 +313,15 @@ test("no compatible listener keeps the collector's explanation as the gap node's
   Object.assign(data.correlations[0], { outcome: "no-compatible-listener-observed", listenerIds: [], explanation: SAME_PORT });
   const plot = plotFor(data);
   assert.deepEqual(plot.lanes, []);
-  assert.deepEqual(plot.gap, { hop: GAP_HOP, label: "No compatible listener observed", detail: "Within current-user observations. No process attributed.", explanation: SAME_PORT });
-  assert.deepEqual(plot.outcome, { label: "No compatible listener observed", evidenceState: "Fresh and complete", explanation: null }, "the outcome line does not repeat it");
+  assert.deepEqual(plot.gap, { hop: GAP_HOP, label: "No matching listener found", detail: "Among the listening processes of your account.", explanation: SAME_PORT });
+  assert.deepEqual(plot.outcome, { label: "No matching listener found", evidenceState: "Current and complete", explanation: null }, "the outcome line does not repeat it");
   assert.equal(plot.connected, false);
   assert.equal(plot.tone, "attention");
 
   Object.assign(sourceOf(data, "native"), { availability: "partial", complete: false });
   const stale = plotFor(data);
-  assert.deepEqual(stale.gap, { hop: GAP_HOP, label: "Last known observation: No compatible listener observed", detail: "Current correlation indeterminate", explanation: SAME_PORT });
-  assert.deepEqual(stale.outcome, { label: "Last known observation: No compatible listener observed", evidenceState: NOT_ESTABLISHED, explanation: null });
+  assert.deepEqual(stale.gap, { hop: GAP_HOP, label: "Last known: No matching listener found", detail: "Current match unknown", explanation: SAME_PORT });
+  assert.deepEqual(stale.outcome, { label: "Last known: No matching listener found", evidenceState: NOT_ESTABLISHED, explanation: null });
 });
 
 test("an empty explanation gives no recorded explanation line anywhere", () => {
@@ -334,45 +334,45 @@ test("an empty explanation gives no recorded explanation line anywhere", () => {
   const missing = snapshot();
   Object.assign(missing.correlations[0], { outcome: "no-compatible-listener-observed", listenerIds: [], explanation: "" });
   const current = plotFor(missing);
-  assert.deepEqual(current.gap, { hop: GAP_HOP, label: "No compatible listener observed", detail: "Within current-user observations. No process attributed.", explanation: null });
+  assert.deepEqual(current.gap, { hop: GAP_HOP, label: "No matching listener found", detail: "Among the listening processes of your account.", explanation: null });
   assert.equal(current.outcome.explanation, null);
   const uncertain = plotFor(missing, context(NOW, true));
-  assert.deepEqual(uncertain.gap, { hop: GAP_HOP, label: "Last known observation: No compatible listener observed", detail: "Current correlation indeterminate", explanation: null });
+  assert.deepEqual(uncertain.gap, { hop: GAP_HOP, label: "Last known: No matching listener found", detail: "Current match unknown", explanation: null });
   assert.equal(uncertain.outcome.explanation, null);
 
   const matched = snapshot();
   Object.assign(matched.correlations[0], { listenerIds: [], explanation: "" });
   const empty = plotFor(matched);
-  assert.deepEqual(empty.gap, { hop: GAP_HOP, label: "Compatible listener observed", detail: "", explanation: null });
+  assert.deepEqual(empty.gap, { hop: GAP_HOP, label: "Matching listener found", detail: "", explanation: null });
   assert.equal(empty.outcome.explanation, null);
 });
 
 test("a matched route that is not complete or has an uncertain clock is a last known observation", () => {
   const partial = snapshot();
   Object.assign(sourceOf(partial, "native"), { availability: "partial", complete: false });
-  const lastObserved = lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last observed ${seen}` } });
+  const lastObserved = lane({ listenerHop: LAST_KNOWN, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last seen ${seen}` } });
   assert.deepEqual(plotFor(partial), {
-    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Fresh`, target: FIXTURE_TARGET, lanes: [lastObserved], gap: null,
-    outcome: { label: "Last known observation: Compatible listener observed", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION },
-    evidence: [`Native listeners: observed ${seen} · Fresh · Partial`, `Tailscale: observed ${seen} · Fresh`], limits: LIMITS, connected: false, tone: "unknown"
+    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Current`, target: FIXTURE_TARGET, lanes: [lastObserved], gap: null,
+    outcome: { label: "Last known: Matching listener found", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION },
+    evidence: [`Listening processes: read ${seen} · Current · Partial`, `Tailscale: read ${seen} · Current`], limits: LIMITS, connected: false, tone: "unknown"
   });
   assert.deepEqual(plotFor(snapshot(), context(NOW, true)), {
     route: FIXTURE_ROUTE, targetHop: `${SERVE} · ${UNREFRESHED}`, target: FIXTURE_TARGET, lanes: [lastObserved], gap: null,
-    outcome: { label: "Last known observation: Compatible listener observed", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION },
-    evidence: [`Native listeners: observed ${seen} · ${UNREFRESHED}`, `Tailscale: observed ${seen} · ${UNREFRESHED}`], limits: LIMITS, connected: false, tone: "unknown"
+    outcome: { label: "Last known: Matching listener found", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION },
+    evidence: [`Listening processes: read ${seen} · ${UNREFRESHED}`, `Tailscale: read ${seen} · ${UNREFRESHED}`], limits: LIMITS, connected: false, tone: "unknown"
   });
 });
 
 test("indeterminate and unsupported without candidates under an uncertain clock read last received", () => {
   for (const [outcome, label, evidenceState, suffix] of [
-    ["indeterminate", "Last received: Indeterminate", NOT_ESTABLISHED, ""],
-    ["unsupported", "Last received: Unsupported", "Last received: not correlated, unsupported target", " · not correlated"]
+    ["indeterminate", "Last received: Match unclear", NOT_ESTABLISHED, ""],
+    ["unsupported", "Last received: Not supported", "Last received: not matched, this type of target is not supported", " · not matched"]
   ]) {
     const data = snapshot();
     Object.assign(data.correlations[0], { outcome, listenerIds: [] });
     const plot = plotFor(data, context(NOW, true));
     assert.deepEqual(plot.lanes, [], outcome);
-    assert.deepEqual(plot.gap, { hop: GAP_HOP, label, detail: "Current correlation indeterminate", explanation: FIXTURE_EXPLANATION }, outcome);
+    assert.deepEqual(plot.gap, { hop: GAP_HOP, label, detail: "Current match unknown", explanation: FIXTURE_EXPLANATION }, outcome);
     assert.deepEqual(plot.outcome, { label, evidenceState, explanation: null }, outcome);
     assert.equal(plot.targetHop, `${SERVE} · ${UNREFRESHED}${suffix}`, outcome);
     assert.equal(plot.connected, false);
@@ -384,8 +384,8 @@ test("indeterminate with candidates under an uncertain clock keeps the retained 
   const data = snapshot();
   data.correlations[0].outcome = "indeterminate";
   const plot = plotFor(data, context(NOW, true));
-  assert.deepEqual(plot.lanes, [lane({ listenerHop: RETAINED, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last observed ${seen}` } })]);
-  assert.deepEqual(plot.outcome, { label: "Last received: Indeterminate", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION });
+  assert.deepEqual(plot.lanes, [lane({ listenerHop: RETAINED, listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last seen ${seen}` } })]);
+  assert.deepEqual(plot.outcome, { label: "Last received: Match unclear", evidenceState: NOT_ESTABLISHED, explanation: FIXTURE_EXPLANATION });
   assert.equal(plot.gap, null);
 });
 
@@ -395,9 +395,9 @@ test("indeterminate without candidates from degraded sources shows the explanati
   Object.assign(data.correlations[0], { outcome: "indeterminate", listenerIds: [], explanation: DEGRADED });
   const plot = plotFor(data);
   assert.deepEqual(plot.lanes, []);
-  assert.deepEqual(plot.gap, { hop: GAP_HOP, label: "Indeterminate", detail: DEGRADED, explanation: null });
-  assert.deepEqual(plot.outcome, { label: "Indeterminate", evidenceState: NOT_ESTABLISHED, explanation: null });
-  assert.deepEqual(plot.evidence, [`Native listeners: observed ${seen} · Fresh · Partial`, `Tailscale: observed ${seen} · Fresh`]);
+  assert.deepEqual(plot.gap, { hop: GAP_HOP, label: "Match unclear", detail: DEGRADED, explanation: null });
+  assert.deepEqual(plot.outcome, { label: "Match unclear", evidenceState: NOT_ESTABLISHED, explanation: null });
+  assert.deepEqual(plot.evidence, [`Listening processes: read ${seen} · Current · Partial`, `Tailscale: read ${seen} · Current`]);
 });
 
 test("a route without a correlation states that no evidence was supplied", () => {
@@ -406,10 +406,10 @@ test("a route without a correlation states that no evidence was supplied", () =>
   validateSnapshot(data);
   const route = routeFor(data);
   const expected = {
-    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Fresh`, target: FIXTURE_TARGET, lanes: [],
-    gap: { hop: GAP_HOP, label: "Indeterminate", detail: "No correlation evidence supplied", explanation: null },
-    outcome: { label: "Indeterminate", evidenceState: NOT_ESTABLISHED, explanation: null },
-    evidence: ["No source evidence supplied"], limits: LIMITS, connected: false, tone: "unknown"
+    route: FIXTURE_ROUTE, targetHop: `${SERVE} · Current`, target: FIXTURE_TARGET, lanes: [],
+    gap: { hop: GAP_HOP, label: "Match unclear", detail: "No match information", explanation: null },
+    outcome: { label: "Match unclear", evidenceState: NOT_ESTABLISHED, explanation: null },
+    evidence: ["No source information"], limits: LIMITS, connected: false, tone: "unknown"
   };
   assert.deepEqual(tracePlot(data, route, context()), expected);
   assert.deepEqual(tracePlot(data, { ...route, correlation: null }, context()), expected);
@@ -419,8 +419,8 @@ test("a correlation without evidence gives the one evidence item", () => {
   const data = snapshot();
   data.correlations[0].evidence = [];
   const plot = plotFor(data);
-  assert.deepEqual(plot.evidence, ["No source evidence supplied"]);
-  assert.equal(plot.outcome.label, "Last known observation: Compatible listener observed");
+  assert.deepEqual(plot.evidence, ["No source information"]);
+  assert.equal(plot.outcome.label, "Last known: Matching listener found");
   assert.equal(plot.lanes.length, 1);
 });
 
@@ -438,32 +438,32 @@ test("evidence items take the first form that applies", () => {
     { sourceId: "launchd-runtime", generation: 1, observedAt: stamp(0), freshness: "fresh" }
   ];
   assert.deepEqual(plotFor(data).evidence, [
-    `Native listeners: evidence of ${seen} · not the source's current observation`,
-    `Tailscale: evidence of ${seen} · not the source's current observation`,
-    "DDEV: no observation recorded",
-    `Containers: observed ${seen} · Fresh · Partial`,
-    `Scheduled definitions: evidence of ${timestamp(stamp(-5000), NOW)} · not the source's current observation`,
-    `GUI overrides: observed ${seen} · Fresh · Coverage unknown`,
-    `Caller runtime: observed ${seen} · Fresh · Unavailable`
+    `Listening processes: from ${seen} · not the latest reading`,
+    `Tailscale: from ${seen} · not the latest reading`,
+    "DDEV: not read yet",
+    `Containers: read ${seen} · Current · Partial`,
+    `Scheduled job files: from ${timestamp(stamp(-5000), NOW)} · not the latest reading`,
+    `Scheduled job on/off state: read ${seen} · Current · Completeness unknown`,
+    `Scheduled job status: read ${seen} · Current · Unavailable`
   ]);
 
   // A stale entry of a source that is itself stale is that source's current observation.
   const stale = snapshot();
   sourceOf(stale, "tailscale").freshness = "stale";
   stale.correlations[0].evidence[1].freshness = "stale";
-  assert.deepEqual(plotFor(stale).evidence, [`Native listeners: observed ${seen} · Fresh`, `Tailscale: observed ${seen} · Stale`]);
+  assert.deepEqual(plotFor(stale).evidence, [`Listening processes: read ${seen} · Current`, `Tailscale: read ${seen} · Stale`]);
 
   // A fresh entry under a source recorded stale is not that source's current observation either.
   const reversed = snapshot();
   sourceOf(reversed, "tailscale").freshness = "stale";
-  assert.deepEqual(plotFor(reversed).evidence, [`Native listeners: observed ${seen} · Fresh`, `Tailscale: evidence of ${seen} · not the source's current observation`]);
+  assert.deepEqual(plotFor(reversed).evidence, [`Listening processes: read ${seen} · Current`, `Tailscale: from ${seen} · not the latest reading`]);
 });
 
 test("a repeated listener id gets a lane per occurrence", () => {
   const data = snapshot();
   data.correlations[0].listenerIds = [ID("2"), ID("2")];
   const plot = plotFor(data);
-  assert.deepEqual(plot.lanes, [lane({ role: "Observed listener, candidate 1 of 2" }), lane({ role: "Observed listener, candidate 2 of 2" })]);
+  assert.deepEqual(plot.lanes, [lane({ role: "Matching listener 1 of 2" }), lane({ role: "Matching listener 2 of 2" })]);
 });
 
 test("control and bidi characters reach the plot only in escaped form", () => {
@@ -475,17 +475,17 @@ test("control and bidi characters reach the plot only in escaped form", () => {
   const original = structuredClone(data);
   const plot = plotFor(data);
   assert.deepEqual(plot.lanes, [
-    lane({ role: "Observed listener, candidate 1 of 2", listenerHop: "Compatible by method literal\\u202Emethod\\u0007",
-      projects: [{ hop: PROJECT_HOP, value: "pro\\u202Eject\\u0007", meta: "Root /fixture/\\u202Eroot\\u000A · Paused" }] }),
-    lane({ role: "Observed listener, candidate 2 of 2", listenerHop: "Compatible by method literal\\u202Emethod\\u0007",
-      listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Observed ${seen}` }, processHop: "No process attribution (why\\u202E\\u0007)", process: UNCONFIRMED })
+    lane({ role: "Matching listener 1 of 2", listenerHop: "Address matches · method literal\\u202Emethod\\u0007",
+      projects: [{ hop: PROJECT_HOP, value: "pro\\u202Eject\\u0007", meta: "Directory /fixture/\\u202Eroot\\u000A · Paused" }] }),
+    lane({ role: "Matching listener 2 of 2", listenerHop: "Address matches · method literal\\u202Emethod\\u0007",
+      listener: { value: "127.0.0.1:4318 TCP", meta: `IPv4 · Seen ${seen}` }, processHop: "Process unknown (why\\u202E\\u0007)", process: UNCONFIRMED })
   ]);
   assert.equal(plot.outcome.explanation, "Reason\\u202E given\\u000A");
   assert.deepEqual(data, original);
 
   data.correlations[0].outcome = "indeterminate";
   const retained = plotFor(data);
-  assert.equal(retained.lanes[0].listenerHop, "Retained candidate · method literal\\u202Emethod\\u0007 · no current match");
+  assert.equal(retained.lanes[0].listenerHop, "Earlier match · method literal\\u202Emethod\\u0007 · no current match");
 
   Object.assign(data.correlations[0], { outcome: "no-compatible-listener-observed", listenerIds: [] });
   const secondLine = plotFor(data);
@@ -506,7 +506,7 @@ test("control and bidi characters reach the plot only in escaped form", () => {
 
 test("funnel true, false and null give the exposure word and the pill's sentence", () => {
   for (const [funnel, exposure, word, exposureText] of [
-    [true, "public", "Public (Funnel)", EXPOSURE_TEXT], [false, "tailnet", "Tailnet", null], [null, "unknown", "Exposure unknown", null]
+    [true, "public", "Public (Funnel)", EXPOSURE_TEXT], [false, "tailnet", "Tailnet", null], [null, "unknown", "Access unknown", null]
   ]) {
     const data = snapshot();
     data.exposures[0].funnel = funnel;
@@ -525,10 +525,10 @@ test("a Funnel-only unsupported route keeps the public marker above a gap lane",
       value: "fixture.example", meta: "Unknown (funnel-route-unobserved) · Port 443 · Mount Unknown (funnel-route-unobserved) · Public (Funnel)",
       exposure: "public", exposureText: EXPOSURE_TEXT
     },
-    targetHop: `${SERVE} · Fresh · not correlated`,
+    targetHop: `${SERVE} · Current · not matched`,
     target: { value: "Unknown (funnel-route-unobserved)", meta: "Target type Unknown (funnel-route-unobserved) · Unsupported (funnel-route-unobserved)" },
-    lanes: [], gap: { hop: GAP_HOP, label: "Unsupported", detail: "Configured handler is unsupported in this slice.", explanation: null },
-    outcome: { label: "Unsupported", evidenceState: "Not correlated: unsupported target", explanation: null },
+    lanes: [], gap: { hop: GAP_HOP, label: "Not supported", detail: "Configured handler is unsupported in this slice.", explanation: null },
+    outcome: { label: "Not supported", evidenceState: "Not matched: this type of target is not supported", explanation: null },
     evidence: FIXTURE_EVIDENCE, limits: LIMITS, connected: false, tone: "off"
   });
 });
@@ -536,40 +536,40 @@ test("a Funnel-only unsupported route keeps the public marker above a gap lane",
 test("the unsupported and unconfirmed fixture helpers keep their candidate lanes", () => {
   assert.deepEqual(plotFor(unsupportedSnapshot()), {
     route: {
-      value: "Unknown (unsupported-handler)", meta: "Unknown (unsupported-handler) · Port Unknown (unsupported-handler) · Mount Unknown (unsupported-handler) · Exposure unknown",
+      value: "Unknown (unsupported-handler)", meta: "Unknown (unsupported-handler) · Port Unknown (unsupported-handler) · Mount Unknown (unsupported-handler) · Access unknown",
       exposure: "unknown", exposureText: null
     },
-    targetHop: `${SERVE} · Fresh · not correlated`,
+    targetHop: `${SERVE} · Current · not matched`,
     target: { value: "Unknown (unsupported-handler)", meta: "Target type Unknown (unsupported-handler) · Unsupported (unsupported-handler)" },
     lanes: [lane({ listenerHop: RETAINED })], gap: null,
-    outcome: { label: "Unsupported", evidenceState: "Not correlated: unsupported target", explanation: FIXTURE_EXPLANATION },
+    outcome: { label: "Not supported", evidenceState: "Not matched: this type of target is not supported", explanation: FIXTURE_EXPLANATION },
     evidence: FIXTURE_EVIDENCE, limits: LIMITS, connected: false, tone: "off"
   });
   const unconfirmed = plotFor(unconfirmedSnapshot());
-  assert.deepEqual(unconfirmed.lanes, [lane({ processHop: "No process attribution (identity-unconfirmed)", process: UNCONFIRMED })]);
+  assert.deepEqual(unconfirmed.lanes, [lane({ processHop: "Process unknown (identity-unconfirmed)", process: UNCONFIRMED })]);
   assert.equal(unconfirmed.connected, true);
 });
 
 test("candidateTexts returns the row's candidate strings", () => {
   const candidateOf = data => trace(validateSnapshot(data), routeFor(data), context()).candidates[0];
   const plain = candidateOf(snapshot());
-  assert.deepEqual(candidateTexts(plain, true, context()), { listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Observed ${seen}` }, process: CONFIRMED });
-  assert.deepEqual(candidateTexts(plain, false, context()), { listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last observed ${seen}` }, process: CONFIRMED });
+  assert.deepEqual(candidateTexts(plain, true, context()), { listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Seen ${seen}` }, process: CONFIRMED });
+  assert.deepEqual(candidateTexts(plain, false, context()), { listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4 · Last seen ${seen}` }, process: CONFIRMED });
 
   const altered = snapshot();
   Object.assign(altered.listeners[0], { family: "IPv6", address: "::1" });
   Object.assign(altered.processes[0], { displayLabel: null, displayLabelReason: "label-unavailable", cwd: null, cwdReason: "cwd-unavailable" });
   assert.deepEqual(candidateTexts(candidateOf(altered), true, context()), {
-    listener: { value: "[::1]:4317 TCP", meta: `IPv6 · Observed ${seen}` },
-    process: { value: "Unknown (label-unavailable) · PID 101", meta: "CWD Unknown (cwd-unavailable)" }
+    listener: { value: "[::1]:4317 TCP", meta: `IPv6 · Seen ${seen}` },
+    process: { value: "Unknown (label-unavailable) · PID 101", meta: "Directory Unknown (cwd-unavailable)" }
   });
 
   const hostile = snapshot();
   hostile.listeners[0].family = "IPv4\u0007";
   Object.assign(hostile.processes[0], { displayLabel: "<img onerror='x'>\u202E", cwd: "/fixture/\u202Ecwd" });
   assert.deepEqual(candidateTexts(candidateOf(hostile), true, context()), {
-    listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4\\u0007 · Observed ${seen}` },
-    process: { value: "<img onerror='x'>\\u202E · PID 101", meta: "CWD /fixture/\\u202Ecwd" }
+    listener: { value: "127.0.0.1:4317 TCP", meta: `IPv4\\u0007 · Seen ${seen}` },
+    process: { value: "<img onerror='x'>\\u202E · PID 101", meta: "Directory /fixture/\\u202Ecwd" }
   });
 
   assert.deepEqual(candidateTexts(candidateOf(unconfirmedSnapshot()), true, context()).process, UNCONFIRMED);
@@ -590,9 +590,9 @@ test("projectsFor reads only directory associations of a confirmed process", () 
   assert.deepEqual(data, original);
 
   Object.assign(data.projects[0], { state: "unknown", stateReason: "starting", reportedState: "starting" });
-  assert.deepEqual(projectsFor(data, route, ID("1"), context()), [{ hop: PROJECT_HOP, value: "sample-project", meta: "Root /fixture/project · Starting" }]);
+  assert.deepEqual(projectsFor(data, route, ID("1"), context()), [{ hop: PROJECT_HOP, value: "sample-project", meta: "Directory /fixture/project · Starting" }]);
   assert.deepEqual(projectsFor(data, route, ID("1"), context(NOW, true)),
-    [{ hop: `${PROJECT_HOP} · last known observation`, value: "sample-project", meta: "Root /fixture/project · Last known: Starting" }]);
+    [{ hop: `${PROJECT_HOP} · last known`, value: "sample-project", meta: "Directory /fixture/project · Last known: Starting" }]);
 
   // A record with an exposure id is a route correlation, whatever its method.
   association.exposureId = ID("4");

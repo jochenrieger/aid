@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ACTION_LIMIT, CONTROLS_LIMIT, CONTROLS_SCHEMA, ControlsDataError, ENROLLMENT_LIMIT, POLL_IDLE, POLL_TRANSITION, announcement, chosenLocal, compactPair, controlAction, orderedLocal,
-  localLaunch, offeredAction, outcomeNote, pollDelay, presentLocal, publicSite, replacesPrimary, safeLocalUrl, unavailableWords, validateControls
+  localLaunch, manifestWords, offeredAction, outcomeNote, pollDelay, presentLocal, publicSite, replacesPrimary, safeLocalUrl, serversOnly, unavailableWords, validateControls
 } from "../static/work-local.js";
 import { localEntry, localEnvelope as rawLocalEnvelope } from "./work-local-helpers.mjs";
 const localEnvelope = (...args) => ({ sourceContext: null, ...rawLocalEnvelope(...args) });
@@ -100,8 +100,8 @@ test("each state has its mark, words and one button that keeps its place", () =>
   assert.deepEqual(brief(shown({ state: "running", readiness: "checking", can_start: false, can_stop: true })), ["attention", "Running · checking", ["Stop", true, "stop"]]);
   assert.deepEqual(brief(shown({ state: "stopping", can_start: false })), ["attention", "Stopping", ["Stop", false, null, true]]);
   assert.equal(shown({ state: "stopping", can_start: false }).button.reason, "Stopping", "a busy button names the transition as its reason");
-  const failed = shown({ state: "failed", can_start: false, reason: "setup_needs_review", message: "Setup needs review." });
-  assert.deepEqual([...brief(failed), failed.summary, failed.button.reason], ["bad", "Failed", ["Start", false, null], "Failed · Setup needs review.", "Setup needs review."]);
+  const failed = shown({ state: "failed", can_start: false, reason: "setup_needs_review", message: "A startup file changed since this server was set up." });
+  assert.deepEqual([...brief(failed), failed.summary, failed.button.reason], ["bad", "Failed", ["Start", false, null], "Failed · A startup file changed since this server was set up.", "A startup file changed since this server was set up."]);
   const unknown = shown({ state: "unknown", can_start: false, reason: "ownership_unknown" });
   assert.deepEqual([...brief(unknown), unknown.active], ["unknown", "Unknown", ["Start", false, null], false], "unknown is never called stopped and offers nothing");
   // A server started outside AID is running as any other; Stop follows can_stop alone and no origin is stated on the bar.
@@ -116,18 +116,18 @@ test("each state has its mark, words and one button that keeps its place", () =>
   const checking = shown({ state: "running", readiness: "checking", can_start: false, can_stop: true, url: "http://127.0.0.1:3110/" });
   assert.deepEqual([checking.url, checking.address, checking.host, checking.openReason], ["", "http://127.0.0.1:3110/", "127.0.0.1:3110", "Not ready yet"]);
   assert.deepEqual([shown({ state: "stopped", url: "http://127.0.0.1:3110/" }).openReason, shown({ state: "starting", url: "http://127.0.0.1:3110/" }).openReason, shown({ state: "running", readiness: "ready" }).openReason],
-    ["Not running", "Opens once the server is ready", "No local address is declared"]);
+    ["Not running", "Opens once the server is ready", "No local address is set"]);
   // A run AID owns whose endpoint answer cannot be tied to it: running, never ready, no address, Stop kept.
-  const unattributed = validateControls(localEnvelope([localEntry({ state: "running", readiness: "unchecked", reason: "endpoint_unattributed", message: "The endpoint answer cannot be attributed to this run.", can_start: false, can_stop: true, url: "" })])).enrollments[0];
+  const unattributed = validateControls(localEnvelope([localEntry({ state: "running", readiness: "unchecked", reason: "endpoint_unattributed", message: "The address answers, but AID cannot tell whether this server is the one answering.", can_start: false, can_stop: true, url: "" })])).enrollments[0];
   assert.equal(unattributed.reason, "endpoint_unattributed");
   const loose = presentLocal(unattributed);
-  assert.deepEqual([...brief(loose), loose.url, loose.message, loose.summary], ["attention", "Running · not checked", ["Stop", true, "stop"], "", "The endpoint answer cannot be attributed to this run.", "Running · not checked"]);
+  assert.deepEqual([...brief(loose), loose.url, loose.message, loose.summary], ["attention", "Running · not checked", ["Stop", true, "stop"], "", "The address answers, but AID cannot tell whether this server is the one answering.", "Running · not checked"]);
   // The action this page sent: the same button, disabled, until the answer.
   assert.deepEqual(brief(shown({ state: "stopped", can_start: true }, { pending: "start" })), ["off", "Stopped", ["Start", false, null, true]]);
   assert.deepEqual(brief(shown({ state: "running", readiness: "ready", can_start: false, can_stop: true }, { pending: "stop" })), ["ok", "Running", ["Stop", false, null, true]]);
   // Supervisor not reached: the last known entry is unknown and offers nothing, not even its address.
   const lost = shown({ state: "running", readiness: "ready", can_start: false, can_stop: true, url: "http://127.0.0.1:3110/" }, { available: false, problem: unavailableWords("supervisor_absent") });
-  assert.deepEqual([...brief(lost), lost.url, lost.button.reason, lost.openReason, lost.active], ["unknown", "Unknown · AID's supervisor is not running", ["Stop", false, null], "", "AID's supervisor is not running", "AID's supervisor is not running", false]);
+  assert.deepEqual([...brief(lost), lost.url, lost.button.reason, lost.openReason, lost.active], ["unknown", "Unknown · AID's control service is not running", ["Stop", false, null], "", "AID's control service is not running", "AID's control service is not running", false]);
 });
 
 test("a row or a card controls the chosen server, else the first active one, else the first", () => {
@@ -237,7 +237,7 @@ test("polling is fast only while something moves, and only an ended transition i
   for (const [before, after] of [[undefined, ready], [ready, ready], [localEntry(), starting], [starting, starting], [starting, localEntry({ state: "stopping" })]]) assert.equal(announcement(before, after, "A"), "");
   assert.equal(outcomeNote("accepted", "start"), "");
   assert.match(outcomeNote("conflict", "start"), /^Not started: the server's state had changed/);
-  assert.match(outcomeNote("unavailable", "stop"), /^Not stopped: AID's supervisor is not available/);
+  assert.match(outcomeNote("unavailable", "stop"), /^Not stopped: AID's control service is not available/);
 });
 
 
@@ -253,4 +253,30 @@ test("controls keep only a strictly validated nullable HTTP source context", () 
   assert.equal(code(() => validateControls(missing)), "invalid");
   assert.deepEqual(Object.keys(JSON.parse(controlAction({ id: "en-1", action: "stop", epoch: "e-1", revision: 7, run_id: "r-1", sourceContext: "f".repeat(64) }))),
     ["id", "action", "epoch", "revision", "run_id"]);
+});
+
+test("a known reason code is said in the page's words, and an unknown one keeps the service's sentence", () => {
+  const said = change => presentLocal(localEntry({ can_start: false, ...change }));
+  const busy = said({ reason: "root_busy", message: "A sentence of the service." });
+  assert.equal(busy.message, "Another server of this project is starting, running or in an unclear state.");
+  assert.equal(busy.button.reason, busy.message);
+  assert.equal(said({ reason: "a_later_code", message: "A sentence of the service." }).message, "A sentence of the service.");
+  assert.equal(said({ reason: "constructor", message: "" }).message, "");
+  assert.equal(said({ phases: [{ id: "vite", label: "Vite", state: "failed", readiness: "failed", reason: "start_failed", message: "x" }] }).phases[0].message, "The start ended without a running server.");
+});
+
+test("an unusable .aid.yml says why, offers nothing and takes no server's place", () => {
+  const note = "The cwd folder of a server is missing or not inside this project.";
+  const broken = presentLocal(localEntry({ id: "en-file", surface_id: ".aid.yml", label: "aid.yml", state: "unknown", reason: "source_unavailable", can_start: false, notes: [note] }));
+  const server = presentLocal(localEntry({ state: "running", readiness: "ready", can_start: false, can_stop: true, url: "http://127.0.0.1:3000/" }));
+  assert.equal(broken.button.enabled, false);
+  assert.equal(manifestWords([server]), "");
+  assert.equal(manifestWords([broken]), `AID could not use aid.yml. ${note} AID checks it again within about 30 seconds.`);
+  // Nothing is read again while the control service does not answer.
+  const lost = presentLocal(localEntry({ surface_id: ".aid.yml", label: "aid.yml", state: "unknown", reason: "source_unavailable", can_start: false, notes: [note] }), { available: false });
+  assert.equal(manifestWords([lost]), `Last known: AID could not use aid.yml. ${note}`);
+  assert.match(manifestWords([broken, server]), /^AID could not use part of aid\.yml\. /);
+  assert.deepEqual(serversOnly([broken, server]), [server]);
+  const local = { type: "open", endpoint: { id: "web" }, url: "http://127.0.0.1:3000/" };
+  assert.deepEqual([localLaunch([broken, server], local), localLaunch([broken], local)], [{ open: "http://127.0.0.1:3000/" }, null]);
 });

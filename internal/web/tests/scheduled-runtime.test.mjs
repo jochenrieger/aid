@@ -6,12 +6,12 @@ import { definition, ID, snapshot, stamp, START } from "./fixtures.mjs";
 
 const context = (extra = {}) => ({ now: START + 1000, receivedAt: stamp(0), uncertain: false, ...extra });
 const observe = (data, index = 0, ctx = context()) => scheduledObservation(data.launchdDefinitions[index], data, ctx);
-// The two badges of a row: the runtime label and tone, then the GUI override label and tone, null when there is no second badge.
+// The two badges of a row: the runtime label and tone, then the On/off state in macOS label and tone, null when there is no second badge.
 const badges = (data, index = 0, ctx = context()) => {
   const { status, gui } = observe(data, index, ctx);
   return [status.label, status.tone, gui?.label ?? null, gui?.tone ?? null];
 };
-const UNKNOWN = ["Runtime unknown", "unknown", null, null];
+const UNKNOWN = ["Status unknown", "unknown", null, null];
 
 test("runtime transport enforces both source scopes, exact fields, identities and tuple invariants", () => {
   const mutations = [
@@ -57,7 +57,7 @@ test("basenames and empty dictionaries are identifiable without fabricated label
   data.launchdDefinitions = [empty];
   assert.equal(validateSnapshot(data), data);
   assert.equal(records(data, "scheduled")[0].name, "sample.empty.plist");
-  assert.match(observe(data).classification, /Empty dictionary; no job definition/);
+  assert.match(observe(data).classification, /Empty file; no job/);
   assert.equal(observe(data).runtime.row, null);
   assert.equal(observe(data).disabled.row, null);
   const invalidName = structuredClone(data);
@@ -79,15 +79,15 @@ test("current names associate separately with caller runtime and GUI overrides d
   const data = snapshot();
   const original = structuredClone(data);
   assert.equal(observe(data).runtime.current, true);
-  assert.match(observe(data).loaded, /PID 707.*caller context/);
-  assert.match(observe(data).override, /No explicit override.*GUI domain/);
-  assert.match(observe(data, 1).loaded, /Not listed in caller context/);
-  assert.match(observe(data, 1).override, /Disabled override in GUI domain/);
-  assert.match(observe(data, 2).loaded, /Listed; no PID reported/);
-  assert.match(observe(data, 2).lastExit, /Signal 15 \(-15\).*exit time is not supplied/);
+  assert.match(observe(data).loaded, /PID 707 reported by launchctl/);
+  assert.match(observe(data).override, /No on\/off setting in macOS/);
+  assert.match(observe(data, 1).loaded, /Not listed by launchctl/);
+  assert.match(observe(data, 1).override, /Disabled in macOS/);
+  assert.match(observe(data, 2).loaded, /Listed by launchctl, no process ID/);
+  assert.match(observe(data, 2).lastExit, /Signal 15 \(-15\).*the time is not known/);
   assert.equal(observe(data, 4).runtime.row.id, observe(data).runtime.row.id, "duplicate definitions share only the label fact");
   assert.equal(overview(data, "707", context()).definitions.length, 2);
-  assert.equal(overview(data, "disabled override", context()).definitions.length, 1);
+  assert.equal(overview(data, "disabled in macos", context()).definitions.length, 1);
   assert.deepEqual(data, original);
 });
 
@@ -100,7 +100,7 @@ test("partial command results keep positive facts but cannot establish absent ro
   assert.equal(observe(data, 1).disabled.current, true);
   data.launchdRuntime[0].observedAt = stamp(-1000);
   assert.equal(observe(data).runtime.current, false, "carried positive tuple is dated");
-  assert.match(observe(data).runtimeEvidence, /^Last observed: PID 707/);
+  assert.match(observe(data).runtimeEvidence, /^Last seen: PID 707/);
 });
 
 test("generation, scope, TTL and client uncertainty demote each current association without rewriting dated evidence", () => {
@@ -115,7 +115,7 @@ test("generation, scope, TTL and client uncertainty demote each current associat
     const result = observe(data);
     assert.equal(result.runtime.current, false);
     assert.match(result.loaded, /^Unknown/);
-    assert.match(result.runtimeEvidence, /^Last observed/);
+    assert.match(result.runtimeEvidence, /^Last seen/);
   }
   const data = snapshot();
   for (const ctx of [context({ uncertain: true }), context({ now: START + 90001 })]) {
@@ -143,12 +143,12 @@ test("carried definitions and empty files stay dated in a fresh partial source",
   const source = data.sources[4];
   data.launchdDefinitions[0].observedAt = stamp(0);
   assert.equal(definitionCurrent(data.launchdDefinitions[0], source, ctx), false);
-  assert.match(definitionPresence(data.launchdDefinitions[0], source, ctx), /current presence unknown/);
+  assert.match(definitionPresence(data.launchdDefinitions[0], source, ctx), /unknown whether it is still there/);
   assert.match(observe(data, 0, ctx).classification, /^Last read:/);
   assert.equal(recordTone(records(data, "scheduled").find(row => row.id === data.launchdDefinitions[0].id), data, ctx), "unknown");
   data.launchdDefinitions = [definition(ID("9"), { label: null, parseStatus: "empty-dictionary", observedAt: stamp(0) })];
-  assert.match(observe(data, 0, ctx).caption, /^Last read: Empty dictionary/);
-  assert.match(definitionPresence(data.launchdDefinitions[0], source, ctx), /current presence unknown/);
+  assert.match(observe(data, 0, ctx).caption, /^Last read: Empty file/);
+  assert.match(definitionPresence(data.launchdDefinitions[0], source, ctx), /unknown whether it is still there/);
 });
 
 test("search retains explicitly dated PID and override evidence after a definitions refresh", () => {
@@ -157,28 +157,28 @@ test("search retains explicitly dated PID and override evidence after a definiti
   assert.equal(observe(data).runtime.current, false);
   assert.equal(observe(data, 1).disabled.current, false);
   assert.equal(overview(data, "707", context()).definitions.length, 2);
-  assert.equal(overview(data, "disabled override", context()).definitions.length, 1);
-  assert.match(observe(data, 1).overrideEvidence, /^Last observed:/);
+  assert.equal(overview(data, "disabled in macos", context()).definitions.length, 1);
+  assert.match(observe(data, 1).overrideEvidence, /^Last seen:/);
 });
 
 test("the runtime badge states the current caller-context report and the GUI badge only a current explicit override", () => {
   const data = validateSnapshot(snapshot());
   const original = structuredClone(data);
-  assert.deepEqual(badges(data), ["Running (caller context)", "ok", null, null], "no explicit override reported: no second badge");
-  assert.deepEqual(badges(data, 1), ["Not listed (caller context)", "off", "GUI: disabled", "off"]);
-  assert.deepEqual(badges(data, 2), ["Listed, no PID", "present", "GUI: enabled", "ok"], "an enabled override is green beside an idle job, and the job's own badge stays grey");
-  assert.deepEqual(badges(data, 4), ["Running (caller context)", "ok", null, null], "a duplicate definition shares the label's report");
+  assert.deepEqual(badges(data), ["Running (launchctl)", "ok", null, null], "no explicit override reported: no second badge");
+  assert.deepEqual(badges(data, 1), ["Not listed (launchctl)", "off", "macOS: disabled", "off"]);
+  assert.deepEqual(badges(data, 2), ["Listed, no process ID", "present", "macOS: enabled", "ok"], "an enabled override is green beside an idle job, and the job's own badge stays grey");
+  assert.deepEqual(badges(data, 4), ["Running (launchctl)", "ok", null, null], "a duplicate definition shares the label's report");
   for (const index of [3, 5]) assert.deepEqual(badges(data, index), UNKNOWN, "no label, nothing to associate");
   assert.deepEqual(data, original);
   // The captions and the drawer keep their wording beside the badges.
-  assert.equal(observe(data, 1).caption, "Not listed in caller context · Disabled override in GUI domain (UID 501)");
-  assert.equal(observe(data, 3).caption, "Runtime unknown · Definition issues");
+  assert.equal(observe(data, 1).caption, "Not listed by launchctl · Disabled in macOS (user ID 501)");
+  assert.equal(observe(data, 3).caption, "Status unknown · Problems in the job file");
 });
 
-test("a disabled GUI override beside an observed PID stays two badges, and neither a last exit nor a loading default changes them", () => {
+test("a disabled On/off state in macOS beside an observed PID stays two badges, and neither a last exit nor a loading default changes them", () => {
   const data = snapshot();
   data.launchdDisabled[0].overrideState = "disabled";
-  const both = ["Running (caller context)", "ok", "GUI: disabled", "off"];
+  const both = ["Running (launchctl)", "ok", "macOS: disabled", "off"];
   assert.deepEqual(badges(validateSnapshot(data)), both);
   // The definition's own loading default and a failing last exit decide neither badge.
   data.launchdDefinitions[0].disabled = true;
@@ -188,7 +188,7 @@ test("a disabled GUI override beside an observed PID stays two badges, and neith
   data.launchdDisabled[2].overrideState = "not-reported";
   for (const lastExit of [0, -15, 1]) {
     data.launchdRuntime[2].lastExit = lastExit;
-    assert.deepEqual(badges(validateSnapshot(data), 2), ["Listed, no PID", "present", null, null], String(lastExit));
+    assert.deepEqual(badges(validateSnapshot(data), 2), ["Listed, no process ID", "present", null, null], String(lastExit));
   }
   // The runtime badge never speaks of enablement, scheduling or success.
   for (const index of data.launchdDefinitions.keys()) assert.doesNotMatch(observe(data, index).status.label, /abled|active|schedul|succe|health/i);
@@ -197,9 +197,9 @@ test("a disabled GUI override beside an observed PID stays two badges, and neith
 test("partial runtime and override sources keep their positive badges and leave the rest unknown", () => {
   const data = snapshot();
   for (const index of [5, 6]) Object.assign(data.sources[index], { availability: "partial", complete: false });
-  assert.deepEqual(badges(data), ["Running (caller context)", "ok", null, null], "a listed PID is a positive fact; a missing override is not");
-  assert.deepEqual(badges(data, 1), ["Runtime unknown", "unknown", "GUI: disabled", "off"], "a label missing from a partial list is not Not listed");
-  assert.deepEqual(badges(data, 2), ["Listed, no PID", "present", "GUI: enabled", "ok"]);
+  assert.deepEqual(badges(data), ["Running (launchctl)", "ok", null, null], "a listed PID is a positive fact; a missing override is not");
+  assert.deepEqual(badges(data, 1), ["Status unknown", "unknown", "macOS: disabled", "off"], "a label missing from a partial list is not Not listed");
+  assert.deepEqual(badges(data, 2), ["Listed, no process ID", "present", "macOS: enabled", "ok"]);
 });
 
 test("the override detail is green only for a current explicit enabled override and amber once the observation cannot say", () => {
@@ -221,7 +221,7 @@ test("the override detail is green only for a current explicit enabled override 
   assert.equal(observe(data, 0, context({ uncertain: true })).overrideTone, "unknown");
 });
 
-test("stale, uncertain, mismatched and unavailable evidence shows Runtime unknown and drops the GUI badge of that source", () => {
+test("stale, uncertain, mismatched and unavailable evidence shows Status unknown and drops the GUI badge of that source", () => {
   // Every case leaves the definition of sample.calendar without a current association to either source.
   for (const mutate of [
     data => { data.sources[4].observationGeneration++; },
@@ -238,10 +238,10 @@ test("stale, uncertain, mismatched and unavailable evidence shows Runtime unknow
   }
   // One source failing takes its own badge only.
   data.sources[5].availability = "unavailable";
-  assert.deepEqual(badges(data, 1), ["Runtime unknown", "unknown", "GUI: disabled", "off"]);
+  assert.deepEqual(badges(data, 1), ["Status unknown", "unknown", "macOS: disabled", "off"]);
   data.sources[5].availability = "ok";
   data.sources[6].availability = "unavailable";
-  assert.deepEqual(badges(data, 1), ["Not listed (caller context)", "off", null, null]);
+  assert.deepEqual(badges(data, 1), ["Not listed (launchctl)", "off", null, null]);
   data.sources[6].availability = "ok";
   // A carried runtime tuple is dated, an undecided one says nothing, and an unknown override is no override badge.
   data.launchdRuntime[0].observedAt = stamp(-1000);
@@ -254,14 +254,14 @@ test("stale, uncertain, mismatched and unavailable evidence shows Runtime unknow
 test("an empty file is no job definition, current or dated, and gains no runtime or GUI badge", () => {
   const data = snapshot();
   data.launchdDefinitions = [definition(ID("9"), { label: null, fileName: "sample.empty.plist", parseStatus: "empty-dictionary" })];
-  assert.deepEqual(badges(validateSnapshot(data)), ["No job definition", "off", null, null]);
+  assert.deepEqual(badges(validateSnapshot(data)), ["No job", "off", null, null]);
   for (const ctx of [context({ uncertain: true }), context({ now: START + 90001 })]) {
-    assert.deepEqual(badges(data, 0, ctx), ["Last read: No job definition", "unknown", null, null]);
+    assert.deepEqual(badges(data, 0, ctx), ["Last read: No job", "unknown", null, null]);
   }
   // Carried into a newer partial observation, the read is dated although the source is fresh.
   const later = snapshot(30000);
   later.launchdDefinitions = [definition(ID("9"), { label: null, parseStatus: "empty-dictionary", observedAt: stamp(0) })];
-  assert.deepEqual(badges(later, 0, context({ now: START + 31000, receivedAt: stamp(30000) })), ["Last read: No job definition", "unknown", null, null]);
+  assert.deepEqual(badges(later, 0, context({ now: START + 31000, receivedAt: stamp(30000) })), ["Last read: No job", "unknown", null, null]);
 });
 
 test("search finds a definition by the words its badges show now, in page order", () => {
@@ -269,23 +269,23 @@ test("search finds a definition by the words its badges show now, in page order"
   // The overview's own search projection: every caller, the page and the palette alike, reads these matches.
   const found = (query, ctx = context()) => overview(data, query, ctx).definitions.map(row => row.raw.label ?? row.raw.fileName);
   assert.deepEqual(found("running"), ["sample.interval", "sample.interval"]);
-  assert.deepEqual(found("  RUNNING (caller "), ["sample.interval", "sample.interval"]);
-  assert.deepEqual(found("gui: disabled"), ["sample.calendar"]);
-  assert.deepEqual(found("gui: enabled"), ["sample.conditions"]);
-  assert.deepEqual(found("listed, no pid"), ["sample.conditions"]);
-  assert.deepEqual(found("not listed (caller context)"), ["sample.calendar"]);
-  assert.deepEqual(found("runtime unknown"), ["sample.binary.plist", "sample.unreadable.plist"]);
+  assert.deepEqual(found("  RUNNING (launchc"), ["sample.interval", "sample.interval"]);
+  assert.deepEqual(found("macos: disabled"), ["sample.calendar"]);
+  assert.deepEqual(found("macos: enabled"), ["sample.conditions"]);
+  assert.deepEqual(found("listed, no process id"), ["sample.conditions"]);
+  assert.deepEqual(found("not listed (launchctl)"), ["sample.calendar"]);
+  assert.deepEqual(found("status unknown"), ["sample.binary.plist", "sample.unreadable.plist"]);
   // Matches of the caption and of a badge are one list without repeats; no query keeps every definition.
-  assert.deepEqual(found("caller context"), ["sample.calendar", "sample.conditions", "sample.interval", "sample.interval"]);
+  assert.deepEqual(found("launchctl"), ["sample.calendar", "sample.conditions", "sample.interval", "sample.interval"]);
   assert.equal(found("").length, 6);
   assert.deepEqual(found("nothing matches here"), []);
   // The words follow the badge: once the runtime source is stale no row is found as running, while the dated PID stays searchable.
   const stale = context({ now: START + 90001 });
   assert.deepEqual(found("running", stale), []);
-  assert.equal(found("runtime unknown", stale).length, 6);
+  assert.equal(found("status unknown", stale).length, 6);
   assert.equal(found("707", stale).length, 2);
   // A disabled override beside a running PID is found by either badge.
   data.launchdDisabled[0].overrideState = "disabled";
-  assert.deepEqual(found("gui: disabled"), ["sample.calendar", "sample.interval", "sample.interval"]);
+  assert.deepEqual(found("macos: disabled"), ["sample.calendar", "sample.interval", "sample.interval"]);
   assert.deepEqual(found("running"), ["sample.interval", "sample.interval"]);
 });
