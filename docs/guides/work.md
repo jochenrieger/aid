@@ -1,7 +1,15 @@
-# Work: find and organize projects
+# Work: find projects, helpers and agent skills
 
-Work is the first page you see after signing in. It lists the Git projects in
-your workspace folders, with their addresses, commands and server controls.
+Work is the first page you see after signing in. It brings the Git projects
+in your workspace folders and the tools they declare into one search.
+
+**Remember the task but forgot the repo?** Choose **All**, press `/` and type
+a word like `mockup`. In the [sample workspace](../../README.md), that finds
+Brand Kit, its mockup script and the `variants` skill. The skill matches
+because its description mentions a mockup. Choose **Copy** to get the command
+or skill name. Select the star to keep it in **Favourites**.
+
+![Searching for mockup across 114 projects, 128 helpers and 55 skills](../images/search.png)
 
 ## Add a workspace folder
 
@@ -59,21 +67,23 @@ a **Start** button, see [Server controls](server-controls.md).
 
 ## List your tools
 
-To keep scripts, CLIs and agent skills visible, add a `TOOLS.yml` at the
-project root:
+AID discovers Git projects automatically. To make a script, CLI or agent
+skill searchable, list it in `TOOLS.yml` at the project root. Write the
+summary using words you would search for months later. Here is the pair
+from the mockup example.
 
 ```yaml
 schema: cag-tools/1
 tools:
   - id: mockup
-    summary: Render a page mockup from a brief.
+    summary: Render a page mockup from a short brief.
     kind: script
     path: scripts
     entry: scripts/mockup.py
     interfaces:
-      - {kind: command, name: python3 scripts/mockup.py --help}
+      - {kind: command, name: python3 scripts/mockup.py --brief brief.md}
   - id: variants
-    summary: Produce alternative versions of a design.
+    summary: Turn a page mockup into three design alternatives.
     kind: skill
     path: skills/variants
     entry: skills/variants/SKILL.md
@@ -107,9 +117,9 @@ are private to AID. They never rename folders or change project files.
 
 ## Favourites
 
-Select the star on a project to add it to **Favourites**. Drag a card, or
-focus it and press Option+Arrow, to change the order. Option+1 to Option+9
-launch the first nine favourites.
+Select the star on a project, helper or skill to add it to **Favourites**.
+To change the order, drag a card or focus it and press Option+Arrow.
+Option+1 to Option+9 launch the first nine favourites.
 
 Favourites, their order, the layout and the opening tab are saved by AID, so
 every browser that signs in to the same AID sees them.

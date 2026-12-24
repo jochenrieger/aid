@@ -1,8 +1,8 @@
 # Artifacts: review leftover files
 
-Coding agents and test tools leave screenshots, recordings, logs and scratch
-scripts behind. Artifacts finds them, lets you decide what to keep, and moves
-the rest to the Trash when you confirm it.
+After a few rounds of design changes, you might have dozens of screenshots
+and only one set worth keeping. Artifacts groups related files into bundles.
+Preview the results, keep the final set and review older ones for the Trash.
 
 Nothing is scanned or moved on its own.
 

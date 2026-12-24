@@ -1,20 +1,31 @@
 # AID
 
-AID is a macOS dashboard for the projects, services and development files on
-your machine. Open it in your browser on `127.0.0.1`.
+**Find the tools you already built.** AID is a local macOS dashboard for
+your Git projects, helper scripts and agent skills. It runs in your browser
+on `127.0.0.1` and needs no cloud account.
 
-- **Work:** project launcher with groups, personal aliases, favourites,
-  worktree grouping and explicit Start/Open/Stop controls for declared local
-  servers through a separate supervisor.
-- **Services:** read-only observation of native listeners, Tailscale Serve
-  routes, DDEV projects, containers and user LaunchAgents, with evidence,
-  history and persistent friendly names. A listening port is never treated as
-  application health.
-- **Artifacts:** bounded read-only scanning of leftover AI agent and tool
-  outputs, visual triage with raster/text previews, lifespan rules and
-  explicit, live-gated reversible purge to macOS Trash.
+You remember making page mockups last spring. Which repo had that script?
+In this fictional workspace, [searching for `mockup`](docs/guides/work.md)
+narrows **114 projects, 128 helpers and 55 skills** to three matches.
+You get the script, the project it belongs to and a skill called `variants`
+that you might have forgotten you had.
 
-![Work showing example projects with Start, Stop and Open controls](docs/images/work.png)
+![Eight favourite cards in Work, including the mockup script, variants skill and running Northwind Shop preview](docs/images/work.png)
+
+[Watch the tour](https://jochenrieger.github.io/aid/#tour) to see how to find
+a tool by its description and star it alongside the projects you use most.
+
+- **[Work](docs/guides/work.md)** finds Git projects in the folders you
+  choose. [List tools in `TOOLS.yml`](docs/guides/work.md#list-your-tools)
+  so you can search their descriptions and copy commands or skill names.
+  Star the ones you use most. Start, open and stop
+  [configured dev servers](docs/guides/server-controls.md) from the same page.
+- **[Services](docs/guides/services.md)** helps you figure out what's using a
+  port. Trace a local address to a process, container or DDEV project and
+  check when AID last saw it.
+- **[Artifacts](docs/guides/artifacts.md)** groups the screenshots, logs and
+  scratch files left by agents and test runs. Preview a batch, keep the
+  useful ones and move eligible leftovers to the Trash when you confirm.
 
 ## Quick start
 
@@ -81,7 +92,7 @@ port, pass `--port 3145` to the installer. To change an existing
 installation, use `aid service restart dashboard --port 3145`.
 
 The [first step of the walkthrough](docs/images/setup.png) shows the suggested
-folders. AID saves your settings in its private state directory. Both
+folders. AID saves your settings in its private state directory. All
 screenshots use sample data.
 
 The `aid` command is `~/.local/bin/aid`. If that directory is not on your PATH,
@@ -227,7 +238,7 @@ reporting instructions.
 
 ## Guides
 
-- [Work](docs/guides/work.md): workspace folders, groups, favourites and search
+- [Work](docs/guides/work.md): projects, helper scripts, agent skills, favourites and search
 - [Server controls](docs/guides/server-controls.md): `.aid.yml`, Start, Open and Stop
 - [Services](docs/guides/services.md): sources, evidence, names and history
 - [Artifacts](docs/guides/artifacts.md): scanning, triage and moving files to the Trash

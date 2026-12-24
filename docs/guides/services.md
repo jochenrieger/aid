@@ -1,7 +1,8 @@
 # Services: see what runs on your Mac
 
-Services shows what AID observes on this Mac: listening processes, DDEV
-projects, containers, Tailscale routes and scheduled jobs. It only observes.
+If a dev server says its port is busy, search for the port in Services.
+Check which process is listening and when AID last saw it. You can also
+look up DDEV projects, containers, Tailscale routes and scheduled jobs.
 Nothing on this page starts, stops or tests a service.
 
 **A listening port does not show whether an app works.** A process can hold a port and

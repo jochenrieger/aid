@@ -1,8 +1,9 @@
 # Server controls: Start, Open and Stop
 
-Work can start and stop a project's local server. You declare the server in a
-file called `.aid.yml` in the project root. DDEV projects get controls without
-that file.
+When you return to a project after a few months, Work can save you a hunt
+for the startup command and local URL. Declare them once in `.aid.yml` at
+the project root. Work then offers **Start**, **Open** and **Stop**.
+DDEV projects get controls without that file.
 
 Declared commands run with your user account and are not sandboxed. Read a
 project's `.aid.yml` before you choose **Start**, as you would any script.
