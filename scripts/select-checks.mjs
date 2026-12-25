@@ -43,6 +43,7 @@ const AREA_OF_TEST = {
   "directory-renderer.mjs": "renderer",
   "layout-smoke.mjs": QUICK_AREA,
   "work-shell.mjs": "work",
+  "work-thumbnails.mjs": "thumbnails",
   "shell-services-artifacts.mjs": "shell",
   "session-restart.mjs": "session",
   "artifacts-triage.mjs": "triage",

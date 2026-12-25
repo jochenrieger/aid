@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the browser suite, or only the named areas:
-//   node scripts/test-work-browser.mjs [renderer|layout|work|shell|triage ...]
+//   node scripts/test-work-browser.mjs [renderer|layout|work|thumbnails|shell|triage ...]
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { rendererChecks } from "../internal/web/tests/browser/directory-renderer.mjs";
@@ -9,6 +9,7 @@ import { layoutChecks } from "../internal/web/tests/browser/layout-smoke.mjs";
 import { shellChecks } from "../internal/web/tests/browser/shell-services-artifacts.mjs";
 import { sessionRestartChecks } from "../internal/web/tests/browser/session-restart.mjs";
 import { workChecks } from "../internal/web/tests/browser/work-shell.mjs";
+import { thumbnailChecks } from "../internal/web/tests/browser/work-thumbnails.mjs";
 import { artifactsTriageChecks } from "../internal/web/tests/browser/artifacts-triage.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -18,6 +19,7 @@ const areas = {
   renderer: ["Launcher renderer", async (renderer, browser) => { renderer.diagnostic(`${await rendererChecks(browser)} synthetic assertions`); }],
   layout: ["Layout at desktop, laptop and phone widths", layoutChecks],
   work: ["Work shell", workChecks],
+  thumbnails: ["Project thumbnails", thumbnailChecks],
   shell: ["Shell, Services and Artifacts", shellChecks],
   session: ["Staying signed in", sessionRestartChecks],
   triage: ["Artifacts visual triage desk", artifactsTriageChecks],

@@ -254,7 +254,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
     else same([actualRuntimeResponse.status,actualRuntime],[503,{error:"runtime-unavailable"}],"the actual fixture backend can refuse runtime proof without a browser-manufactured substitute");
     same((await fetch(`${base}/api/v1/setup/runtime`)).status,401,"the actual runtime route refuses an unauthenticated read");
     // Production headers on the shell and the new assets.
-    for (const path of ["/", "/directory.js", "/directory.css", "/work.css", "/work-view.js", "/work-model.js", "/work-store.js", "/work-preferences.js", "/work-covers.js", "/work-local.js", "/setup-model.js", "/setup-view.js", "/work-organization.js"]) {
+    for (const path of ["/", "/directory.js", "/directory.css", "/work.css", "/work-view.js", "/work-model.js", "/work-store.js", "/work-preferences.js", "/work-covers.js", "/work-thumbnails.js", "/work-local.js", "/setup-model.js", "/setup-view.js", "/work-organization.js"]) {
       const response = await fetch(base + path);
       same([response.status, response.headers.get("content-security-policy")], [200, CSP], `production CSP on ${path}`);
     }
@@ -583,7 +583,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
       await three.waitForFunction(() => document.querySelector("#work-view .dir-dialog").open);
       const position = await three.evaluate(() => {
         const sheet = document.querySelector("#work-view .dir-dialog"), controls = Array.from(sheet.querySelectorAll("a[href], button, summary, input, select, textarea"));
-        const chosen = controls.findLast(control => control.matches(".dir-mini")) ?? controls.at(-1);
+        const chosen = controls.findLast(control => control.matches(".dir-mini") && control.checkVisibility()) ?? controls.at(-1);
         chosen.focus(); window.__focused = chosen;
         return [controls.indexOf(chosen), chosen.tagName, chosen.textContent, controls.length > 2];
       });
@@ -1779,7 +1779,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         const wait = kind => new Promise(resolve => requests[kind].push({ resolve, answered: false }));
         const resolve = (kind, index, result) => { const pending = requests[kind][index]; if (!pending || pending.answered) throw new Error("no pending " + kind + " " + index); pending.answered = true; pending.resolve(result); };
         const client = {
-          showWork() {}, readWork: () => wait("work"), readLocal: () => wait("local"),
+          showWork() {}, readWork: () => wait("work"), readLocal: () => wait("local"), readCovers: async () => null,
           actLocal(body) { const result = wait("action"); requests.action.at(-1).body = body; return result; },
           readWorkPreferences: async () => ({ available: true, persistent: false, reason: null, revision: 1,
             preferences: { pins: [], view: "compact", filters: { group: "projects" }, collectionsVersion: 2 } }),

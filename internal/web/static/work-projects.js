@@ -36,7 +36,7 @@ export function projectGroups(records, presentation, bindings = [], bindingFor =
       if (!main) reason = "The original Git folder is missing from the project list. AID did not choose another one for you.";
     } else if (members.length === 1) main = members[0]; // Missing optional evidence does not replace a unique catalogue entry.
     group.main = main; group.folders = [...folders.values()]; group.reason = main ? "" : reason;
-    group.item = main ?? { id, record_key: members.length === 1 ? members[0].record_key : `aid-project:${id}`, kind: "project", name: members.every(member => member.name === members[0].name) ? members[0].name : id, pinned: members.length === 1 && members[0].pinned, pin_order: members.length === 1 ? members[0].pin_order : undefined, purpose: "Choose the main folder in details", collection: "unclassified" };
+    group.item = main ?? { id, record_key: members.length === 1 ? members[0].record_key : `aid-project:${id}`, kind: "project", name: members.every(member => member.name === members[0].name) ? members[0].name : id, pinned: members.length === 1 && members[0].pinned, pin_order: members.length === 1 ? members[0].pin_order : undefined, purpose: "Choose the main folder in details", collection: "unclassified", cover: members.find(member => member.cover)?.cover };
   }
   return result;
 }

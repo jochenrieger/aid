@@ -2748,7 +2748,7 @@
     "/api/v1/work/thumbnails/{name}": {
       "get": {
         "operationId": "workThumbnail",
-        "description": "One cover that an entry of the current projection names in cover.file. The projection is inspected again on every request. The file is a private regular file of at most 512 KiB whose bytes match its extension. A query string is refused. Every refusal is the same 404 and does not tell whether a file exists. Sent with Cross-Origin-Resource-Policy: same-origin.",
+        "description": "One cover that an entry of the current projection names in cover.file, or one of AID's own project thumbnails that the covers state names. The projection is inspected again on every request. The file is a private regular file of at most 512 KiB whose bytes match its extension. A query string is refused. Every refusal is the same 404 and does not tell whether a file exists. Sent with Cross-Origin-Resource-Policy: same-origin.",
         "parameters": [
           {
             "name": "name",
@@ -2819,6 +2819,261 @@
           },
           "405": {
             "description": "Method refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/work/covers": {
+      "get": {
+        "operationId": "workCovers",
+        "description": "Read the state of AID's own project thumbnails: which picture is kept for which project of the current catalogue, why the last capture failed, whether automatic capture is on, and whether a supported browser is installed. A read takes no query, opens no browser and names no address, folder or path. The pictures themselves come from the thumbnail route.",
+        "responses": {
+          "200": {
+            "description": "Current state, or an explicit unavailable state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkCoversResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Query refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unexpected host or origin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method refused, with Allow: GET, POST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "encoding-failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "changeWorkCovers",
+        "description": "One change of AID's own project thumbnails. capture takes a picture of one running and ready local server the current status names (aid.controls/v1), with an installed browser that can reach this machine only; it is answered at once and its end shows in a later read, and one capture runs at a time. choose keeps a JPEG the page made. remove forgets AID's own picture, so a cover of the catalogue shows again. never switches thumbnails of a project off, or on again. automatic switches capture for projects without any picture; it is off until it is switched on. No address, path or browser option is accepted. Same-origin Origin header is mandatory; the bearer token is checked before the body is read; a query is refused; the body is at most 737280 bytes of JSON with exactly the members of its action.",
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCoversChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Change kept; current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkCoversResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Capture started; current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkCoversResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "bad-request: a query, a body that is not one strict object, an unknown action, or an unknown, missing or repeated member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Unexpected host or origin, or origin-required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method refused, with Allow: GET, POST",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "project-unknown, server-not-running, capture-busy, cover-switched-off or cover-limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkCoversError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "body-limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "unsupported-media-type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "cover-invalid or address-not-local",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkCoversError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "covers-unavailable, covers-write-failed or covers-write-uncertain, or the response limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WorkCoversError"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "encoding-failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -15925,6 +16180,334 @@
           }
         },
         "description": "Optional bounded saved folder evidence, matched to source context, generation and exact raw project records. Never control authority. Omitted when missing, unsafe, invalid, stale or over 512 KiB."
+      },
+      "WorkCoversReason": {
+        "type": "string",
+        "enum": [
+          "disabled",
+          "unsafe-file",
+          "unreadable",
+          "oversize",
+          "malformed",
+          "foreign-host",
+          "newer-version",
+          "durability-uncertain"
+        ],
+        "description": "Why the thumbnails are not fully usable, with the meaning of NamesReason. disabled is a handler without the store. durability-uncertain keeps the pictures readable and takes no change until the service restarts. Every other reason leaves the file untouched; nothing is repaired."
+      },
+      "WorkCoversFailure": {
+        "type": "string",
+        "enum": [
+          "browser-missing",
+          "browser-failed",
+          "address-not-local",
+          "page-failed",
+          "page-error-status",
+          "page-left-project",
+          "page-needs-sign-in",
+          "page-blank",
+          "image-too-large",
+          "capture-timeout",
+          "covers-write-failed"
+        ],
+        "description": "Why the last capture of a project kept no picture. No address, page text or browser output is part of it."
+      },
+      "WorkCoversErrorCode": {
+        "type": "string",
+        "enum": [
+          "bad-request",
+          "origin-required",
+          "body-limit",
+          "unsupported-media-type",
+          "cover-invalid",
+          "project-unknown",
+          "server-not-running",
+          "address-not-local",
+          "capture-busy",
+          "cover-switched-off",
+          "cover-limit",
+          "covers-unavailable",
+          "covers-write-failed",
+          "covers-write-uncertain"
+        ],
+        "description": "The error codes of a refused change besides the general ones."
+      },
+      "WorkCoversError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/WorkCoversErrorCode"
+          }
+        }
+      },
+      "WorkCover": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "file",
+          "source",
+          "takenAt",
+          "never",
+          "failure",
+          "failedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^aid-cover-[0-9a-f]{32}\\.(webp|jpg)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "taken",
+                  "chosen"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "takenAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "never": {
+            "type": "boolean"
+          },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkCoversFailure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "description": "What is kept for one project. never means no thumbnail is taken or shown for it, whatever the catalogue names. A file is served by the thumbnail route."
+      },
+      "WorkCoversResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "available",
+          "writable",
+          "reason",
+          "automatic",
+          "browser",
+          "busy",
+          "projects"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "aid.work-covers/v1"
+            ]
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "writable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkCoversReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "Whether AID takes missing pictures of running local servers by itself."
+          },
+          "browser": {
+            "type": "boolean",
+            "description": "Whether a supported browser is installed."
+          },
+          "busy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048,
+                "description": "The project whose picture is being taken."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projects": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "$ref": "#/components/schemas/WorkCover"
+            }
+          }
+        }
+      },
+      "WorkCoversChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "server"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "capture"
+                ]
+              },
+              "server": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The id of a server in the current status."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "project",
+              "image"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "choose"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "image": {
+                "type": "string",
+                "minLength": 1,
+                "contentEncoding": "base64",
+                "description": "A JPEG of at most 512 KiB and 2560 by 1600 pixels."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "project"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "remove"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "project",
+              "on"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "never"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "on": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "action",
+              "on"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "automatic"
+                ]
+              },
+              "on": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
       }
     }
   }

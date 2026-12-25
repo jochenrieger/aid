@@ -125,6 +125,16 @@ func (p *dynamicWorkProxy) Thumbnail(name string) ([]byte, string, bool) {
 	return svc.Thumbnail(name)
 }
 
+func (p *dynamicWorkProxy) Projects() ([]work.CatalogueProject, bool) {
+	p.app.workMu.RLock()
+	svc := p.app.Work
+	p.app.workMu.RUnlock()
+	if svc == nil {
+		return nil, false
+	}
+	return svc.Projects()
+}
+
 func (p *dynamicWorkProxy) SourceContext() (string, bool) {
 	p.app.workMu.RLock()
 	svc := p.app.Work

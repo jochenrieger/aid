@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -227,6 +228,25 @@ func (s *Service) SetupRecords() setupstore.Records {
 		rows[i] = rec
 	}
 	return setupstore.Records{Available: true, Version: "available:" + version, Rows: rows}
+}
+
+// CatalogueProject is one project entry of the current projection.
+type CatalogueProject struct {
+	Key string
+	ID  string
+	// Covered reports a cover the projection names for this project ID.
+	Covered bool
+}
+
+// Projects returns the project entries of the current projection, or false
+// while it is not proven current. It refreshes as SetupRecords does.
+func (s *Service) Projects() ([]CatalogueProject, bool) {
+	if !s.SetupRecords().Available {
+		return nil, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.view.projects), true
 }
 
 func (s *Service) live() bool { return s.config.Fixture == "" && s.config.Directory != "" }

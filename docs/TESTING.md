@@ -98,6 +98,7 @@ for example `npm run test:browser -- layout` or `-- work shell`.
 | `renderer` | The launcher renderer, without a server |
 | `layout` | Sign-in and every workspace view at 1280 and 390 pixels wide: no horizontal overflow, no console or page error, no failed request, no error response |
 | `work` | The Work shell: launcher, catalogue, local servers, preferences, setup |
+| `thumbnails` | Project thumbnails: taking, choosing, removing, never, automatic; with a synthetic picture and no second browser |
 | `shell` | Sign-in, Services, the command palette, settings, dialogs |
 | `session` | Staying signed in across reloads and a dashboard restart |
 | `triage` | The Artifacts triage desk |
@@ -115,6 +116,15 @@ job runs both.
 | --- | --- | --- |
 | `TestSetupBundledOnboardingBrowser` | `setup-onboarding-native.mjs` | `AID_TEST_SETUP_ONBOARDING=1` and a prepared bundle; see [CI](CI.md) |
 | `TestArtifactsNativeBrowser` | `artifacts-native.mjs` | `AID_TEST_ARTIFACT_BROWSER=1` and `AID_TEST_ARTIFACT_BINARY`, the absolute path of a native `agent-artifacts` build in a directory only you can write to |
+
+The thumbnail engine has its own gate. It starts an installed Chrome, Edge,
+Brave or Chromium against local synthetic pages; a path instead of `1`
+selects the browser. CI does not run it. Run it when `internal/covers`
+changes:
+
+```sh
+AID_TEST_COVERS_BROWSER=1 ./scripts/go.sh test ./internal/covers -run Browser -count=1 -v
+```
 
 ## Choosing a test to write
 

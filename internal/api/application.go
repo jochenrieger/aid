@@ -23,6 +23,7 @@ import (
 	"github.com/jochenrieger/aid/internal/catalogueprovider"
 	"github.com/jochenrieger/aid/internal/collect"
 	"github.com/jochenrieger/aid/internal/control"
+	"github.com/jochenrieger/aid/internal/covers"
 	"github.com/jochenrieger/aid/internal/model"
 	"github.com/jochenrieger/aid/internal/names"
 	"github.com/jochenrieger/aid/internal/platform"
@@ -83,6 +84,10 @@ type Application struct {
 	Artifacts *artifacts.Service
 	// Work is always set: without a catalogue directory it serves that state.
 	Work *work.Service
+	// Covers is always set: AID's own project thumbnails. An unusable index
+	// serves its reason, and fixture mode keeps them in memory, starts no
+	// browser and answers a capture with a synthetic picture.
+	Covers *covers.Service
 	// WorkPreferences is the store of Work's favourites, their order, the list
 	// form and the opening tab. It is always set: an unusable store serves its
 	// reason, and fixture mode keeps the preferences in memory.
@@ -478,6 +483,7 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	a.scheduler.ReconcileSources()
 	saved := &Names{Store: a.Names, Resolver: names.NewResolver(private.Identity), Now: func() time.Time { return clock.Now().Wall.UTC() }}
 	proxy := &dynamicWorkProxy{app: a}
+	a.Covers = applicationCovers(config, private.HostID, proxy, a.Controls)
 	onServicesSaved := func(runtimeChanged bool) {
 		if runtimeChanged {
 			a.scheduler.ReconcileSources("containers", "ddev")
@@ -491,7 +497,7 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	if mode != "fixture" {
 		sessions = openSessions(config.StateDirectory)
 	}
-	handler, err := New(Config{Sessions: sessions, Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
+	handler, err := New(Config{Sessions: sessions, Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, Covers: a.Covers, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
 	if err != nil {
 		return nil, err
 	}
@@ -595,6 +601,7 @@ func (a *Application) Run(ctx context.Context) error {
 	if cat != nil {
 		cat.Start(a.workerCtx)
 	}
+	a.Covers.Start()
 	serverDone := make(chan error, 1)
 	schedulerDone := make(chan error, 1)
 	go func() { serverDone <- a.server.Serve(a.listener) }()
@@ -644,6 +651,11 @@ func (a *Application) Close() {
 		a.workMu.Lock()
 		a.closed.Store(true)
 		a.workMu.Unlock()
+		// A capture ends its browser and is joined first: it reads the
+		// catalogue and the controls and writes below the state directory.
+		if a.Covers != nil {
+			a.Covers.Close()
+		}
 		if a.workerCancel != nil {
 			a.workerCancel()
 		}

@@ -1,7 +1,7 @@
 # Cold-Start Handoff (Open-Source Refactor)
 
 The AID source is public at [github.com/jochenrieger/aid](https://github.com/jochenrieger/aid)
-with the release candidate tag `v0.9.0-rc.3`. Fresh-Mac acceptance is still
+with the release candidate tag `v0.9.0-rc.4`. Fresh-Mac acceptance is still
 pending; see [Source release acceptance](#source-release-acceptance). The
 [roadmap](ROADMAP.md#next) lists what comes next.
 
@@ -292,7 +292,7 @@ check without disturbing an existing daily installation on port `3140`:
 | --- | --- | --- |
 | **1. Disposable macOS VM** (Tart `macos-tahoe-vanilla`) | 24 GB download and a 50 GB sparse virtual disk; plan for about 35 GB free. Nothing to install in the guest, since the installer needs no Go or Xcode. Free it with `tart delete` and `tart prune`. | Strictest check: blank macOS, exact default port `3140` with the one-line installer, true reboot with automatic GUI login, and automatable over SSH/VNC. |
 | **2. Disposable local macOS user account** | Minimal (~1 minute in System Settings, no VM download; needs system-wide Go such as `brew install go`). | Tests real macOS `launchd` LaunchAgents, empty home, stock zsh, Safari session and logout/login persistence. Shares host `/opt/homebrew` and tools, and must pass `--port 3145` (or another free port) to avoid colliding with a host installation on `3140`. |
-| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; the colleague runs the one-line installer with `--version v0.9.0-rc.3` until a stable release exists. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
+| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; the colleague runs the one-line installer with `--version v0.9.0-rc.4` until a stable release exists. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
 
 Run this five-step checklist in the chosen environment:
 

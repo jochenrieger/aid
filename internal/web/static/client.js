@@ -4,6 +4,7 @@ import { DataError, validateHistory, validateSnapshot } from "./model.js";
 import { confirmsEdit, nameWriteOutcome, validateNames, validateNamesEdit } from "./names-model.js";
 import { browserSessionKeys } from "./session-key.js";
 import { CONTROLS_LIMIT, CONTROLS_PATH, ControlsDataError, controlAction, validateControls } from "./work-local.js";
+import { COVERS_LIMIT, COVERS_PATH, CoversDataError, validateCovers } from "./work-thumbnails.js";
 import {
   DIRECTORY_LIMIT, PRESENTATION_LIMIT, PREFERENCES_LIMIT, THUMBNAIL_LIMIT, THUMBNAIL_NAME, THUMBNAIL_TYPES, WorkDataError, preferencesSaveOutcome, samePreferences, validatePreferencesEnvelope,
   validateWork
@@ -167,6 +168,8 @@ export class DashboardClient {
   #workRefreshSlot;
   #localSlot;
   #localActionSlot;
+  #coversSlot;
+  #coversActionSlot;
   #preferencesSlot;
   #preferencesWriteSlot;
   #servicesSettingsSlot;
@@ -218,6 +221,8 @@ export class DashboardClient {
     this.#workRefreshSlot = new RequestSlot(clearTimer);
     this.#localSlot = new RequestSlot(clearTimer);
     this.#localActionSlot = new RequestSlot(clearTimer);
+    this.#coversSlot = new RequestSlot(clearTimer);
+    this.#coversActionSlot = new RequestSlot(clearTimer);
     this.#preferencesSlot = new RequestSlot(clearTimer);
     this.#preferencesWriteSlot = new RequestSlot(clearTimer);
     this.#servicesSettingsSlot = new RequestSlot(clearTimer);
@@ -798,7 +803,9 @@ export class DashboardClient {
     this.#cancelWorkRefresh();
     this.#workSlot.cancel();
     this.#localSlot.cancel();
+    this.#coversSlot.cancel();
     this.#localActionSlot.cancel();
+    this.#coversActionSlot.cancel();
     this.#preferencesSlot.cancel();
     this.#preferencesWriteSlot.cancel(undefined);
     this.#preferencesEditable = false;
@@ -822,6 +829,7 @@ export class DashboardClient {
       this.#cancelWorkRefresh();
       this.#workSlot.cancel();
       this.#localSlot.cancel();
+      this.#coversSlot.cancel();
       this.#preferencesSlot.cancel();
       this.#cancelWorkCovers();
     }
@@ -1283,6 +1291,45 @@ export class DashboardClient {
     } catch { return { outcome: current() ? "unknown" : "cancelled" }; }
     finally { this.#workRefreshSlot.close(controller); }
   }
+  // AID's own project thumbnails: their state, and one change at a time.
+  async readCovers() {
+    if (!this.active || !this.visible() || !this.#workVisible) return null;
+    this.#coversSlot.cancel();
+    const epoch = this.#epoch;
+    const { controller } = this.#coversSlot.open({
+      setTimer: this.setTimer,
+      timeout: 5000,
+      onTimeout: ctrl => { if (epoch === this.#epoch && this.#coversSlot.isCurrent(ctrl)) ctrl.abort(); }
+    });
+    const current = () => epoch === this.#epoch && this.#coversSlot.isCurrent(controller);
+    const answer = await this.#requestStatusJSON(COVERS_PATH, { method: "GET", signal: controller.signal, maxBytes: COVERS_LIMIT });
+    if (!current()) return null;
+    this.#coversSlot.close(controller);
+    if (answer?.status === 401) { this.#refused(); return null; }
+    if (answer?.status !== 200) return { problem: "network" };
+    if (answer.data === null) return { problem: "data" };
+    try { return validateCovers(answer.data); } catch (error) { return { problem: error instanceof CoversDataError && error.code === "schema" ? "schema" : "data" }; }
+  }
+  async changeCovers(body) {
+    const result = (outcome, more = {}) => ({ outcome, code: "", view: null, ...more });
+    if (!this.active || !this.visible() || !this.#workVisible) return result("cancelled");
+    if (this.#coversActionSlot.active) return result("busy");
+    const session = this.#session;
+    // A read sent before this change would answer with the state it replaces.
+    this.#coversSlot.cancel();
+    const { controller } = this.#coversActionSlot.open({
+      setTimer: this.setTimer,
+      timeout: 10000,
+      onTimeout: ctrl => { if (session === this.#session && this.#coversActionSlot.isCurrent(ctrl)) ctrl.abort(); }
+    });
+    const answer = await this.#requestStatusJSON(COVERS_PATH, { body, signal: controller.signal, maxBytes: COVERS_LIMIT });
+    if (session !== this.#session || !this.#coversActionSlot.isCurrent(controller)) return result("cancelled");
+    this.#coversActionSlot.close(controller);
+    if (answer === null) return result("unknown");
+    if (answer.status === 401) { this.#refused(); return result("cancelled"); }
+    if (answer.status !== 200 && answer.status !== 202) return result("refused", { code: typeof answer.data?.error === "string" ? answer.data.error : "" });
+    try { return result("accepted", { view: validateCovers(answer.data) }); } catch { return result("unknown"); }
+  }
   async workThumbnail(name, signal, { onCancel } = {}) {
     if (typeof name !== "string" || !THUMBNAIL_NAME.test(name)) return null;
     if (!this.active || !this.visible() || !this.#workVisible || signal?.aborted) {
@@ -1725,6 +1772,7 @@ export class DashboardClient {
       this.#cancelWorkRefresh();
       this.#workSlot.cancel();
       this.#localSlot.cancel();
+      this.#coversSlot.cancel();
       this.#preferencesSlot.cancel();
       this.#servicesSettingsSlot.cancel();
       this.#artifactsConfigSlot.cancel();

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jochenrieger/aid/internal/covers"
 	"github.com/jochenrieger/aid/internal/work"
 )
 
@@ -42,11 +43,21 @@ func (h *Handler) serveWork(w http.ResponseWriter) {
 // projection.
 func (h *Handler) serveWorkThumbnail(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, workThumbnailsPath)
-	if h.config.Work == nil || r.URL.RawQuery != "" || r.URL.ForceQuery || name == "" || strings.Contains(name, "/") {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || name == "" || strings.Contains(name, "/") {
 		h.failure(w, http.StatusNotFound, "route-not-found")
 		return
 	}
-	data, contentType, ok := h.config.Work.Thumbnail(name)
+	var data []byte
+	var contentType string
+	ok := false
+	// AID's own pictures have names of their own form; the catalogue's are
+	// checked against the projection.
+	if h.config.Covers != nil && covers.ValidName(name) {
+		data, contentType, ok = h.config.Covers.Image(name)
+	}
+	if !ok && h.config.Work != nil {
+		data, contentType, ok = h.config.Work.Thumbnail(name)
+	}
 	if !ok || len(data) == 0 || len(data) > work.ThumbnailLimit {
 		h.failure(w, http.StatusNotFound, "route-not-found")
 		return

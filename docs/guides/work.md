@@ -155,6 +155,36 @@ commands with **Copy**, local servers, and where the information came from.
 After an artifact inventory has been loaded, projects with leftover files also
 show a link to them in [Artifacts](artifacts.md).
 
+## Project thumbnails
+
+Cards show a picture of the project, or its title when there is none. Change
+it in the project's details under **Thumbnail**:
+
+- **Take a picture** opens the project's own running local server in a hidden
+  browser and keeps what it shows. The server must be ready, and AID must have
+  started it or recognised it as the project's own; see
+  [Server controls](server-controls.md). It needs macOS and an installed
+  Chrome, Edge, Brave or Chromium.
+- **Choose an image** keeps a PNG, JPEG or WebP you pick, cut to the card's
+  shape.
+- **Remove** forgets the picture.
+- **Never show a thumbnail** keeps the title and takes no picture of this
+  project. If the project's ID changes later, set it again.
+
+**Take missing project thumbnails from running local servers**, below the
+project list, takes pictures by itself for projects that have none. It is off
+until you switch it on, takes one picture at a time and never replaces one.
+After a failure it waits a day, or until the server's address changes or AID
+restarts. A picture can show private content, so set such projects to never
+before you switch it on.
+
+The hidden browser reaches only this Mac and has none of your logins. A page
+that loads fonts or images from the internet is pictured without them. A page
+that embeds another local page is pictured with it. AID hides cookie dialogs
+but never presses anything. Error pages, sign-in pages and blank pages are
+refused, and the details say why. Pictures stay in AID's private state
+directory.
+
 ## When the project list cannot be read
 
 The browser keeps a copy of the last project list. If a read fails after you

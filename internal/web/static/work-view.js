@@ -31,7 +31,8 @@ import { createWorkPreferences } from "./work-preferences.js";
 import { mountSetup } from "./setup-view.js";
 import { createWorkStore } from "./work-store.js";
 import { createCovers } from "./work-covers.js";
-import { announcement, createLocalSlot, localLaunch, outcomeNote, patchLocalSlot, pollDelay, presentLocal, publicSite, replacesPrimary, serversOnly, unavailableWords } from "./work-local.js";
+import { createThumbnails, withCovers } from "./work-thumbnails.js";
+import { announcement, createLocalSlot, localLaunch, outcomeNote, ownServer, patchLocalSlot, pollDelay, presentLocal, publicSite, replacesPrimary, serversOnly, unavailableWords } from "./work-local.js";
 
 const el = (tag, value, cls) => { const node = document.createElement(tag); if (value != null) node.textContent = String(value); if (cls) node.className = cls; return node; };
 const URL_KEYS = ["q", "scope", "kind", "lifecycle", "involvement", "area", "entry", "group", "filter"];
@@ -80,6 +81,20 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
   reloadButton.addEventListener("click", () => { void reload(true); });
   toolbar.append(reloadButton, clearButton);
   root.replaceChildren(heading, setupRoot, status, live, stage, toolbar);
+
+  // AID's own thumbnails lie over the catalogue's covers only where they are shown: the held catalogue, its saved copy
+  // and what other parts read of it never carry them.
+  const thumbnails = createThumbnails({
+    client, covers, setTimer: env.setTimer, clearTimer: env.clearTimer, shown: () => workShown(),
+    // AID takes pictures only of servers known to be the project's own; a port that merely answers is not.
+    servers: id => (directory?.projects ?? []).filter(entry => entry.kind === "project" && entry.id === id && entry.record_key)
+      .flatMap(entry => localFor(entry.record_key)).filter(shown => shown.url && ownServer(local.known.get(shown.id))),
+    coverOf: id => dressed()?.projects.find(entry => entry.kind === "project" && entry.id === id && typeof entry.cover?.file === "string")?.cover ?? null,
+    changed: () => { if (directory) covers.keep(coverKeys(dressed())); display(); },
+    announce: words => { live.textContent = words; }
+  });
+  const dressed = () => withCovers(directory, thumbnails.view);
+  toolbar.prepend(thumbnails.automatic);
 
   let session = false, shown = false, fixture = false, store = null;
   let view = null, directory = null, connection = null, presentation = null, directoryProof = null;
@@ -246,8 +261,8 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       stage.hidden = toolbar.hidden = open;
       if (open || refresh) currentResponse = null;
       stopRefresh(); report();
-      if (open) { covers.pause(); watchBand(false); view?.suspend(); stopLocal(false); }
-      else if (shown) { view?.resume(); watchBand(true); if (!env.hidden()) covers.resume(); if (unread && !cleared) void reload(); else void pollLocal(); }
+      if (open) { covers.pause(); watchBand(false); view?.suspend(); stopLocal(false); thumbnails.stop(); }
+      else if (shown) { view?.resume(); watchBand(true); if (!env.hidden()) covers.resume(); if (unread && !cleared) void reload(); else { void pollLocal(); void thumbnails.read(); } }
     }
   });
 
@@ -433,11 +448,20 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     pruneLocal();
     const now = new Date();
     for (const held of local.slots) patchHeld(held, now);
+    thumbnails.patch();
   }
   // The launcher asks on every build of a row, a card or the details. Every entry with a record key gets a slot, hidden
   // until a status names it, so a status that arrives later needs no rebuild of the list. context, when the launcher
   // gives one, lists the controls it drew with the action each performs, the node that holds them, how to show a
   // public site quietly and how to open the entry's details.
+  function hostSlot(item, place, context) {
+    const slot = localSlot(item, place, context);
+    if (!session || place !== "detail" || item?.kind !== "project" || typeof item.id !== "string") return slot;
+    const both = el("div");
+    if (slot) both.append(slot);
+    both.append(thumbnails.panel(item.id, setup.adapters.name(item)));
+    return both;
+  }
   function localSlot(item, place, context = {}) {
     if (!session || typeof item?.record_key !== "string" || item.record_key === "") return null;
     const displayed = directory, association = associationGeneration;
@@ -594,7 +618,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     const refreshFocused = focused?.matches(".dir-connection > button");
     const at = sheet?.open && focused && sheet.contains(focused) ? Array.from(sheet.querySelectorAll(FOCUSABLE)).indexOf(focused) : -1;
     const tag = focused?.tagName, words = focused?.textContent;
-    view.update(shownDirectory(directory, prefs.value), connection);
+    view.update(shownDirectory(dressed(), prefs.value), connection);
     holdPins(); refreshControls(); patchArtifactBadges();
     if (refreshFocused) stage.querySelector(".dir-connection > button")?.focus();
     else if (focused === startWalkthrough && startWalkthrough.isConnected) startWalkthrough.focus();
@@ -608,10 +632,10 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     if (!session || view) return;
     const chosen = prefs.value;
     launcherOptions = {
-      snapshot: shownDirectory(directory, chosen), connection, embedded: true, inlineToolbar: true, hideTheme: true, hideTitle: true, refreshLabel: "Reload", theme: "system",
+      snapshot: shownDirectory(dressed(), chosen), connection, embedded: true, inlineToolbar: true, hideTheme: true, hideTitle: true, refreshLabel: "Reload", theme: "system",
       view: chosen.view, defaultFilters: chosen.filters, involvementLabels: directory?.involvement_labels || {},
       trustedImages: covers.trusted, loadCover: (file, capturedAt) => covers.acquire(file, capturedAt), unavailable,
-      local: localSlot, launch: launchLocal, organization: setup.adapters,
+      local: hostSlot, launch: launchLocal, organization: setup.adapters,
       onRefresh: () => { void refreshCatalogue(); },
       // Each promise settles when AID confirmed the choice or when it is known not to be applied.
       onPin: (id, pinned, key) => pin(id, pinned, key),
@@ -638,7 +662,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     epoch += 1;
     client.showWork(false); client.showWork(session && shown);
     directory = null; presentation = null; directoryProof = null; pending = false; pinNotice = ""; pendingEntry = null;
-    covers.reset();
+    covers.reset(); thumbnails.reset();
     view?.resetPrivacy();
   }
   function resetCopy() {
@@ -692,11 +716,12 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       observeRefresh(result);
       if ((!options.signal && directory) || (setup.isOpen && !refresh)) void setup.read();
       display(); report(); prefs.settle();
+      void thumbnails.read();
       return result;
     }
     directory = result.directory; directoryProof = typeof result.sourceContext === "string" ? { directory, value: result.sourceContext } : null; presentation = result.presentation ? { directory, value: result.presentation } : null; connection = result.connection; read = "ok";
     if (typeof result.sourceContext === "string") liveAssociation = { directory, sourceContext: result.sourceContext, generation: associationVersion };
-    covers.keep(coverKeys(directory));
+    covers.keep(coverKeys(dressed()));
     try {
       const outcome = await store.save(directory, { expected, current });
       if (!current()) return;
@@ -709,6 +734,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
     if (!options.signal || (setup.isOpen && !refresh)) void setup.read();
     display(); report(); prefs.settle();
     void pollLocal();
+    void thumbnails.read();
     return result;
   }
   function onStorage(event) {
@@ -733,7 +759,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
         if (JSON.stringify(saved) !== JSON.stringify(directory)) {
           stopRefresh(); currentResponse = null;
           directory = saved; read = null;
-          covers.keep(coverKeys(directory));
+          covers.keep(coverKeys(dressed()));
           connection = { state: "offline", message: "The saved browser copy was updated in another tab. Choose Reload to update this one." };
         }
       } else if (directory && !memoryOnly) resetCopy();
@@ -757,7 +783,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
         generation = store.generation();
         directory = store.snapshot();
       } catch { memoryOnly = true; }
-      if (directory) covers.keep(coverKeys(directory)); else connection = { state: "error", message: "" };
+      if (directory) covers.keep(coverKeys(dressed())); else connection = { state: "error", message: "" };
       env.addStorageListener(onStorage);
       document.addEventListener("visibilitychange", onVisibility);
       setup.begin();
@@ -812,6 +838,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
         watchBand(false);
         view?.suspend();
         stopLocal(false);
+        thumbnails.stop();
         // A read in flight was ended by the client; its late answer belongs to no visit.
         epoch += 1;
         if (pending) unread = true;
@@ -823,6 +850,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       if (!env.hidden() && !setup.isOpen) covers.resume();
       void reload();
       void pollLocal();
+      void thumbnails.read();
     },
     // The page became visible again. A read the hidden page gave up is made now; the local server status, which a
     // hidden page does not follow, is read again. Nothing else is reread.
@@ -833,6 +861,7 @@ export function mountWork(root, client, { onState = () => {}, onNotice = () => {
       // The hidden page gave its read of the preferences up as well.
       else void prefs.read();
       void pollLocal();
+      void thumbnails.read();
     },
     // Read-only view of the held authenticated Work catalogue for Command Palette search.
     // Never reads files or reveals data before authentication or after logout/clear.

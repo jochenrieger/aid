@@ -147,6 +147,8 @@ export function controlAction({ id, action, epoch, revision, run_id }) {
   return body;
 }
 
+// A server AID started, or one started elsewhere whose process or containers the supervisor identified.
+export const ownServer = entry => entry?.state === "running" || (entry?.state === "external" && (entry.can_stop || entry.manager === "ddev"));
 export const inTransition = entry => entry.state === "starting" || entry.state === "stopping";
 export const pollDelay = (entries, pending = false) => pending || entries.some(inTransition) ? POLL_TRANSITION : POLL_IDLE;
 export const unavailableWords = reason => UNAVAILABLE[reason] ?? "AID's control service could not be reached or verified";

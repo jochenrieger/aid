@@ -1677,6 +1677,7 @@ func TestOpenAPIRouteMethodParityRequiredFieldsAndIDPatterns(t *testing.T) {
 		servicesSettingsPath:          {"get"},
 		servicesSettingsSavePath:      {"post"},
 		workThumbnailsPath + "{name}": {"get"},
+		coversPath:                    {"get", "post"},
 		setupPath:                     {"get"},
 		setupRuntimePath:              {"get"},
 		workOrganizationPath:          {"get"},

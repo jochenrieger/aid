@@ -966,7 +966,7 @@ func TestAPIAuthBefore405Unknown404QueryRejectionAndIndexHTML(t *testing.T) {
 	}
 
 	// Queryless GET /api/* routes uniformly reject query strings and bare '?'.
-	for _, path := range []string{"/api/v1/snapshot", "/api/v1/sources", namesPath, artifactsPath, artifactsBundlesPath + "aa-0000000000000001/members", workPath, workPreferencesPath, setupPath, workOrganizationPath, controlsPath} {
+	for _, path := range []string{"/api/v1/snapshot", "/api/v1/sources", namesPath, artifactsPath, artifactsBundlesPath + "aa-0000000000000001/members", workPath, workPreferencesPath, setupPath, workOrganizationPath, controlsPath, coversPath} {
 		for _, suffix := range []string{"?x=1", "?"} {
 			w := request(handler, "GET", path+suffix, host, "", syntheticToken)
 			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"bad-request"`) {
@@ -976,7 +976,7 @@ func TestAPIAuthBefore405Unknown404QueryRejectionAndIndexHTML(t *testing.T) {
 	}
 
 	// Bare '?' (ForceQuery) is rejected uniformly across all JSON POST routes.
-	for _, path := range []string{namesSavePath, namesRemovePath, namesReassociatePath, artifactsScanPath, artifactsDecidePath, artifactsPurgePath, workRefreshPath, workPreferencesSavePath, controlsPath, setupWorkspaceSavePath, workOrganizationSavePath} {
+	for _, path := range []string{namesSavePath, namesRemovePath, namesReassociatePath, artifactsScanPath, artifactsDecidePath, artifactsPurgePath, workRefreshPath, workPreferencesSavePath, controlsPath, coversPath, setupWorkspaceSavePath, workOrganizationSavePath} {
 		r := httptest.NewRequest("POST", "http://"+host+path+"?", strings.NewReader("{}"))
 		r.Host = host
 		r.Header.Set("Origin", origin)

@@ -19,7 +19,10 @@ var instructionKinds = []string{"skill", "workflow"}
 // projection is what the service keeps of a validated directory besides its
 // bytes: the covers it names and the facts the connection state depends on.
 type projection struct {
-	covers        map[string]struct{}
+	covers map[string]struct{}
+	// projects are the project entries. The slice is never changed after
+	// validation.
+	projects      []CatalogueProject
 	metadataAt    time.Time
 	attemptFailed bool
 }
@@ -110,6 +113,7 @@ func validate(data []byte) (projection, bool) {
 		return projection{}, false
 	}
 	view := projection{covers: map[string]struct{}{}}
+	covered := map[string]bool{}
 	var err error
 	metadataAt, _ := row["metadata_at"].(string)
 	generatedAt, _ := row["generated_at"].(string)
@@ -131,6 +135,19 @@ func validate(data []byte) (projection, bool) {
 		if !ok || !validEntry(entry, view.covers) {
 			return projection{}, false
 		}
+		if entry["kind"] != "project" {
+			continue
+		}
+		project := CatalogueProject{Key: entry["record_key"].(string), ID: entry["id"].(string)}
+		if cover, _ := entry["cover"].(object); cover != nil {
+			if file, _ := cover["file"].(string); file != "" {
+				covered[project.ID] = true
+			}
+		}
+		view.projects = append(view.projects, project)
+	}
+	for i := range view.projects {
+		view.projects[i].Covered = covered[view.projects[i].ID]
 	}
 	return view, true
 }

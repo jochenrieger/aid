@@ -33,6 +33,7 @@ import (
 	"github.com/jochenrieger/aid/internal/buildinfo"
 	"github.com/jochenrieger/aid/internal/collect"
 	"github.com/jochenrieger/aid/internal/control"
+	"github.com/jochenrieger/aid/internal/covers"
 	"github.com/jochenrieger/aid/internal/model"
 	"github.com/jochenrieger/aid/internal/names"
 	"github.com/jochenrieger/aid/internal/privatestore"
@@ -72,6 +73,9 @@ type Config struct {
 	// Work serves the saved launcher projection. Without one the route
 	// answers as an unconfigured catalogue does and no cover is served.
 	Work WorkProvider
+	// Covers keeps AID's own project thumbnails. Without one the read answers
+	// as a disabled store does and every change is refused.
+	Covers *covers.Service
 	// WorkRefresh queues the existing bundled producer. Without one the
 	// explicit refresh action is unavailable; a read never invokes it.
 	WorkRefresh WorkRefresher
@@ -303,6 +307,15 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 			h.serveControls(w, r)
 		case http.MethodPost:
 			h.actControls(w, r)
+		default:
+			h.methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
+		}
+	case coversPath:
+		switch r.Method {
+		case http.MethodGet:
+			h.serveCovers(w, r)
+		case http.MethodPost:
+			h.changeCovers(w, r)
 		default:
 			h.methodNotAllowed(w, http.MethodGet+", "+http.MethodPost)
 		}
