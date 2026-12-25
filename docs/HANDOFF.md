@@ -1,7 +1,7 @@
 # Cold-Start Handoff (Open-Source Refactor)
 
 The AID source is public at [github.com/jochenrieger/aid](https://github.com/jochenrieger/aid)
-with the release candidate tag `v0.9.0-rc.1`. Fresh-Mac acceptance is still
+with the release candidate tag `v0.9.0-rc.3`. Fresh-Mac acceptance is still
 pending; see [Source release acceptance](#source-release-acceptance). The
 [roadmap](ROADMAP.md#next) lists what comes next.
 
@@ -281,18 +281,22 @@ macOS login and reboot acceptance run below remains pending.
 The [extension guide](EXTENSIONS.md) covers the directory feed and supervisor
 decoder. The [CI guide](CI.md) reproduces the native bundle and browser checks.
 
-Any of three valid acceptance environments can satisfy the fresh-Mac check
-without disturbing an existing daily installation on port `3140`:
+The hosted macOS CI job already installs with the one-line installer on a
+clean runner, signs in and removes AID; it passed on the `v0.9.0-rc.2` release
+commit. What remains needs a real Mac: the published download, the default
+port, a reboot and Safari. The colleague pilot (option 3) is the chosen path;
+the VM is the automated fallback. Any of three environments can satisfy the
+check without disturbing an existing daily installation on port `3140`:
 
 | Option | Setup effort | Coverage and trade-offs |
 | --- | --- | --- |
-| **1. Disposable macOS VM** (e.g. Tart base image) | Large one-time download (~25 GB), plus installing Xcode CLT and Go 1.26+ inside the guest. | Strictest check: blank macOS, exact default port `3140` (`make setup` verbatim), true reboot with automatic GUI login, and automatable over SSH/VNC. |
+| **1. Disposable macOS VM** (Tart `macos-tahoe-vanilla`) | 24 GB download and a 50 GB sparse virtual disk; plan for about 35 GB free. Nothing to install in the guest, since the installer needs no Go or Xcode. Free it with `tart delete` and `tart prune`. | Strictest check: blank macOS, exact default port `3140` with the one-line installer, true reboot with automatic GUI login, and automatable over SSH/VNC. |
 | **2. Disposable local macOS user account** | Minimal (~1 minute in System Settings, no VM download; needs system-wide Go such as `brew install go`). | Tests real macOS `launchd` LaunchAgents, empty home, stock zsh, Safari session and logout/login persistence. Shares host `/opt/homebrew` and tools, and must pass `--port 3145` (or another free port) to avoid colliding with a host installation on `3140`. |
-| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; colleague follows the README directly. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
+| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; the colleague runs the one-line installer with `--version v0.9.0-rc.3` until a stable release exists. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
 
 Run this five-step checklist in the chosen environment:
 
-1. Follow the [quick start](../README.md#quick-start-from-source) in the stock
+1. Follow the [quick start](../README.md#quick-start) in the stock
    shell (passing `--port <free-port>` if sharing a host with an active `3140`
    service). Confirm that setup opens a signed-in browser page directly in the
    Setup walkthrough, on **Where do you keep your projects?**

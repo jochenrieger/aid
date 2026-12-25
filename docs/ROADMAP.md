@@ -1,6 +1,6 @@
 # AID Open-Source Roadmap
 
-The AID source is public, with `v0.9.0-rc.1` as the current release candidate.
+The AID source is public, with `v0.9.0-rc.3` as the current release candidate.
 The slices below are in that release. [Fresh-Mac acceptance](HANDOFF.md#source-release-acceptance)
 is still pending.
 
@@ -17,13 +17,14 @@ is still pending.
 
 ## Next
 
-Done since `v0.9.0-rc.1`: a one-line install from prebuilt release bundles, a
+Done in `v0.9.0-rc.2`: a one-line install from prebuilt release bundles, a
 browser that stays signed in across restarts, a two-screen walkthrough, a demo
 mode (`aid demo`), user guides and plain wording across the interface.
 
 In order, up to v0.9.0:
 
-1. **Fresh-Mac acceptance** of the one-line install.
+1. **Fresh-Mac acceptance** of the one-line install, by a colleague pilot on
+   `v0.9.0-rc.3` ([how](HANDOFF.md#source-release-acceptance)).
 2. **v0.9.0.**
 
 Before v1.0:

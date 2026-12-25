@@ -5,3 +5,4 @@ bin/
 node_modules/
 *.token
 *.local
+site/media/*.mp4

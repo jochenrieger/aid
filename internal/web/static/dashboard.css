@@ -124,8 +124,8 @@ main.workspace { max-width: var(--page-width); margin: auto; padding: 20px var(-
 .brand h1 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
 .brand p { font-size: 13px; color: var(--muted); }
 .fixture-label { padding: calc(1px + var(--label-trim)) 9px; border: 1px dashed var(--amber-line); border-radius: 999px; background: var(--amber-soft); color: var(--amber) !important; font-size: 12px !important; font-weight: 500; }
-/* The chip keeps one least width, so the rail wraps at the same window width in both areas. */
-.receipt { display: inline-flex; align-items: center; gap: 8px; min-width: 300px; padding: 5px 12px 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Give the status the remaining space up to its text width. Long messages wrap before the controls do. */
+.receipt { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; max-width: max-content; padding: 5px 12px 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--surface) 70%, transparent); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 /* The receipt mark is green while this browser keeps receiving snapshots and an amber diamond once it shows a retained one. */
 .receipt .mark[data-tone="ok"] { box-shadow: 0 0 8px color-mix(in srgb, var(--green) 45%, transparent); }
 .header-actions { display: flex; align-items: center; gap: 8px; }
@@ -644,13 +644,26 @@ h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.012em; line-height: 1
 }
 
 /* Responsive */
+@media (max-width: 1240px) {
+  .page-header-inner { column-gap: 12px; }
+  .brand:has(+ .area-switch:not([hidden])) { margin-right: 0; }
+  .brand:has(#fixture-label:not([hidden])) #subtitle { display: none; }
+}
 @media (max-width: 1100px) {
+  #subtitle { display: none; }
+  .area-switch button { padding-inline: 9px; }
+  .page-header-inner:has(#fixture-label:not([hidden])) .area-switch .icon { display: none; }
   :root { --page-pad: 24px; }
   main.workspace { padding-top: 18px; padding-bottom: 28px; }
   .record-top { column-gap: 10px; }
   .source-scope { display: none; }
 }
+@media (max-width: 960px) {
+  .receipt { flex-basis: 100%; max-width: none; order: 4; }
+}
 @media (max-width: 850px) {
+  .header-actions { margin-left: auto; }
+  .area-switch { order: 3; margin-right: 0; }
   .trace-head { display: none; }
   .trace-chain { display: block; }
   .trace-stage { padding: 0 0 20px 23px; margin-left: 4px; border-left: 2px solid var(--accent); }
@@ -682,13 +695,8 @@ h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.012em; line-height: 1
 @media (max-width: 600px) {
   :root { --page-pad: 16px; }
   main.workspace { padding-top: 18px; padding-bottom: 28px; }
-  .page-header-inner { gap: 10px 12px; }
   .brand-mark { width: 36px; height: 36px; border-radius: 8.5px; }
   .brand h1 { font-size: 19px; }
-  .header-actions { margin-left: auto; }
-  /* The area switch takes its own row under the brand and the controls. */
-  .area-switch { order: 3; margin-right: 0; }
-  .receipt { flex-basis: 100%; min-width: 0; order: 4; white-space: normal; }
   .source { flex: 1 1 45%; padding: 9px 12px; }
   .workspace-toolbar { margin-top: 12px; }
   .segmented { width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 0; }

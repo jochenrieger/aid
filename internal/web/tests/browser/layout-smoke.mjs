@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 
-// The cheap check for a stylesheet or markup change: every workspace area at a
-// desktop and a phone width must fit the viewport and load without a console
+// The cheap check for a stylesheet or markup change: every workspace area at desktop,
+// laptop and phone widths must fit the viewport and load without a console
 // error, a page error, a failed request or an error response. Journeys stay in
 // the area suites.
-const viewports = [["desktop", { width: 1280, height: 900 }], ["phone", { width: 390, height: 844 }]];
+const viewports = [["desktop", { width: 1280, height: 900 }], ["laptop", { width: 1000, height: 760 }], ["phone", { width: 390, height: 844 }]];
 const areas = [["work", "work-view"], ["services", "observations"], ["artifacts", "artifacts-view"]];
 
 // The elements that reach past the right edge, widest first, to name the cause.
@@ -72,6 +72,11 @@ export async function layoutChecks(t, browser, { base, token }) {
           await page.locator(`#${id}`).waitFor({ state: "visible" });
           await settled();
           assert.equal(await page.evaluate(overflow), null, `${area} fits the viewport`);
+          if (label !== "phone") {
+            const brand = await page.locator(".brand").boundingBox();
+            const actions = await page.locator(".header-actions").boundingBox();
+            assert.ok(actions.y < brand.y + brand.height, `${area} keeps the controls beside the brand`);
+          }
         }
         assert.deepEqual(problems, [], "no console error, page error, failed request or error response");
       } finally {

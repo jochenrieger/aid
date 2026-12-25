@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AID · Find the tools you already built</title>
+  <meta name="description" content="Search your Git projects, helper scripts and agent skills by what they do. AID runs locally on your Mac and needs no cloud account.">
+  <link rel="icon" href="assets/aid-icon.svg" type="image/svg+xml">
+  <link rel="canonical" href="https://jochenrieger.github.io/aid/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AID · Find the tools you already built">
+  <meta property="og:description" content="Forgot which repo had that script? Search your projects, helpers and agent skills together in one local macOS dashboard.">
+  <meta property="og:url" content="https://jochenrieger.github.io/aid/">
+  <meta property="og:image" content="https://jochenrieger.github.io/aid/media/aid-getting-started.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m10 8.5 6 3.5-6 3.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12V3.5"/><circle cx="16.5" cy="9" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3.5 8.5 4.5-8.5 4.5L3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.8 10.2 20.5 12l-6.7 1.8L12 20.5l-1.8-6.7L3.5 12l6.7-1.8z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+</svg>
+
+<main class="page">
+  <header class="top">
+    <a href="#overview" class="brand"><img src="assets/aid-icon.svg" alt="" width="36" height="36">AID</a>
+    <nav aria-label="Overview">
+      <a href="#tour">Tour</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="ghost" href="https://github.com/jochenrieger/aid">GitHub <svg><use href="#i-arrow-up-right"/></svg></a>
+  </header>
+
+  <section id="overview" class="hero">
+    <div>
+      <p class="eyebrow">Free and open source · for macOS</p>
+      <h1><span>Which repo</span> <span>had that script?</span></h1>
+      <p class="lead">You remember what it did. Before you build it again, search your Git projects, helper scripts and agent skills by description. Copy the command or skill name right from AID. It all runs on your Mac.</p>
+      <div class="actions">
+        <a class="primary" href="#install">Install in one line <svg><use href="#i-arrow-down"/></svg></a>
+        <a class="link" href="#tour"><svg><use href="#i-play"/></svg>Watch the tour</a>
+      </div>
+    </div>
+    <figure class="shot hero-shot">
+      <div class="window"><div class="bar"><i></i><span>127.0.0.1:3140</span></div><a class="enlarge" href="assets/work-favourites.png"><img src="assets/work-favourites.png" alt="Eight favourite cards with the running shop preview, mockup script and variants skill from a sample workspace" width="1180" height="760"></a></div>
+      <span class="float f1"><b class="dot"></b>Running · Shop preview</span>
+      <span class="float f2">114 sample projects</span>
+      <span class="float f3"><svg><use href="#i-spark"/></svg>variants · AI skill</span>
+    </figure>
+  </section>
+
+  <section class="proof" aria-labelledby="sample">
+    <h2 id="sample">Inside the sample workspace</h2>
+    <dl>
+      <div><dt>114 projects</dt><dd>discovered in one folder</dd></div>
+      <div><dt>128 helpers</dt><dd>listed by their projects</dd></div>
+      <div><dt>55 skills</dt><dd>to use with a coding agent</dd></div>
+      <div><dt>3 matches</dt><dd>for “mockup” across all 297 entries</dd></div>
+    </dl>
+  </section>
+
+  <section id="tour" class="tour">
+    <div class="head">
+      <h2><svg><use href="#i-play"/></svg>Watch the tour</h2>
+      <p>Search for “mockup” and find the script, its project and a skill called <b>variants</b>. See how eight favourites keep the tools you use most within reach. About three and a half minutes, with captions.</p>
+    </div>
+    <video controls playsinline preload="none" poster="media/aid-getting-started.jpg" src="media/aid-getting-started.mp4" aria-label="Getting started with AID: screen recording with captions, no sound"></video>
+  </section>
+
+  <section id="features" class="features">
+    <h2>Pick up where you left off</h2>
+    <div class="cards">
+      <article>
+        <h3><svg><use href="#i-grid"/></svg>Work</h3>
+        <a class="enlarge" href="assets/work-projects.png"><img src="assets/work-projects.png" alt="Work groups 114 sample projects into cards, with favourites above the Web apps group" loading="lazy" width="1180" height="760"></a>
+        <ul>
+          <li><svg><use href="#i-check"/></svg>Find a project by name, description or command</li>
+          <li><svg><use href="#i-check"/></svg>Star scripts and skills alongside active projects</li>
+          <li><svg><use href="#i-check"/></svg>Start a configured dev server and open its local URL</li>
+        </ul>
+      </article>
+      <article>
+        <h3><svg><use href="#i-radar"/></svg>Services</h3>
+        <a class="enlarge" href="assets/services.png"><img src="assets/services.png" alt="The Services page with source status and DDEV projects, shown with sample data" loading="lazy" width="1280" height="760"></a>
+        <ul>
+          <li><svg><use href="#i-check"/></svg>See which process is using a port</li>
+          <li><svg><use href="#i-check"/></svg>Look up a container, DDEV project, Tailscale route or scheduled job</li>
+          <li><svg><use href="#i-check"/></svg>Check when AID last saw it and spot gaps in the data</li>
+        </ul>
+      </article>
+      <article>
+        <h3><svg><use href="#i-layers"/></svg>Artifacts</h3>
+        <a class="enlarge" href="assets/artifacts.png"><img src="assets/artifacts.png" alt="The Artifacts page reviewing a bundle of screenshots, shown with sample data" loading="lazy" width="1280" height="760"></a>
+        <ul>
+          <li><svg><use href="#i-check"/></svg>Scan for screenshots, logs and scratch files left by agents</li>
+          <li><svg><use href="#i-check"/></svg>Preview a batch and decide what to keep</li>
+          <li><svg><use href="#i-check"/></svg>Move eligible files to the Trash only after you confirm</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <section class="split files">
+    <div>
+      <h2>Give your future self a clue</h2>
+      <p>AID finds Git projects automatically. When you or your agent build a tool worth keeping, list it in <code>TOOLS.yml</code>. Describe the task in words you’ll remember.</p>
+      <p>That’s how a search for “mockup” finds <b>variants</b> months later. Browse <b>Helper</b> and <b>AI Skills</b> when you’ve forgotten what’s available.</p>
+      <p>For servers, save the command and URL in <code>.aid.yml</code> so you can start the project from Work.</p>
+      <a class="link" href="https://github.com/jochenrieger/aid/blob/main/docs/guides/server-controls.md">Server controls guide <svg><use href="#i-arrow-up-right"/></svg></a>
+      <a class="link" href="https://github.com/jochenrieger/aid/blob/main/docs/guides/work.md#list-your-tools">Tools guide <svg><use href="#i-arrow-up-right"/></svg></a>
+    </div>
+    <div class="code">
+      <figure><figcaption>.aid.yml</figcaption><pre><b>servers</b>:
+  - <b>id</b>: web
+    <b>label</b>: Web app
+    <b>url</b>: http://localhost:3000/
+    <b>command</b>: [npm, run, dev]</pre></figure>
+      <figure><figcaption>TOOLS.yml · excerpt</figcaption><pre><b>tools</b>:
+  - <b>id</b>: variants
+    <b>summary</b>: Turn a page mockup into three design alternatives.
+    <b>kind</b>: <s>skill</s>
+    <b>path</b>: skills/variants
+    <b>entry</b>: skills/variants/SKILL.md
+    <b>interfaces</b>:
+      - {kind: skill, name: variants}</pre></figure>
+    </div>
+  </section>
+
+  <section id="install" class="split install">
+    <div>
+      <h2>Install in one line</h2>
+      <p>Open Terminal and paste the command. The installer downloads the release for your Mac, checks it, lists what it will install and asks first. Then AID opens in your browser, already signed in.</p>
+      <ol class="steps">
+        <li><span>1</span><div><b>Run the command</b>macOS 15 or later, Apple silicon or Intel. No sudo, Go or Xcode needed.</div></li>
+        <li><span>2</span><div><b>Pick your projects folder</b>AID suggests the folders that hold Git projects.</div></li>
+        <li><span>3</span><div><b>Find a familiar project</b>Search for it in Work and select the star to keep it handy.</div></li>
+      </ol>
+    </div>
+    <div class="term">
+      <div class="tb"><i></i>Terminal</div>
+      <pre id="cmd">curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v0.9.0-rc.3</pre>
+      <button type="button" class="copy" data-copy="cmd"><svg><use href="#i-copy"/></svg><span>Copy</span></button>
+      <p class="hint">Until v0.9.0 is out, the command names the release candidate. Want a look first? <code>aid demo</code> shows sample data and changes nothing.</p>
+    </div>
+  </section>
+
+  <section id="faq" class="split">
+    <h2>Common questions</h2>
+    <div>
+      <details>
+        <summary>Does AID run the tools it finds?<svg><use href="#i-chevron"/></svg></summary>
+        <p>No. <b>Copy</b> puts the command or skill name on your clipboard. <b>Start</b> is a separate action that runs a server with your permissions. Read the project’s configuration first.</p>
+      </details>
+      <details>
+        <summary>Where does my data live?<svg><use href="#i-chevron"/></svg></summary>
+        <p>On your Mac. AID listens on 127.0.0.1 only, so nothing is reachable from your network, and it needs no account or cloud service.</p>
+      </details>
+      <details>
+        <summary>Can it delete files?<svg><use href="#i-chevron"/></svg></summary>
+        <p>Never permanently. Artifacts moves a bundle to the macOS Trash only after you confirm it, and only after its safety checks pass. Nothing is scanned or moved on its own.</p>
+      </details>
+      <details>
+        <summary>Do I need Docker, DDEV or Tailscale?<svg><use href="#i-chevron"/></svg></summary>
+        <p>No. AID shows them when you have them. DDEV projects get Start and Stop without any extra file.</p>
+      </details>
+      <details>
+        <summary>How do I remove it?<svg><use href="#i-chevron"/></svg></summary>
+        <p>Run <code>aid service remove</code>. To also remove its settings and state, add <code>--purge</code>. Your projects stay untouched.</p>
+      </details>
+    </div>
+  </section>
+
+  <footer>
+    <span>AID is open source under the MIT license.</span>
+    <div>
+      <a class="link" href="https://github.com/jochenrieger/aid/releases">Releases <svg><use href="#i-arrow-up-right"/></svg></a>
+      <a class="ghost" href="https://github.com/jochenrieger/aid"><svg><use href="#i-github"/></svg>View on GitHub</a>
+    </div>
+  </footer>
+</main>
+<script src="site.js"></script>
+</body>
+</html>
