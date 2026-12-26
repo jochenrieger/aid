@@ -1785,8 +1785,8 @@ func TestOpenAPIRouteMethodParityRequiredFieldsAndIDPatterns(t *testing.T) {
 		}
 	}
 	reportedStateDesc := projProps["reportedState"].(map[string]any)["description"].(string)
-	if !strings.Contains(reportedStateDesc, "1.25.5") {
-		t.Fatalf("Project.reportedState missing 1.25.5: %s", reportedStateDesc)
+	if !strings.Contains(reportedStateDesc, "1.25.6") {
+		t.Fatalf("Project.reportedState missing 1.25.6: %s", reportedStateDesc)
 	}
 	controlsDesc := schemas["ControlsState"].(map[string]any)["description"].(string)
 	if strings.Contains(controlsDesc, "never stops") {

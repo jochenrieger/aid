@@ -47,7 +47,7 @@ type Capabilities struct {
 }
 
 func WriteCapabilities(w io.Writer, binary string) error {
-	return json.NewEncoder(w).Encode(Capabilities{"aid.capabilities/1", binary, aidbuildinfo.Read().Revision, []int{1, 2, 3}, []string{"none", "external", "bundled"}, true, true})
+	return json.NewEncoder(w).Encode(Capabilities{"aid.capabilities/1", binary, aidbuildinfo.Read().Revision, []int{1, 2, 3, 4}, []string{"none", "external", "bundled"}, true, true})
 }
 
 // NewSystem ignores HOME and resolves service paths from the user database.
@@ -108,12 +108,13 @@ func NewSystem() (*Host, error) {
 		if !validPort(port) {
 			return false
 		}
-		var lc net.ListenConfig
-		l, e := lc.Listen(ctx, "tcp4", "127.0.0.1:"+strconv.Itoa(port))
-		if e != nil {
+		return probePortAddress(ctx, "127.0.0.1:"+strconv.Itoa(port))
+	}
+	h.ProbePortBindAt = func(ctx context.Context, port int) bool {
+		if !validPort(port) {
 			return false
 		}
-		return l.Close() == nil
+		return probePortBindAddress(ctx, "127.0.0.1:"+strconv.Itoa(port))
 	}
 	h.ProbePort = func(ctx context.Context) bool { return h.ProbePortAt(ctx, Port) }
 	h.HealthAt = func(ctx context.Context, port int) *Health {
@@ -149,6 +150,15 @@ func NewSystem() (*Host, error) {
 	}
 	h.Health = func(ctx context.Context) *Health { return h.HealthAt(ctx, Port) }
 	return h, nil
+}
+
+func probePortBindAddress(ctx context.Context, addr string) bool {
+	var lc net.ListenConfig
+	l, err := lc.Listen(ctx, "tcp4", addr)
+	if err != nil {
+		return false
+	}
+	return l.Close() == nil
 }
 
 func success(r Result) bool {

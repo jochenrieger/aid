@@ -56,7 +56,10 @@ Cursor, Gemini, T3 Code and the shared `/tmp`. These entries appear under
 counts, with no previews. AID never moves them.
 
 A scan stops at 100,000 files or 90 seconds by default and then reports partial
-coverage. Scan fewer folders or add exclusions if that happens.
+coverage. All folders share these limits, so a large one does not keep the
+others from being scanned. **Partial scan** names the folders that were not
+finished and the largest bundle in each. Add an exclusion for it, or use
+**Rescan** for one project at a time.
 
 ## Decide what happens to a bundle
 
@@ -100,6 +103,12 @@ changed since the scan, contains files tracked by Git, is open in a running
 process, or is protected. Items changed in the last five minutes are held back
 as well; you can move them anyway in a second step. Refused items stay where they
 are, with the reason shown.
+
+AID cannot check a bundle with more than 5,000 files one by one, so it never
+moves it. You can still review it and decide. It stays in the **Trash queue**,
+marked **Too large to move**; move the folder in Finder instead, then scan again.
+If the scan results as a whole grow too large to save, AID shortens the longest
+file lists first, which can affect smaller bundles too.
 
 Items go to the Trash on the same volume only. Disk space is freed when you
 empty the Trash.

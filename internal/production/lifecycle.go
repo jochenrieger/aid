@@ -133,6 +133,9 @@ func (o *Operator) controlGate(ctx context.Context, binary string, allowMissing 
 	o.log("control: lock held, no supervisor owns the state")
 	return held, nil
 }
+
+func jobAbsent(r Result) bool { return r.Err == nil && (r.Code == 3 || r.Code == 113) }
+
 func (o *Operator) launch(ctx context.Context, action string, j Job) error {
 	if !validJob(j) || (action != "bootstrap" && action != "bootout") {
 		return refusal("invalid launch operation")
@@ -157,7 +160,7 @@ func (o *Operator) launch(ctx context.Context, action string, j Job) error {
 		args[1] += "/" + j.Label()
 	}
 	r := o.command(ctx, "/bin/launchctl", args...)
-	if !success(r) && !(action == "bootout" && r.Err == nil && (r.Code == 3 || r.Code == 113)) {
+	if !success(r) && !(action == "bootout" && jobAbsent(r)) {
 		return commandFailure("launchctl "+action+" of "+j.Label(), r)
 	}
 	o.log("%s: %s", j, action)
@@ -179,7 +182,7 @@ func (o *Operator) ready(ctx context.Context, j Job, s Spec, epochBefore string)
 		return false, e
 	}
 	return o.wait(ctx, 15*time.Second, func() (bool, error) {
-		if s.Version == 3 {
+		if s.Version >= 3 {
 			return o.selectedReady(ctx, j, s, epochBefore)
 		}
 		if j == Dashboard {
@@ -205,7 +208,7 @@ func (o *Operator) takeDown(ctx context.Context, j Job, s Spec, recovering bool)
 		}
 		return g, nil
 	}
-	if e := o.launch(ctx, "bootout", Dashboard); e != nil {
+	if e := o.stopDashboard(ctx, s, recovering); e != nil {
 		return gate{}, e
 	}
 	port := s.effectivePort()
@@ -260,6 +263,7 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 	if e != nil {
 		return e
 	}
+	keepSocket := current.Version == 4 && next.Version == 4 && current.effectivePort() == next.effectivePort()
 	if _, e = o.preflight(ctx, j, next, false); e != nil {
 		return e
 	}
@@ -270,10 +274,10 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 	}
 	restore := func() []error {
 		failures := []error{}
-		if !equalOptional(p.Definition(j), captured, o.Host.Account.UID, 0644) {
+		if !equalOptional(p.Definition(j), captured, o.Host.Account.UID, current.definitionMode()) {
 			e := o.fault("restore")
 			if e == nil {
-				e = o.atomic(p.Definition(j), captured, 0644, "", "")
+				e = o.atomic(p.Definition(j), captured, current.definitionMode(), "", "")
 			}
 			if e != nil {
 				failures = append(failures, e)
@@ -299,6 +303,9 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 		if equalOptional(file, captured, o.Host.Account.UID, mode) {
 			return "starting definition (" + current.Revision() + ")"
 		}
+		if file == p.Definition(j) {
+			mode = next.definitionMode()
+		}
 		if equalOptional(file, data, o.Host.Account.UID, mode) {
 			return "target definition (" + next.Revision() + ")"
 		}
@@ -309,23 +316,23 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 	}
 	upAgain := func(epoch string, failures []error) string {
 		var actual *Spec
-		if equalOptional(p.Definition(j), captured, o.Host.Account.UID, 0644) {
+		if equalOptional(p.Definition(j), captured, o.Host.Account.UID, current.definitionMode()) {
 			actual = &current
-		} else if equalOptional(p.Definition(j), data, o.Host.Account.UID, 0644) {
+		} else if equalOptional(p.Definition(j), data, o.Host.Account.UID, next.definitionMode()) {
 			actual = &next
 		}
 		ready := false
-		bootstrapped := false
+		started := false
 		if actual != nil {
-			if o.launch(ctx, "bootstrap", j) == nil {
-				bootstrapped = true
-				ready, _ = o.ready(ctx, j, *actual, epoch)
+			if identity, err := o.start(ctx, j, *actual, keepSocket, epoch); err == nil {
+				started = true
+				ready, _ = o.ready(ctx, j, *actual, identity)
 			}
 		}
 		if len(failures) == 0 && actual == &current {
-			return "Starting definitions restored; bootstrapped=" + boolText(bootstrapped) + ", ready=" + boolText(ready) + "."
+			return "Starting definitions restored; started=" + boolText(started) + ", ready=" + boolText(ready) + "."
 		}
-		return "Recovery incomplete: definition holds " + describe(p.Definition(j), 0644) + "; previous holds " + describe(p.Previous(j), 0600) + "; bootstrapped=" + boolText(bootstrapped) + ", ready=" + boolText(ready) + ". Inspect aid service status."
+		return "Recovery incomplete: definition holds " + describe(p.Definition(j), current.definitionMode()) + "; previous holds " + describe(p.Previous(j), 0600) + "; started=" + boolText(started) + ", ready=" + boolText(ready) + ". Inspect aid service status."
 	}
 	if o.beforeChange != nil {
 		if e := o.beforeChange(ctx); e != nil {
@@ -333,7 +340,13 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 		}
 		o.beforeChange = nil
 	}
-	down, e := o.takeDown(ctx, j, current, false)
+	stop := func(s Spec, recovering bool) (gate, error) {
+		if keepSocket {
+			return emptyGate(), nil
+		}
+		return o.takeDown(ctx, j, s, recovering)
+	}
+	down, e := stop(current, false)
 	if e != nil {
 		return e
 	}
@@ -362,7 +375,7 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 		if e := down.check(); e != nil {
 			return e
 		}
-		return o.atomic(p.Definition(j), data, 0644, "definition-rename", "definition-sync")
+		return o.atomic(p.Definition(j), data, next.definitionMode(), "definition-rename", "definition-sync")
 	}()
 	var restoreErrors []error
 	if early != nil {
@@ -379,9 +392,9 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 	if early != nil {
 		return refusal("%s: %v. %s", j, early, upAgain(down.epoch, restoreErrors))
 	}
-	failure := o.launch(ctx, "bootstrap", j)
+	identity, failure := o.start(ctx, j, next, keepSocket, down.epoch)
 	if failure == nil {
-		ok, err := o.ready(ctx, j, next, down.epoch)
+		ok, err := o.ready(ctx, j, next, identity)
 		failure = err
 		if failure == nil && !ok {
 			failure = refusal("target did not become ready within 15 seconds")
@@ -391,9 +404,12 @@ func (o *Operator) activate(ctx context.Context, j Job, kind string, next Spec) 
 		return nil
 	}
 	o.log("%s: target failed; restoring captured definitions", j)
-	again, e := o.takeDown(ctx, j, next, true)
+	again, e := stop(next, true)
 	if e != nil {
-		return refusal("%s: %v. The new job did not end (%v); it stays under the new definition", j, failure, e)
+		if j == Dashboard {
+			return refusal("%s: %v. Cleanup failed (%v); the new definition is retained; the job may be unloaded", j, failure, e)
+		}
+		return refusal("%s: %v. Cleanup failed (%v); the job stays under the new definition", j, failure, e)
 	}
 	if e = again.check(); e == nil {
 		restoreErrors = restore()

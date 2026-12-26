@@ -51,8 +51,9 @@ export function definitionDetails(record, source, snapshot, context) {
     ["File status", toned(definitionPresence(record.raw, source, context), recordTone(record, snapshot, context))],
     ["Disabled in the job file", fields.disabled], ["Interval", fields.interval],
     ["Calendar", literal(fields.calendar)], ["RunAtLoad", fields.runAtLoad], ["KeepAlive", fields.keepAlive],
-    ["Status", toned(observed.loaded, observed.status.tone)], ["Process ID", observed.runtimePID],
-    ["On/off state in macOS", toned(observed.override, observed.overrideTone)], ["Last exit code", observed.lastExit],
+    ["Status", toned(observed.statusDetail, observed.status.tone)], ["Process ID", observed.runtimePID],
+    ["On/off state in macOS", toned(observed.override, observed.overrideTone)],
+    ["Last exit code", observed.lastExitTone ? toned(observed.lastExit, observed.lastExitTone) : observed.lastExit],
     ["Status evidence", observed.runtimeEvidence],
     ["Status read", observed.runtime.row ? timestamp(observed.runtime.row.observedAt, context.now) : "Not read"],
     freshnessField("Status freshness", observed.runtime.source, context),
@@ -60,7 +61,7 @@ export function definitionDetails(record, source, snapshot, context) {
     ["On/off state read", observed.disabled.row ? timestamp(observed.disabled.row.observedAt, context.now) : "Not read"],
     freshnessField("On/off freshness", observed.disabled.source, context),
     ["Will macOS run it", fields.effectiveEnabled], ["Next run", fields.nextRun],
-    ["Problems in the job file", issues ? toned(literal(definitionIssueLabels(record)), "attention") : literal(definitionIssueLabels(record))]
+    ["Problems in the job file", issues ? toned(literal(definitionIssueLabels(record)), observed.issuesTone) : literal(definitionIssueLabels(record))]
   ];
 }
 

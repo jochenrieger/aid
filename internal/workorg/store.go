@@ -20,14 +20,9 @@ var equalFold = strings.EqualFold
 type Persistence = setupstore.Persistence
 
 // Bindings is what a write may know of setup.json, read under the shared
-// mutation lock: whether a binding exists (retired included) and, for the
-// migration, the checked state and current record collection of each.
+// mutation lock: whether a binding exists (retired included).
 type Bindings struct {
 	Known func(id string) bool
-	// State reports a resolved binding and its record's collection.
-	State func(id string) (resolved bool, collection string)
-	// Initial is the legacy migration state a first write records.
-	Initial string
 }
 
 var storeReasons = privatestore.Reasons[names.Reason]{
@@ -137,10 +132,10 @@ func (s *Store) Close() {
 
 // current is the stored organization, or the empty one a first write starts
 // from. The caller holds core's lock.
-func (s *Store) current(initial string) Organization {
+func (s *Store) current() Organization {
 	org := s.core.ValueLocked()
 	if org == nil {
-		return Empty(initial)
+		return Empty()
 	}
 	return org.clone()
 }
@@ -165,7 +160,7 @@ func (s *Store) Save(next Organization, ifRevision uint64, bindings Bindings) (V
 	if err := s.begin(ifRevision); err != nil {
 		return View{}, err
 	}
-	current := s.current(bindings.Initial)
+	current := s.current()
 	next = next.clone()
 	if err := validate(next, bindings.Known); err != nil {
 		return View{}, err
@@ -193,7 +188,7 @@ func (s *Store) Create(label string, afterID *string, ifRevision uint64, binding
 	if !setupstore.ValidText(label, setupstore.MaxLabelBytes) {
 		return View{}, "", ErrLabelInvalid
 	}
-	current := s.current(bindings.Initial)
+	current := s.current()
 	next := current.clone()
 	position := 0
 	if afterID != nil {
@@ -219,108 +214,6 @@ func (s *Store) Create(label string, afterID *string, ifRevision uint64, binding
 		return View{}, "", err
 	}
 	return view, id, nil
-}
-
-// Preset is one legacy collection a migration turns into a namespace.
-type Preset struct {
-	Collection string
-	Label      string
-}
-
-// Created names a namespace a migration created.
-type Created struct {
-	Collection  string `json:"collection"`
-	NamespaceID string `json:"namespaceId"`
-}
-
-// Skipped is a listed binding a migration did not assign.
-type Skipped struct {
-	BindingID string `json:"bindingId"`
-	Reason    string `json:"reason"`
-}
-
-// Migration skip reasons.
-const (
-	SkipUnresolved         = "unresolved"
-	SkipCollectionUnmapped = "collection-unmapped"
-	SkipAlreadyAssigned    = "already-assigned"
-)
-
-// Migrate creates the listed collections' namespaces, assigns each listed
-// binding by its current record's collection and records completion, in one
-// write. It runs only while the migration is available.
-func (s *Store) Migrate(presets []Preset, bindingIDs []string, ifRevision uint64, bindings Bindings) (View, []Created, []Skipped, error) {
-	s.core.Lock()
-	defer s.core.Unlock()
-	if err := s.begin(ifRevision); err != nil {
-		return View{}, nil, nil, err
-	}
-	current := s.current(bindings.Initial)
-	if current.LegacyMigration != MigrationAvailable {
-		return View{}, nil, nil, ErrMigrationUnavailable
-	}
-	next := current.clone()
-	created, skipped := []Created{}, []Skipped{}
-	mapped := map[string]string{}
-	for _, preset := range presets {
-		if !slices.Contains(Collections, preset.Collection) || mapped[preset.Collection] != "" {
-			return View{}, nil, nil, ErrInvalid
-		}
-		if !setupstore.ValidText(preset.Label, setupstore.MaxLabelBytes) {
-			return View{}, nil, nil, ErrLabelInvalid
-		}
-		id, err := setupstore.NewID(setupstore.PrefixNamespace)
-		if err != nil {
-			return View{}, nil, nil, ErrWriteFailed
-		}
-		mapped[preset.Collection] = id
-		next.Namespaces = append(next.Namespaces, Namespace{ID: id, Label: preset.Label})
-		created = append(created, Created{Collection: preset.Collection, NamespaceID: id})
-	}
-	if len(next.Namespaces) > MaxNamespaces {
-		return View{}, nil, nil, ErrNamespaceLimit
-	}
-	if !labelsDistinct(next.Namespaces) {
-		return View{}, nil, nil, ErrLabelDuplicate
-	}
-	seen := map[string]bool{}
-	for _, id := range bindingIDs {
-		if !setupstore.ValidID(setupstore.PrefixBinding, id) || seen[id] {
-			return View{}, nil, nil, ErrInvalid
-		}
-		seen[id] = true
-		if bindings.Known == nil || !bindings.Known(id) {
-			return View{}, nil, nil, ErrBindingUnknown
-		}
-		resolved, collection := false, ""
-		if bindings.State != nil {
-			resolved, collection = bindings.State(id)
-		}
-		index := slices.IndexFunc(next.Assignments, func(a Assignment) bool { return a.BindingID == id })
-		switch {
-		case !resolved:
-			skipped = append(skipped, Skipped{id, SkipUnresolved})
-		case mapped[collection] == "":
-			skipped = append(skipped, Skipped{id, SkipCollectionUnmapped})
-		case index >= 0 && next.Assignments[index].NamespaceID != nil:
-			skipped = append(skipped, Skipped{id, SkipAlreadyAssigned})
-		case index >= 0:
-			namespace := mapped[collection]
-			next.Assignments[index].NamespaceID = &namespace
-		default:
-			namespace := mapped[collection]
-			next.Assignments = append(next.Assignments, Assignment{BindingID: id, NamespaceID: &namespace})
-		}
-	}
-	if len(next.Assignments) > MaxAssignments {
-		return View{}, nil, nil, ErrAssignmentLimit
-	}
-	next.LegacyMigration = MigrationCompleted
-	view, err := s.commit(current, next)
-	if err != nil {
-		return View{}, nil, nil, err
-	}
-	return view, created, skipped, nil
 }
 
 // commit writes next under the next revision unless it equals what is

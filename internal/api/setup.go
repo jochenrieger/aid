@@ -13,26 +13,25 @@ import (
 )
 
 const (
-	setupPath                     = "/api/v1/setup"
-	setupRootValidatePath         = "/api/v1/setup/root/validate"
-	setupRootSurveyPath           = "/api/v1/setup/root/survey"
-	setupRootRegisterPath         = "/api/v1/setup/root/register"
-	setupRootAddPath              = "/api/v1/setup/root/add"
-	setupRootRemovePath           = "/api/v1/setup/root/remove"
-	setupDirectoryListPath        = "/api/v1/setup/directory/list"
-	setupDirectoryResolvePath     = "/api/v1/setup/directory/resolve"
-	setupDirectorySearchPath      = "/api/v1/setup/directory/search"
-	setupFoldersAddPath           = "/api/v1/setup/folders/add"
-	setupFoldersRemovePath        = "/api/v1/setup/folders/remove"
-	setupCheckoutsRegisterPath    = "/api/v1/setup/checkouts/register"
-	setupCheckoutsRegisterAllPath = "/api/v1/setup/checkouts/register-all"
-	setupRecordsRegisterPath      = "/api/v1/setup/checkouts/register-records"
-	setupReassociatePath          = "/api/v1/setup/checkouts/reassociate"
-	setupMainPath                 = "/api/v1/setup/checkouts/main"
-	setupRetirePath               = "/api/v1/setup/checkouts/retire"
-	setupForgetPath               = "/api/v1/setup/checkouts/forget"
-	setupWorkspaceSavePath        = "/api/v1/setup/workspace/save"
-	setupProviderStagePath        = "/api/v1/setup/provider/stage"
+	setupPath                  = "/api/v1/setup"
+	setupRootValidatePath      = "/api/v1/setup/root/validate"
+	setupRootSurveyPath        = "/api/v1/setup/root/survey"
+	setupRootRegisterPath      = "/api/v1/setup/root/register"
+	setupRootAddPath           = "/api/v1/setup/root/add"
+	setupRootRemovePath        = "/api/v1/setup/root/remove"
+	setupDirectoryListPath     = "/api/v1/setup/directory/list"
+	setupDirectoryResolvePath  = "/api/v1/setup/directory/resolve"
+	setupDirectorySearchPath   = "/api/v1/setup/directory/search"
+	setupFoldersAddPath        = "/api/v1/setup/folders/add"
+	setupFoldersRemovePath     = "/api/v1/setup/folders/remove"
+	setupCheckoutsRegisterPath = "/api/v1/setup/checkouts/register"
+	setupRecordsRegisterPath   = "/api/v1/setup/checkouts/register-records"
+	setupReassociatePath       = "/api/v1/setup/checkouts/reassociate"
+	setupMainPath              = "/api/v1/setup/checkouts/main"
+	setupRetirePath            = "/api/v1/setup/checkouts/retire"
+	setupForgetPath            = "/api/v1/setup/checkouts/forget"
+	setupWorkspaceSavePath     = "/api/v1/setup/workspace/save"
+	setupProviderStagePath     = "/api/v1/setup/provider/stage"
 )
 
 // SetupSchema names the setup envelope.
@@ -54,10 +53,10 @@ var setupRoutes = map[string]int64{
 	setupRootAddPath: SetupBodyLimit, setupRootRemovePath: SetupBodyLimit,
 	setupDirectoryListPath: SetupBodyLimit, setupDirectoryResolvePath: SetupBodyLimit, setupDirectorySearchPath: SetupBodyLimit,
 	setupFoldersAddPath: SetupBodyLimit, setupFoldersRemovePath: SetupBodyLimit,
-	setupCheckoutsRegisterPath: SetupRegisterBodyLimit, setupCheckoutsRegisterAllPath: SetupBodyLimit, setupRecordsRegisterPath: SetupRecordsBodyLimit,
+	setupCheckoutsRegisterPath: SetupRegisterBodyLimit, setupRecordsRegisterPath: SetupRecordsBodyLimit,
 	setupMainPath: SetupBodyLimit, setupReassociatePath: SetupBodyLimit, setupRetirePath: SetupBodyLimit, setupForgetPath: SetupBodyLimit,
 	setupWorkspaceSavePath: SetupBodyLimit, setupProviderStagePath: SetupBodyLimit,
-	workOrganizationSavePath: WorkOrganizationBodyLimit, workOrganizationCreatePath: WorkOrganizationBodyLimit, workOrganizationMigratePath: WorkOrganizationBodyLimit,
+	workOrganizationSavePath: WorkOrganizationBodyLimit, workOrganizationCreatePath: WorkOrganizationBodyLimit,
 }
 
 // setupEdit reports a setup or organization path that takes POST alone.
@@ -301,7 +300,7 @@ func (h *Handler) editSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	service := h.config.Setup
 	switch r.URL.Path {
-	case workOrganizationSavePath, workOrganizationCreatePath, workOrganizationMigratePath:
+	case workOrganizationSavePath, workOrganizationCreatePath:
 		h.editOrganization(w, r.URL.Path, members)
 		return
 	}
@@ -458,19 +457,6 @@ func (h *Handler) setupOperation(ctx context.Context, service *Setup, path strin
 		}
 		view, err := store.RemoveExplicitFolder(ifRevision, root, relative)
 		return activateAndReply(view, err)
-	case setupCheckoutsRegisterAllPath:
-		if !names.HasMembers(m, "ifRevision") || !revisionOK {
-			return nil, nil
-		}
-		result, err := store.RegisterAllDiscovered(ifRevision)
-		if err != nil {
-			return nil, err
-		}
-		skipped := make([]recordSkip, 0, len(result.Skipped))
-		for _, skip := range result.Skipped {
-			skipped = append(skipped, recordSkip{RecordKey: skip.ID, Reason: skip.Reason})
-		}
-		return setupRegistered{setupResponse: setupEnvelope(store, result.View), Registered: result.Registered, Skipped: skipped}, nil
 	case setupCheckoutsRegisterPath:
 		root, rootOK := requestID(m["rootId"], setupstore.PrefixRoot)
 		ids, idsOK := stringList(m["candidateIds"], maxRegisterCandidates, func(id string) bool { return setupstore.ValidID(setupstore.PrefixCandidate, id) })

@@ -5,13 +5,16 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"iter"
 	"math"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -89,6 +92,10 @@ type scanner struct {
 	roots               []any
 	warnings            []any
 	limited             bool
+	limitText           string   // which limit stopped the scan, in words
+	cutRoots            []string // roots that were not finished when it did
+	turn                scanTurn
+	open                []openRepo // repositories the running root is inside of
 	depthExcluded       int
 	git                 *classifier
 	attemptedRepos      map[string]bool
@@ -122,23 +129,171 @@ func newScanner(ctx context.Context, c config, o Options) *scanner {
 		refusedRepos:    map[string]bool{},
 	}
 }
+
+// turnsPerRoot divides each root's share of the scan budget, so roots of very
+// different size advance together and an early finisher frees its share.
+const turnsPerRoot = 10
+
+var errScanStopped = errors.New("scan stopped")
+
+// scanTurn is one root's slice of the shared time and file budget.
+type scanTurn struct {
+	yield   func(struct{}) bool // nil while a single root is scanned
+	roots   int                 // roots that are not finished
+	begin   time.Time
+	first   int // files seen when the turn began
+	seconds float64
+	files   int
+}
+
+// openRepo is a repository a root is inside of, with the filesystem bound to it.
+type openRepo struct {
+	path string
+	fs   candidateFS
+}
+
+func closeFS(f candidateFS) {
+	if c, ok := f.(io.Closer); ok {
+		c.Close()
+	}
+}
+
+// walkRoots walks all roots in alternating turns on one goroutine at a time.
+// Without turns the first large root used the whole budget and the others were
+// never read.
+func (s *scanner) walkRoots(roots []rootSpec) error {
+	if len(roots) == 1 {
+		return s.root(roots[0])
+	}
+	turns := max(1, len(roots)) * turnsPerRoot
+	s.turn.seconds = s.config.seconds / float64(turns)
+	s.turn.files = math.MaxInt
+	if s.config.maxFiles.IsInt64() {
+		s.turn.files = max(1, int(s.config.maxFiles.Int64())/turns)
+	}
+	baseFS, baseGitFS := s.fs, s.git.fs
+	var walkErr error
+	waiting := []func() (struct{}, bool){}
+	for _, r := range roots {
+		next, stop := iter.Pull(func(yield func(struct{}) bool) {
+			s.startTurn(yield)
+			if e := s.root(r); walkErr == nil {
+				walkErr = e
+			}
+		})
+		defer stop()
+		waiting = append(waiting, next)
+	}
+	// Keep every root's share reserved during walk so the final walking root
+	// cannot consume the time needed to classify earlier roots.
+	s.turn.roots = len(roots)
+	for len(waiting) > 0 && walkErr == nil {
+		next := waiting[0]
+		waiting = waiting[1:]
+		s.fs, s.git.fs, s.activeRepo, s.open = baseFS, baseGitFS, "", nil
+		if _, unfinished := next(); unfinished {
+			waiting = append(waiting, next)
+		}
+	}
+	s.fs, s.git.fs, s.activeRepo, s.turn.yield = baseFS, baseGitFS, "", nil
+	return walkErr
+}
+
+func (s *scanner) startTurn(yield func(struct{}) bool) {
+	s.turn.yield, s.turn.begin, s.turn.first = yield, s.now(), len(s.seen)
+	s.git.allot(s.turn.roots)
+}
+
+// passTurn lets the other roots continue and restores this root's position. A
+// waiting root holds no descriptors; its repositories are opened again by path
+// and must still be the same directories.
+func (s *scanner) passTurn(root object) error {
+	yield, fsys, gitFS, repo, open := s.turn.yield, s.fs, s.git.fs, s.activeRepo, s.open
+	for _, r := range open {
+		closeFS(r.fs)
+		s.git.repoWalkers[r.path].Pause()
+	}
+	s.git.pausedRepos += len(open)
+	resumed := yield(struct{}{})
+	s.git.pausedRepos -= len(open)
+	s.fs, s.git.fs, s.activeRepo, s.open = fsys, gitFS, repo, open
+	if !resumed {
+		return errScanStopped
+	}
+	for _, r := range open {
+		if e := s.git.repoWalkers[r.path].Resume(); e != nil && !s.refusedRepos[r.path] {
+			s.incompleteRepos[r.path] = true
+			s.refusedRepos[r.path] = true
+			rootError(root, r.path, e)
+		}
+	}
+	s.startTurn(yield)
+	return s.ctx.Err()
+}
+
 func (s *scanner) available(root object) (bool, error) {
 	if e := s.ctx.Err(); e != nil {
 		return false, e
 	}
-	count := new(big.Int).SetUint64(uint64(len(s.seen)))
-	if s.now().Sub(s.begin).Seconds() >= s.config.seconds || count.Cmp(s.config.maxFiles) >= 0 {
-		s.markLimited(root)
-		return false, nil
+	if s.turn.yield != nil && (s.now().Sub(s.turn.begin).Seconds() >= s.turn.seconds || len(s.seen)-s.turn.first >= s.turn.files) {
+		if e := s.passTurn(root); e != nil {
+			return false, e
+		}
 	}
-	return true, nil
+	return !s.limitReached(root), nil
 }
-func (s *scanner) markLimited(root object) {
+
+// limitReached checks the limits of the whole scan without passing the turn.
+func (s *scanner) limitReached(root object) bool {
+	if s.now().Sub(s.begin).Seconds() >= s.config.seconds {
+		s.markLimited(root, fmt.Sprintf("time limit (%g seconds)", s.config.seconds))
+		return true
+	}
+	if new(big.Int).SetInt64(int64(len(s.seen))).Cmp(s.config.maxFiles) >= 0 {
+		s.markLimited(root, s.fileLimitText())
+		return true
+	}
+	return false
+}
+func (s *scanner) fileLimitText() string {
+	return "file limit (" + s.config.maxFiles.String() + " files)"
+}
+func (s *scanner) markLimited(root object, limit string) {
 	if !s.limited {
-		s.warnings = append(s.warnings, "Scan file or time limit reached; inventory is incomplete")
+		s.limitText = limit
 	}
 	s.limited = true
 	root["status"] = "incomplete"
+	if p := text(root["path"]); !slices.Contains(s.cutRoots, p) {
+		s.cutRoots = append(s.cutRoots, p)
+	}
+}
+
+// limitWarning names the unfinished roots, the largest bundle seen in each and
+// what to do about it.
+func (s *scanner) limitWarning() string {
+	const maxNamed = 10
+	named := []string{}
+	for _, p := range s.cutRoots[:min(len(s.cutRoots), maxNamed)] {
+		var largest candidate
+		for _, c := range s.candidates {
+			if text(c.root["path"]) == p && len(c.members) > len(largest.members) {
+				largest = c
+			}
+		}
+		if len(largest.members) > 0 {
+			p += fmt.Sprintf(" (largest bundle so far: %s, %d files)", fsDecode(largest.path), len(largest.members))
+		}
+		named = append(named, p)
+	}
+	if more := len(s.cutRoots) - maxNamed; more > 0 {
+		named = append(named, fmt.Sprintf("%d more", more))
+	}
+	advice := "Add an exclusion for large folders or raise the limit in the Artifacts settings"
+	if s.scopedRepo == "" {
+		advice += ", or rescan one project at a time"
+	}
+	return fmt.Sprintf("Scan stopped at its %s; inventory is incomplete. Not finished: %s. %s.", s.limitText, strings.Join(named, "; "), advice)
 }
 func rootError(root object, p string, e error) {
 	root["errors"] = append(arr(root["errors"]), fsDecode(p)+": "+pythonOSError(e))
@@ -148,6 +303,7 @@ func exclude(root object) { root["excluded_count"] = num(intValue(root["excluded
 
 // Keep at most the remaining file budget, with one batch of headroom for
 // excluded entries in small directories. Only a complete read proves coverage.
+// A directory is read within one turn, so that none stays open between turns.
 func (s *scanner) entries(p string, root object) ([]fs.DirEntry, error) {
 	ok, e := s.available(root)
 	if !ok || e != nil {
@@ -168,21 +324,26 @@ func (s *scanner) entries(p string, root object) ([]fs.DirEntry, error) {
 		limit = max(batchSize, s.config.maxFiles.Uint64()-uint64(len(s.seen)))
 	}
 	var entries []fs.DirEntry
+read:
 	for {
 		batch, err := dir.Read(batchSize)
-		ok, e = s.available(root)
-		if e != nil {
+		if e := s.ctx.Err(); e != nil {
 			return nil, e
 		}
-		if !ok {
+		if s.limitReached(root) {
 			break
 		}
-		if remaining := limit - uint64(len(entries)); uint64(len(batch)) > remaining {
-			entries = append(entries, batch[:remaining]...)
-			s.markLimited(root)
-			break
+		for _, entry := range batch {
+			// A file that Git already reported has used its budget before.
+			if !s.seen[filepath.Join(p, entry.Name())] {
+				if limit == 0 {
+					s.markLimited(root, s.fileLimitText())
+					break read
+				}
+				limit--
+			}
+			entries = append(entries, entry)
 		}
-		entries = append(entries, batch...)
 		if err != nil {
 			if err != io.EOF {
 				if s.ctx.Err() != nil {
@@ -240,6 +401,9 @@ func (s *scanner) isPruned(name string) bool {
 func (s *scanner) entry(p string, entry fs.DirEntry, root object) (metadata, bool, error) {
 	if e := s.ctx.Err(); e != nil {
 		return metadata{}, false, e
+	}
+	if s.refusedRepos[s.activeRepo] {
+		return metadata{}, false, nil // replaced while this root waited; already reported
 	}
 	if entry.Type()&os.ModeSymlink != 0 || !safeEntry(entry.Name()) || s.isPruned(entry.Name()) {
 		exclude(root)
@@ -557,7 +721,7 @@ func (s *scanner) discoverGitUntracked(repo string, root object) error {
 		if e != nil {
 			return e
 		}
-		if !ok {
+		if !ok || s.refusedRepos[repo] {
 			s.incompleteRepos[repo] = true
 			break
 		}
@@ -815,12 +979,19 @@ func (s *scanner) discover(p string, root object, depth, maximum int) error {
 		firstVisit := !s.attemptedRepos[p]
 		s.attemptedRepos[p] = true
 		if walker, we := s.git.repoWalker(p); we == nil {
+			afs := walker.AnchoredFS(p)
 			s.git.pinRepo(p)
-			defer s.git.unpinRepo(p)
+			outer := s.open
+			s.open = append(slices.Clip(outer), openRepo{p, afs})
+			defer func() {
+				s.open = outer
+				closeFS(afs)
+				s.git.unpinRepo(p)
+			}()
 			prevRepo := s.activeRepo
 			s.activeRepo = p
 			defer func() { s.activeRepo = prevRepo }()
-			if afs := walker.AnchoredFS(p); afs != nil {
+			if afs != nil {
 				prevFS, prevGitFS := s.fs, s.git.fs
 				s.fs = afs
 				s.git.fs = afs
@@ -1323,7 +1494,11 @@ func computeSignalsFromBundle(b object, now time.Time, sharedTemp string) object
 	}
 	var maxNS int64 = math.MinInt64
 	hasNewest := false
-	for _, mv := range arr(b["members"]) {
+	members := arr(b["members"])
+	if flag(b["members_truncated"]) {
+		members = nil // the newest file may be missing from a shortened list
+	}
+	for _, mv := range members {
 		if n, ok := integer(obj(mv)["mtime_ns"]); ok && n.IsInt64() {
 			if !hasNewest || n.Int64() > maxNS {
 				maxNS = n.Int64()
@@ -1373,10 +1548,16 @@ func (s *scanner) runScoped(state, projectPath string, depth int) (object, error
 
 func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 	defer s.git.Close()
-	for _, r := range scanRoots {
-		if e := s.root(r); e != nil {
-			return nil, e
-		}
+	defer closeFS(s.fs)
+	if e := s.walkRoots(scanRoots); e != nil {
+		return nil, e
+	}
+	if s.limited {
+		s.warnings = append(s.warnings, s.limitWarning())
+	}
+	rootOrder := map[string]int{}
+	for i, r := range s.roots {
+		rootOrder[text(obj(r)["path"])] = i
 	}
 	sort.SliceStable(s.candidates, func(i, j int) bool {
 		a, b := s.candidates[i], s.candidates[j]
@@ -1394,32 +1575,18 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 		if a.path != b.path {
 			return pyLess(fsDecode(a.path), fsDecode(b.path))
 		}
-		return pyLess(a.groupKey, b.groupKey)
+		if a.groupKey != b.groupKey {
+			return pyLess(a.groupKey, b.groupKey)
+		}
+		return rootOrder[text(a.root["path"])] < rootOrder[text(b.root["path"])]
 	})
 	s.candidates = coalesceCandidates(s.candidates)
-	all := []any{}
-	indices := map[string]int{}
-	for _, c := range s.candidates {
-		for _, m := range c.members {
-			if e := s.ctx.Err(); e != nil {
-				return nil, e
-			}
-			p := text(obj(m)["path"])
-			if i, ok := indices[p]; ok {
-				all[i] = m
-			} else {
-				indices[p] = len(all)
-				all = append(all, m)
-			}
-		}
-	}
-	if _, _, _, e := s.git.classify(all); e != nil {
+	if e := s.classifyRoots(); e != nil {
 		return nil, e
 	}
 	assigned := map[string]bool{}
-	physical := map[string]any{}
 	bundles := []any{}
-	protectedCount := 0
+	dirReasons := map[string]string{}
 	scanNow := s.now()
 	for _, c := range s.candidates {
 		if e := s.ctx.Err(); e != nil {
@@ -1471,7 +1638,7 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 		}
 		for _, m := range c.members {
 			p, _ := fsEncode(text(obj(m)["path"]))
-			if r := protectedReason(p, s.config.protected); r != "" {
+			if r := memberProtectedReason(p, s.config.protected, dirReasons); r != "" {
 				reasons = append(reasons, r)
 			}
 		}
@@ -1482,9 +1649,7 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 				return nil, e
 			}
 			m := obj(v)
-			key := physicalKey(m)
-			unique[key] = m["size"]
-			physical[key] = m["size"]
+			unique[physicalKey(m)] = m["size"]
 			t := text(m["type"])
 			if types[t] == nil {
 				types[t] = num(0)
@@ -1511,9 +1676,6 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 			projectValue = fsDecode(project)
 		}
 		protected := len(reasons) > 0
-		if protected {
-			protectedCount++
-		}
 		review := "new"
 		lifecycle := "needs_review"
 		if protected {
@@ -1577,24 +1739,7 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 	}
 	complete := !s.limited
 	for _, v := range s.roots {
-		r := obj(v)
-		count := 0
-		p, _ := fsEncode(text(r["path"]))
-		for name := range assigned {
-			if e := s.ctx.Err(); e != nil {
-				return nil, e
-			}
-			raw, _ := fsEncode(name)
-			if text(r["mode"]) == "shallow" {
-				if filepath.Dir(raw) == p {
-					count++
-				}
-			} else if within(raw, p) {
-				count++
-			}
-		}
-		r["files"] = num(count)
-		complete = complete && text(r["status"]) == "complete"
+		complete = complete && text(obj(v)["status"]) == "complete"
 	}
 	for _, v := range bundles {
 		complete = complete && flag(obj(v)["complete"])
@@ -1614,46 +1759,135 @@ func (s *scanner) runRoots(state string, scanRoots []rootSpec) (object, error) {
 		return nil, e
 	}
 	duration := math.RoundToEven(s.now().Sub(s.begin).Seconds()*1000) / 1000
-	return object{"schema": inventorySchema, "state_dir": fsDecode(state), "scan": object{"started_at": s.started, "completed_at": timestamp(s.now()), "duration_seconds": json.Number(strconv.FormatFloat(duration, 'f', -1, 64)), "complete": complete, "roots": s.roots, "warnings": s.warnings}, "totals": object{"files": num(len(physical)), "bytes": physicalSum(physical), "bundles": num(len(bundles)), "protected_bundles": num(protectedCount)}, "bundles": bundles}, nil
+	inv := object{"schema": inventorySchema, "state_dir": fsDecode(state), "scan": object{"started_at": s.started, "completed_at": timestamp(s.now()), "duration_seconds": json.Number(strconv.FormatFloat(duration, 'f', -1, 64)), "complete": complete, "roots": s.roots, "warnings": s.warnings}, "bundles": bundles}
+	return inv, setTotals(s.ctx, inv)
 }
 
+// classifyRoots asks Git about all files, root by root, so that a slow
+// repository can use only the time of its own root.
+func (s *scanner) classifyRoots() error {
+	byRoot := map[string][]any{}
+	assigned := map[string]bool{}
+	for _, c := range s.candidates {
+		root := text(c.root["path"])
+		for _, m := range c.members {
+			if e := s.ctx.Err(); e != nil {
+				return e
+			}
+			if p := text(obj(m)["path"]); !assigned[p] {
+				assigned[p] = true
+				byRoot[root] = append(byRoot[root], m)
+			}
+		}
+	}
+	for _, r := range s.roots {
+		root := text(obj(r)["path"])
+		if len(byRoot[root]) == 0 {
+			continue
+		}
+		s.git.allot(len(byRoot))
+		if _, _, _, e := s.git.classify(byRoot[root]); e != nil {
+			return e
+		}
+		delete(byRoot, root)
+	}
+	s.git.allot(1)
+	return nil
+}
+
+// setTotals recomputes the totals and the file count of every root from the
+// bundles. A bundle with a shortened member list counts as shortenMembers
+// recorded it; files it shares with other bundles by hard link count in each.
+func setTotals(ctx context.Context, inventory object) error {
+	physical := map[string]any{}
+	seen := map[string]bool{}
+	perDir := map[string]int{}
+	shortened := []object{}
+	files, size := 0, num(0)
+	protectedCount := 0
+	bundles := arr(inventory["bundles"])
+	for _, v := range bundles {
+		if e := ctx.Err(); e != nil {
+			return e
+		}
+		b := obj(v)
+		if flag(b["protected"]) {
+			protectedCount++
+		}
+		if flag(b["members_truncated"]) {
+			shortened = append(shortened, b)
+			files += intValue(b["physical_files"])
+			size = addInts(size, b["bytes"])
+			continue
+		}
+		for _, mv := range arr(b["members"]) {
+			m := obj(mv)
+			physical[physicalKey(m)] = m["size"]
+			if name := text(m["path"]); !seen[name] {
+				seen[name] = true
+				raw, _ := fsEncode(name)
+				perDir[filepath.Dir(raw)]++
+			}
+		}
+	}
+	inventory["totals"] = object{
+		"files":             num(files + len(physical)),
+		"bytes":             addInts(size, physicalSum(physical)),
+		"bundles":           num(len(bundles)),
+		"protected_bundles": num(protectedCount),
+	}
+	for _, v := range arr(obj(inventory["scan"])["roots"]) {
+		r := obj(v)
+		p, _ := fsEncode(text(r["path"]))
+		count := filesInRoot(perDir, p, text(r["mode"]))
+		for _, b := range shortened {
+			bp, _ := fsEncode(text(b["path"]))
+			if within(p, bp) {
+				count += intValue(obj(b["root_files"])[text(r["path"])])
+			} else if text(r["mode"]) != "shallow" && within(bp, p) {
+				count += intValue(b["files"])
+			}
+		}
+		r["files"] = num(count)
+	}
+	return nil
+}
+
+func filesInRoot(perDir map[string]int, root, mode string) int {
+	count := 0
+	for dir, n := range perDir {
+		if dir == root || (mode != "shallow" && within(dir, root)) {
+			count += n
+		}
+	}
+	return count
+}
+
+// coalesceCandidates joins the candidates that describe one bundle: file groups
+// found by Git and by the walk, and folders reached from two overlapping roots.
 func coalesceCandidates(candidates []candidate) []candidate {
 	merged := make([]candidate, 0, len(candidates))
 	byID := map[string]int{}
-	memberSeen := map[string]map[string]bool{}
 	for _, c := range candidates {
-		if c.kind != "file-group" {
+		id := candidateID(c)
+		at, known := byID[id]
+		if !known || (c.kind != "file-group" && c.kind != "directory") {
+			byID[id] = len(merged)
 			merged = append(merged, c)
 			continue
 		}
-		id := candidateID(c)
-		if idx, ok := byID[id]; ok {
-			dst := &merged[idx]
-			seen := memberSeen[id]
-			for _, m := range c.members {
-				mp := text(obj(m)["path"])
-				if !seen[mp] {
-					seen[mp] = true
-					dst.members = append(dst.members, m)
-				}
-			}
-			dst.complete = dst.complete && c.complete
-			dst.protected = dst.protected || c.protected
-			continue
+		dst := &merged[at]
+		seen := make(map[string]bool, len(dst.members))
+		for _, m := range dst.members {
+			seen[text(obj(m)["path"])] = true
 		}
-		seen := make(map[string]bool, len(c.members))
-		dedup := make([]any, 0, len(c.members))
 		for _, m := range c.members {
-			mp := text(obj(m)["path"])
-			if !seen[mp] {
-				seen[mp] = true
-				dedup = append(dedup, m)
+			if !seen[text(obj(m)["path"])] {
+				dst.members = append(dst.members, m)
 			}
 		}
-		c.members = dedup
-		byID[id] = len(merged)
-		memberSeen[id] = seen
-		merged = append(merged, c)
+		dst.complete = dst.complete && c.complete
+		dst.protected = dst.protected || c.protected
 	}
 	return merged
 }
@@ -1737,32 +1971,11 @@ func mergeProjectScan(ctx context.Context, existing, scoped object, projectPath,
 		}
 		return pyLess(text(a["id"]), text(b["id"]))
 	})
-	physical := map[string]any{}
-	assigned := map[string]bool{}
-	protectedCount := 0
 	allBundlesComplete := true
 	for _, v := range kept {
-		if e := ctx.Err(); e != nil {
-			return nil, nil, e
-		}
-		b := obj(v)
-		if flag(b["protected"]) {
-			protectedCount++
-		}
-		allBundlesComplete = allBundlesComplete && flag(b["complete"])
-		for _, mv := range arr(b["members"]) {
-			m := obj(mv)
-			physical[physicalKey(m)] = m["size"]
-			assigned[text(m["path"])] = true
-		}
+		allBundlesComplete = allBundlesComplete && flag(obj(v)["complete"])
 	}
 	merged["bundles"] = kept
-	merged["totals"] = object{
-		"files":             num(len(physical)),
-		"bytes":             physicalSum(physical),
-		"bundles":           num(len(kept)),
-		"protected_bundles": num(protectedCount),
-	}
 	scan := clone(obj(existing["scan"]))
 	if scan == nil {
 		scan = object{}
@@ -1786,19 +1999,7 @@ func mergeProjectScan(ctx context.Context, existing, scoped object, projectPath,
 	allRootsComplete := true
 	for _, rv := range arr(scan["roots"]) {
 		r := clone(obj(rv))
-		count := 0
 		p, _ := fsEncode(text(r["path"]))
-		for name := range assigned {
-			raw, _ := fsEncode(name)
-			if text(r["mode"]) == "shallow" {
-				if filepath.Dir(raw) == p {
-					count++
-				}
-			} else if within(raw, p) {
-				count++
-			}
-		}
-		r["files"] = num(count)
 		if !scopedComplete && text(r["mode"]) == "discover" && sameRepoProject(p, matchedRootPath) {
 			if len(scopedErrors) > 0 {
 				existingErrs := []string{}
@@ -1831,5 +2032,5 @@ func mergeProjectScan(ctx context.Context, existing, scoped object, projectPath,
 		scan["complete"] = flag(scan["complete"]) && allRootsComplete && allBundlesComplete
 	}
 	merged["scan"] = scan
-	return merged, confirmedAbsent, nil
+	return merged, confirmedAbsent, setTotals(ctx, merged)
 }

@@ -1206,6 +1206,8 @@ func verifyGitToplevelPath(repo, topPath string, uid uint32) error {
 }
 
 type osAnchoredWalker struct {
+	path     string
+	paused   bool
 	anchor   *dirAnchor
 	ownClose bool
 	dirs     map[string]*os.Root
@@ -1216,7 +1218,31 @@ func openAnchoredWalker(p string) (anchoredWalker, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &osAnchoredWalker{anchor: anchor, ownClose: true, dirs: map[string]*os.Root{}}, nil
+	return &osAnchoredWalker{path: p, anchor: anchor, ownClose: true, dirs: map[string]*os.Root{}}, nil
+}
+
+// Pause closes all descriptors until Resume.
+func (w *osAnchoredWalker) Pause() {
+	w.Close()
+	w.paused = w.ownClose
+}
+
+// Resume opens the directory again and refuses any other than the original. It
+// refills the anchor in place, because filesystems bound to it stay in use.
+func (w *osAnchoredWalker) Resume() error {
+	if !w.paused {
+		return nil
+	}
+	anchor, err := openAnchoredDir(w.path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(anchor.info, w.anchor.info) {
+		anchor.Close()
+		return fmt.Errorf("Repository identity changed during scan: %s", w.path)
+	}
+	*w.anchor, w.paused = *anchor, false
+	return nil
 }
 
 func (w *osAnchoredWalker) evictDirs() {
@@ -1234,26 +1260,58 @@ func (w *osAnchoredWalker) Close() error {
 	return nil
 }
 
-type anchoredDirHandle struct {
-	file *os.File
-	root *os.Root
-}
-
-func (d anchoredDirHandle) Read(n int) ([]fs.DirEntry, error) { return d.file.ReadDir(n) }
-func (d anchoredDirHandle) Close() error {
-	err := d.file.Close()
-	if d.root != nil {
-		_ = d.root.Close()
-	}
-	return err
-}
-
 // anchoredCandidateFS binds every filesystem operation of a scoped --project
 // scan strictly to the already-verified open *dirAnchor without reopening the
 // project path or any ancestor by name.
+//
+// It keeps the directories leading to the last visited folder open, because a
+// walk asks about every file of one folder in turn and re-verifying each parent
+// per file dominated scan time. Not safe for concurrent use.
 type anchoredCandidateFS struct {
 	base   string
 	anchor *dirAnchor
+	held   []heldDir
+}
+
+type heldDir struct {
+	name string
+	root *os.Root
+}
+
+// heldPath steps to a directory without following links, reusing the open part
+// of the chain. The result belongs to the chain; callers must not close it.
+func (a *anchoredCandidateFS) heldPath(segs []string) (*os.Root, error) {
+	keep := 0
+	for keep < len(a.held) && keep < len(segs) && a.held[keep].name == segs[keep] {
+		keep++
+	}
+	a.release(keep)
+	cur := a.anchor.root
+	if keep > 0 {
+		cur = a.held[keep-1].root
+	}
+	for _, seg := range segs[keep:] {
+		next, _, err := stepAnchoredChild(cur, seg)
+		if err != nil {
+			return nil, err
+		}
+		a.held = append(a.held, heldDir{seg, next})
+		cur = next
+	}
+	return cur, nil
+}
+
+func (a *anchoredCandidateFS) release(keep int) {
+	for _, d := range a.held[keep:] {
+		d.root.Close()
+	}
+	a.held = a.held[:keep]
+}
+
+// Close releases the held directories but not the anchor, which the caller owns.
+func (a *anchoredCandidateFS) Close() error {
+	a.release(0)
+	return nil
 }
 
 func newAnchoredCandidateFS(base string, anchor *dirAnchor) candidateFS {
@@ -1318,16 +1376,11 @@ func (a *anchoredCandidateFS) Lstat(ctx context.Context, p string) (metadata, er
 	if len(segs) == 0 {
 		return fileMetadata(a.anchor.info)
 	}
-	parentRoot := a.anchor.root
-	if len(segs) > 1 {
-		r, _, err := a.stepDir(segs[:len(segs)-1])
-		if err != nil {
-			return metadata{}, err
-		}
-		defer r.Close()
-		parentRoot = r
+	parent, err := a.heldPath(segs[:len(segs)-1])
+	if err != nil {
+		return metadata{}, err
 	}
-	info, err := parentRoot.Lstat(segs[len(segs)-1])
+	info, err := parent.Lstat(segs[len(segs)-1])
 	if err != nil {
 		return metadata{}, err
 	}
@@ -1342,23 +1395,15 @@ func (a *anchoredCandidateFS) OpenDir(ctx context.Context, p string) (directory,
 	if !ok {
 		return nil, &os.PathError{Op: "open directory", Path: p, Err: os.ErrPermission}
 	}
-	if len(segs) == 0 {
-		f, err := a.anchor.root.Open(".")
-		if err != nil {
-			return nil, err
-		}
-		return anchoredDirHandle{file: f}, nil
-	}
-	r, _, err := a.stepDir(segs)
+	r, err := a.heldPath(segs)
 	if err != nil {
 		return nil, err
 	}
 	f, err := r.Open(".")
 	if err != nil {
-		r.Close()
 		return nil, err
 	}
-	return anchoredDirHandle{file: f, root: r}, nil
+	return osDirectory{f}, nil
 }
 
 func (a *anchoredCandidateFS) OpenAnchor(ctx context.Context, p string) (anchoredWalker, error) {
@@ -1382,7 +1427,7 @@ func (a *anchoredCandidateFS) OpenAnchor(ctx context.Context, p string) (anchore
 		return nil, err
 	}
 	sub := &dirAnchor{root: r, file: f, info: info}
-	return &osAnchoredWalker{anchor: sub, ownClose: true, dirs: map[string]*os.Root{}}, nil
+	return &osAnchoredWalker{path: filepath.Clean(p), anchor: sub, ownClose: true, dirs: map[string]*os.Root{}}, nil
 }
 
 func openGitDirPath(repo string, uid uint32) (*os.File, error) {

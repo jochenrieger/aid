@@ -140,7 +140,6 @@ func projectSetupRecords(data []byte) (string, []setupstore.Record, bool) {
 			RecordKey  any `json:"record_key"`
 			Kind       any `json:"kind"`
 			Repository any `json:"repository"`
-			Collection any `json:"collection"`
 		} `json:"projects"`
 	}
 	if json.Unmarshal(data, &projection) != nil {
@@ -158,7 +157,6 @@ func projectSetupRecords(data []byte) (string, []setupstore.Record, bool) {
 		if id, _ := row.ID.(string); id != "" {
 			record.ProjectID = &id
 		}
-		record.Collection, _ = row.Collection.(string)
 		rows = append(rows, record)
 	}
 	return digest, rows, true

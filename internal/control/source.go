@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jochenrieger/aid/internal/adapters"
+	"github.com/jochenrieger/aid/internal/catalogueprovider"
 	"github.com/jochenrieger/aid/internal/platform"
 	"github.com/jochenrieger/aid/internal/work"
 	"go.yaml.in/yaml/v3"
@@ -164,6 +165,9 @@ type catalogueSource struct {
 	path      string
 	hasher    *fileHasher
 	providers []SurfaceProvider
+	// declaredOnly turns automatic DDEV controls off: only project files
+	// declare servers.
+	declaredOnly bool
 
 	mu        sync.Mutex
 	directory []byte
@@ -189,16 +193,20 @@ func catalogueReader(service *work.Service, ddev func() func(string) (bool, bool
 
 // UseCatalogue makes the saved catalogue below directory the source of
 // command servers. The directory is explicit local configuration; nothing is
-// discovered.
+// discovered. An external producer decides which folders it lists, so a listed
+// folder grants no control: a project declares its servers, DDEV included. The
+// bundled catalogue of Work setup has one fixed place in the state directory,
+// where setup refuses an external one.
 func (c *Config) UseCatalogue(directory string) error {
 	if !cleanAbsolute(directory) || directory == "/" {
 		return errors.New("control-catalogue-invalid: need a clean absolute directory path")
 	}
-	c.Source = c.sourceForReader(work.New(work.Config{Directory: directory}))
+	bundled, err := catalogueprovider.CatalogueDirectory(c.StateDir, filepath.Base(filepath.Dir(directory)))
+	c.Source = c.sourceForReader(work.New(work.Config{Directory: directory}), err != nil || directory != bundled)
 	return nil
 }
 
-func (c *Config) sourceForReader(reader *work.Service) *catalogueSource {
+func (c *Config) sourceForReader(reader *work.Service, declaredOnly bool) *catalogueSource {
 	exclude := []string{}
 	if executable, err := os.Executable(); err == nil {
 		if resolved, err := filepath.EvalSymlinks(executable); err == nil {
@@ -206,6 +214,7 @@ func (c *Config) sourceForReader(reader *work.Service) *catalogueSource {
 		}
 	}
 	source := catalogueReader(reader, nil, exclude)
+	source.declaredOnly = declaredOnly
 	if c.extension != nil {
 		source.providers = DefaultSurfaceProviders(source, *c.extension)
 	}

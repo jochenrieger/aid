@@ -222,6 +222,7 @@ type onboardingWorld struct {
 	done             chan error
 	loaded           map[production.Job]bool
 	health           *production.Health
+	dashboardPID     int
 	epoch            int
 	supervisor       *production.ControlStatus
 	held             bool
@@ -296,6 +297,9 @@ func newOnboardingWorld(t *testing.T, base string, nativeRun func(context.Contex
 			return nil, errors.New("runtime proof refused")
 		}
 		err = json.NewDecoder(io.LimitReader(response.Body, SetupRuntimeLimit+1)).Decode(&proof)
+		if err == nil && w.health != nil && w.dashboardPID > 0 {
+			proof.Launch = w.health.Revision + "." + strconv.Itoa(w.dashboardPID)
+		}
 		return &proof, err
 	}
 	h.BoundView = func(ctx context.Context, state, expected string) (control.Envelope, string) {
@@ -375,6 +379,7 @@ func (w *onboardingWorld) run(ctx context.Context, c production.Command) product
 		for _, j := range []production.Job{production.Dashboard, production.Control} {
 			boot := []string{"bootstrap", "gui/" + strconv.Itoa(w.host.Account.UID), w.host.Paths.Definition(j)}
 			out := []string{"bootout", "gui/" + strconv.Itoa(w.host.Account.UID) + "/" + j.Label()}
+			kick := []string{"kickstart", "-k", "-p", "gui/" + strconv.Itoa(w.host.Account.UID) + "/" + j.Label()}
 			if slices.Equal(c.Args, out) {
 				if j == production.Control && !w.held {
 					w.t.Fatal("control bootout without synthetic Hold")
@@ -385,6 +390,18 @@ func (w *onboardingWorld) run(ctx context.Context, c production.Command) product
 				}
 				return production.Result{}
 			}
+			if j == production.Dashboard && slices.Equal(c.Args, kick) {
+				if !w.loaded[j] {
+					return production.Result{Code: 113}
+				}
+				w.stop()
+				s := w.spec(j)
+				w.start(s)
+				w.dashboardPID++
+				modified := false
+				w.health = &production.Health{Revision: s.Revision(), Modified: &modified}
+				return production.Result{Stdout: fmt.Sprintf("service spawned with pid: %d\n", w.dashboardPID)}
+			}
 			if slices.Equal(c.Args, boot) {
 				if w.held || w.loaded[j] {
 					w.t.Fatal("duplicate or held synthetic bootstrap")
@@ -393,6 +410,7 @@ func (w *onboardingWorld) run(ctx context.Context, c production.Command) product
 				if j == production.Dashboard {
 					s := w.spec(j)
 					w.start(s)
+					w.dashboardPID++
 					modified := false
 					w.health = &production.Health{Revision: s.Revision(), Modified: &modified}
 				} else {

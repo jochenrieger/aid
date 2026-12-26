@@ -1,7 +1,5 @@
-// Runs scripts/install.sh only with --dry-run or --download-only, against a
-// synthetic bundle and a loopback server. The few runs without those options use
-// a synthetic HOME and must stop before any download. Nothing here installs AID
-// or runs a bundle binary; CI covers the real installation on a disposable hosted Mac.
+// Only synthetic homes and bundles. Updates run a shell stub. CI covers the
+// real installation and update on a disposable hosted Mac.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -27,6 +25,21 @@ const run = (file, args, env = {}, input) => new Promise((resolve) => {
 const install = (args, env) => run("/bin/sh", [installer, "--allow-test-source", ...args], { AID_RELEASES_BASE_URL: base, ...env });
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
+async function accountWith(...agents) {
+  const account = await mkdtemp(join(root, "test account "));
+  const dir = join(account, "Library", "LaunchAgents");
+  await mkdir(dir, { recursive: true });
+  for (const name of agents) await writeFile(join(dir, `local.aid.${name}.plist`), "");
+  return account;
+}
+
+const stub = `#!/bin/sh
+if IFS= read -r line; then echo "unexpected stdin: $line" >&2; exit 99; fi
+printf '%s\\n' "$0" "$@" "$PATH" "\${LC_ALL-unset}" > "$HOME/invocation"
+if [ "$STUB_EXIT" != 0 ]; then echo "active control session" >&2; fi
+exit "$STUB_EXIT"
+`;
+
 before(async () => {
   if (options.skip) return;
   root = await realpath(await mkdtemp(join(tmpdir(), "aid-install-test-")));
@@ -40,7 +53,7 @@ before(async () => {
     const bundle = join(root, `bundle-${arch}`);
     await mkdir(join(bundle, "bin"), { recursive: true });
     for (const name of ["aid", "dashboard", "aid-control", "agent-artifacts"]) {
-      await writeFile(join(bundle, "bin", name), `synthetic ${arch} ${name}\n`);
+      await writeFile(join(bundle, "bin", name), name === "aid" ? stub : `synthetic ${arch} ${name}\n`);
       await chmod(join(bundle, "bin", name), 0o755);
     }
     await writeFile(join(bundle, "manifest.json"), JSON.stringify({ version: "9.8.7", platform: { arch } }));
@@ -193,25 +206,79 @@ test("a release without a stable version asks for one", options, async () => {
 });
 
 test("an existing installation is left alone", options, async () => {
-  const agents = join(home, "Library", "LaunchAgents");
-  await mkdir(agents, { recursive: true });
-  try {
-    for (const name of ["dashboard", "control"]) await writeFile(join(agents, `local.aid.${name}.plist`), "");
-    const before = requests;
-    const result = await install(["--yes", "--no-open"]);
-    assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stdout, /already installed for this account/);
-    assert.match(result.stdout, /~\/aid-update\/bin\/aid service update --bundle/);
-    assert.equal(requests, before);
-    assert.deepEqual(await readdir(join(home, "Library")), ["LaunchAgents"]);
+  const env = { HOME: await accountWith("dashboard", "control") };
+  const before = requests;
+  const result = await install(["--yes", "--no-open"], env);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /already installed for this account/);
+  assert.match(result.stdout, /install\.sh \| sh -s -- --update$/m);
+  assert.equal(requests, before);
+  assert.deepEqual(await readdir(join(env.HOME, "Library")), ["LaunchAgents"]);
 
-    const target = join(root, "update");
-    const download = await install(["--download-only", target]);
-    assert.equal(download.code, 0, download.stderr);
-    assert.ok(download.stdout.includes(`"${target}/bin/aid" service update --bundle "${target}"`), download.stdout);
-    assert.doesNotMatch(download.stdout, /setup --bundle/);
-  } finally {
-    await rm(join(home, "Library"), { recursive: true });
+  const target = join(root, "update");
+  const download = await install(["--download-only", target], env);
+  assert.equal(download.code, 0, download.stderr);
+  assert.ok(download.stdout.includes(`"${target}/bin/aid" service update --bundle "${target}"`), download.stdout);
+  assert.doesNotMatch(download.stdout, /setup --bundle/);
+});
+
+test("update requires both LaunchAgents before looking up a release", options, async () => {
+  const before = requests;
+  const broken = await accountWith("dashboard");
+  await symlink(join(broken, "missing.plist"), join(broken, "Library", "LaunchAgents", "local.aid.control.plist"));
+  for (const HOME of [home, await accountWith("dashboard"), await accountWith("control"), broken]) {
+    const result = await install(["--update"], { HOME });
+    assert.equal(result.code, 1, result.stderr);
+    assert.match(result.stderr, /not fully installed/);
+    assert.match(result.stderr, /^Next: .*without --update/m);
+  }
+  assert.equal(requests, before);
+});
+
+test("update rejects setup options and download-only", options, async () => {
+  for (const args of [["--download-only", join(root, "unused")], ["--port=43140"], ["--workspace", home], ["--yes"], ["--no-open"]]) {
+    const result = await install(["--update", ...args]);
+    assert.equal(result.code, 2, args.join(" "));
+    assert.match(result.stderr, /--update cannot be combined/);
+  }
+});
+
+test("a pinned update dry run prints the plan without requests or changes", options, async () => {
+  const HOME = await accountWith("dashboard", "control");
+  const before = requests;
+  const result = await install(["--update", "--dry-run", "--version", tag], { HOME });
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(result.stdout.includes(`Release:  ${tag} for darwin/`));
+  assert.ok(result.stdout.includes(`Download: ${base}/download/${tag}/aid-9.8.7-rc.1-darwin-`));
+  assert.ok(result.stdout.includes(`Verify:   SHA-256 against ${base}/download/${tag}/SHA256SUMS`));
+  assert.ok(result.stdout.includes(`a private temporary directory in ${HOME}/Library/Caches`));
+  assert.match(result.stdout, /^Then run: aid service update --bundle <unpacked directory>$/m);
+  assert.doesNotMatch(result.stdout, /setup|--yes/);
+  assert.equal(requests, before);
+  assert.deepEqual(await readdir(join(HOME, "Library")), ["LaunchAgents"]);
+});
+
+test("piped update runs the verified bundle and cleans up on success and refusal", options, async () => {
+  const HOME = await accountWith("dashboard", "control");
+  const PATH = `${HOME}/bin:/usr/bin:/bin`;
+  const caches = join(HOME, "Library", "Caches");
+  const script = await readFile(installer, "utf8");
+  for (const code of [0, 37]) {
+    const env = { HOME, PATH, AID_RELEASES_BASE_URL: base, STUB_EXIT: String(code) };
+    if (code) env.LC_ALL = "en_US.UTF-8";
+    const result = await run("/bin/sh", ["-s", "--", "--allow-test-source", "--update"], env, script + "# stdin belongs to sh\n");
+    assert.equal(result.code, code, result.stderr);
+    assert.match(result.stdout, /Checksum verified: [0-9a-f]{64}/);
+    const invocation = (await readFile(join(HOME, "invocation"), "utf8")).trimEnd().split("\n");
+    const bundle = invocation[4];
+    assert.ok(bundle.startsWith(join(caches, ".aid-install.")), bundle);
+    assert.deepEqual(invocation, [`${bundle}/bin/aid`, "service", "update", "--bundle", bundle, PATH, env.LC_ALL ?? "unset"]);
+    assert.deepEqual(await readdir(caches), []);
+    if (code) {
+      assert.match(result.stderr, /active control session/);
+      assert.match(result.stderr, /aid service update did not finish.*downloaded bundle was removed/);
+      assert.match(result.stderr, /^Next: if the last message says "already at" and "nothing was activated", AID is already up to date\./m);
+    }
   }
 });
 

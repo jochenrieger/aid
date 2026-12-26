@@ -263,7 +263,7 @@ func TestCustomExcludeAndHarnessFiltering(t *testing.T) {
 	if !strings.Contains(invStr, "keep-run") || strings.Contains(invStr, "skip-dir") || strings.Contains(invStr, "ignored.bak") {
 		t.Fatalf("exclude rules not applied cleanly:\n%s", invStr)
 	}
-	if !strings.Contains(invStr, `"harness": "claude"`) || strings.Contains(invStr, `"harness": "codex"`) {
+	if !strings.Contains(invStr, `"harness":"claude"`) || strings.Contains(invStr, `"harness":"codex"`) {
 		t.Fatalf("harness filter not applied cleanly:\n%s", invStr)
 	}
 }

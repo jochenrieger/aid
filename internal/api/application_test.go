@@ -312,3 +312,34 @@ func TestApplicationRunCancelsActiveHandlerViaBaseContext(t *testing.T) {
 	}
 	<-reqDone
 }
+
+func TestApplicationPreboundListener(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	cfg := ApplicationConfig{StateDirectory: privateTemp(t), Fixture: "healthy", Assets: fstest.MapFS{"index.html": {Data: []byte("public")}}, Listener: l}
+	if app, err := NewApplication(cfg); err == nil {
+		app.Close()
+		t.Fatal("mismatched port accepted")
+	}
+	cfg.Port = l.Addr().(*net.TCPAddr).Port
+	app, err := NewApplication(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	if app.listener != l || app.URL != "http://"+l.Addr().String() {
+		t.Fatal("listener replaced", app.URL)
+	}
+	req := httptest.NewRequest("GET", app.URL+"/healthz", nil)
+	for _, want := range []int{200, 403} {
+		rec := httptest.NewRecorder()
+		app.server.Handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatal(rec.Code, want)
+		}
+		req.Host = "127.0.0.1:0"
+	}
+}

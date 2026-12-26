@@ -3,7 +3,7 @@
 When you return to a project after a few months, Work can save you a hunt
 for the startup command and local URL. Declare them once in `.aid.yml` at
 the project root. Work then offers **Start**, **Open** and **Stop**.
-DDEV projects get controls without that file.
+For [DDEV projects](#ddev), try the automatic controls first.
 
 Declared commands run with your user account and are not sandboxed. Read a
 project's `.aid.yml` before you choose **Start**, as you would any script.
@@ -37,20 +37,85 @@ servers:
 
 ### DDEV
 
-A registered DDEV project with `.ddev/config.yaml` needs no `.aid.yml`. Add
-one to change the label, the health check or the hooks:
+For a registered project with `.ddev/config.yaml` at its root, try Work
+without creating an AID file. **Start** and **Stop** need OrbStack.
+[Services](services.md) can also show projects on other container engines.
+See the [version requirements](../../README.md#prerequisites-and-setup-checks).
+
+If Work reads an [external catalogue](../EXTENSIONS.md), declare DDEV in
+`.aid.yml` first. AID offers no automatic controls there:
+
+```yaml
+servers:
+  - type: ddev
+```
+
+#### Try the default first
+
+1. Follow the project's setup instructions once. Install dependencies, prepare
+   local data and create any required links. AID skips DDEV hooks by default,
+   so a setup script in a post-start hook will not run.
+2. With the project stopped, choose **Start** in Work. AID checks the project's
+   HTTPS address, for example `https://example-shop.ddev.site/`.
+3. Choose **Open** and check a page that uses the database and assets. Then
+   choose **Stop** and repeat. If that works, you are done.
+
+If a fresh checkout fails but an older one works, check what the first
+terminal start created. Put one-time tasks in the project's setup instructions.
+Keep tasks that must run on every start in a hook you trust.
+
+#### Choose when hooks run
+
+If your project needs hooks on every start, review its [DDEV hooks](https://docs.ddev.com/en/stable/users/configuration/hooks/)
+and your global hooks first. An `exec-host` task runs on your Mac with your
+account's permissions. To enable hooks, add this entry to `.aid.yml` at the
+project root or edit the existing DDEV entry.
+
+```yaml
+servers:
+  - type: ddev
+    skip_hooks: false
+```
+
+This enables hooks for Start, the optional web command and Stop. Omit
+`skip_hooks` or set it to `true` to skip hooks. AID also skips hooks on Stop
+if the hook configuration changed since Start or the project started outside AID.
+
+#### Customize readiness or start a web command
+
+If the home page redirects to sign-in, choose a local path that answers
+when the application is ready. This example starts a development server
+from the executable file `.ddev/commands/web/frontend` inside the web
+container. It checks a path served by that command.
 
 ```yaml
 servers:
   - type: ddev
     label: Shop
     url: https://example-shop.ddev.site/
-    health: /healthz
+    web_command: frontend
+    health: /frontend/health
 ```
 
-Use your DDEV project name in the address. If `.aid.yml` exists, it replaces
-the automatic DDEV controls, so include the `ddev` entry if you want to keep
-them.
+Use your registered project name and a health path your app actually serves.
+Give `web_command` the file name alone and keep the process in the foreground.
+With one health address, AID waits for the web container to be healthy, starts
+the command, then checks that address. For a site without a separate process,
+omit `web_command`. The health check then applies to the site itself.
+
+#### If Start is missing or disabled
+
+- Select the state in Work to see the reason. Check that the registered
+  project name and folder match this checkout and that the URL uses the
+  configured router port.
+- AID reads `.aid.yml` or `aid.yml` before `PROJECT.yml` and automatic DDEV
+  detection. Keep the `type: ddev` entry alongside any other servers you
+  want the file to provide.
+- Global override files such as `~/.ddev/global_config.local.yaml` block
+  controls even with hooks skipped. Review their settings before changing
+  them, since they can affect several projects.
+- If the terminal finds DDEV but Work cannot, check the
+  [service PATH](#if-the-controls-do-not-appear-or-start-is-disabled).
 
 ## `.aid.yml` reference
 

@@ -289,3 +289,68 @@ test("search finds a definition by the words its badges show now, in page order"
   assert.deepEqual(found("macos: disabled"), ["sample.calendar", "sample.interval", "sample.interval"]);
   assert.deepEqual(found("running"), ["sample.interval", "sample.interval"]);
 });
+
+test("exit 78 without a PID, missing or non-executable programs, and missing PATH entries surface clear red and amber states", () => {
+  // 1. PID == null && LastExit == 78 -> Failed (exit 78) (red), plain-English caption and Evidence.
+  const exitData = snapshot();
+  exitData.launchdRuntime[2].lastExit = 78;
+  exitData.launchdDisabled[2].overrideState = "not-reported";
+  assert.deepEqual(badges(validateSnapshot(exitData), 2), ["Failed (exit 78)", "bad", null, null]);
+  const exitObs = observe(exitData, 2);
+  assert.match(exitObs.caption, /Exited with code 78 \(configuration or missing program\)/);
+  assert.match(exitObs.statusDetail, /Exited with code 78 \(configuration or missing program\)/);
+  assert.match(exitObs.lastExit, /78 \(EX_CONFIG: configuration error, missing program or bad permissions\)/);
+  assert.equal(exitObs.lastExitTone, "bad");
+  assert.equal(overview(exitData, "exit 78", context()).definitions.length, 1);
+
+  // 2. definition-program-missing -> Broken: missing program (red), even when unloaded or idle.
+  const missingProg = snapshot();
+  missingProg.launchdDefinitions[1].issues = ["definition-program-missing"];
+  assert.deepEqual(badges(validateSnapshot(missingProg), 1), ["Broken: missing program", "bad", "macOS: disabled", "off"]);
+  const missingProgObs = observe(missingProg, 1);
+  assert.match(missingProgObs.caption, /Declared program file does not exist/);
+  assert.equal(missingProgObs.classification, "Read; target problem found");
+  assert.equal(missingProgObs.issuesTone, "bad");
+  // When a non-target plist issue is also present, classification keeps the file-problem wording.
+  missingProg.launchdDefinitions[1].issues = ["definition-program-missing", "definition-keep-alive-omitted"];
+  assert.equal(observe(missingProg, 1).classification, "Read, with problems in the file");
+  // Also red when listed idle without a PID.
+  missingProg.launchdDefinitions[2].issues = ["definition-program-missing"];
+  assert.deepEqual(badges(validateSnapshot(missingProg), 2), ["Broken: missing program", "bad", "macOS: enabled", "ok"]);
+
+  // 3. definition-program-not-executable -> Broken: program not executable (red).
+  const nonExec = snapshot();
+  nonExec.launchdDefinitions[1].issues = ["definition-program-not-executable"];
+  assert.deepEqual(badges(validateSnapshot(nonExec), 1), ["Broken: program not executable", "bad", "macOS: disabled", "off"]);
+  const nonExecObs = observe(nonExec, 1);
+  assert.match(nonExecObs.caption, /Declared program is not executable/);
+  assert.equal(nonExecObs.issuesTone, "bad");
+
+  // 4. definition-path-missing (when program exists and not failed) -> Warning: missing PATH (amber).
+  const missingPath = snapshot();
+  missingPath.launchdDefinitions[1].issues = ["definition-path-missing"];
+  assert.deepEqual(badges(validateSnapshot(missingPath), 1), ["Warning: missing PATH", "attention", "macOS: disabled", "off"]);
+  const missingPathObs = observe(missingPath, 1);
+  assert.match(missingPathObs.caption, /Declared PATH has missing folder\(s\)/);
+  assert.equal(missingPathObs.issuesTone, "attention");
+  // When both program missing and PATH missing occur, red Broken takes precedence while caption retains both.
+  missingPath.launchdDefinitions[1].issues = ["definition-program-missing", "definition-path-missing"];
+  assert.deepEqual(badges(validateSnapshot(missingPath), 1), ["Broken: missing program", "bad", "macOS: disabled", "off"]);
+  assert.match(observe(missingPath, 1).caption, /Declared program file does not exist.*Declared PATH has missing folder\(s\)/);
+
+  // 5. Disabled job in the job file stays clearly distinguished when healthy (not flagged broken).
+  const disabledFile = snapshot();
+  disabledFile.launchdDefinitions[1].disabled = true;
+  disabledFile.launchdDisabled[1].overrideState = "not-reported";
+  assert.deepEqual(badges(validateSnapshot(disabledFile), 1), ["Not listed (launchctl)", "off", null, null]);
+  assert.match(observe(disabledFile, 1).caption, /Disabled in job file/);
+
+  // 6. Stale or uncertain observations never retain red or amber target/exit-78 verdicts.
+  for (const ctx of [context({ uncertain: true }), context({ now: START + 90001 })]) {
+    assert.deepEqual(badges(exitData, 2, ctx), UNKNOWN);
+    assert.equal(observe(exitData, 2, ctx).lastExitTone, null);
+    assert.deepEqual(badges(missingProg, 1, ctx), UNKNOWN);
+    assert.equal(observe(missingProg, 1, ctx).issuesTone, "attention");
+    assert.deepEqual(badges(missingPath, 1, ctx), UNKNOWN);
+  }
+});

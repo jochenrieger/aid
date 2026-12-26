@@ -49,6 +49,8 @@ type world struct {
 	badCapabilities                  Job
 	legacy                           bool
 	selectedCapabilities             bool
+	socketRevision                   string
+	dashboardPID                     int
 	faults                           map[string]int
 	failReady                        Job
 	failBoot                         Job
@@ -241,7 +243,16 @@ func (w *world) run(_ context.Context, c Command) Result {
 			}
 			return Result{}
 		}
-		if c.Args[0] != "bootstrap" {
+		kick := c.Args[0] == "kickstart"
+		if kick {
+			if job != Dashboard || len(c.Args) != 4 || !slices.Equal(c.Args[1:3], []string{"-k", "-p"}) {
+				w.t.Fatal("invalid kickstart", c.Args)
+			}
+			if !w.loaded[job] {
+				return Result{Code: 113}
+			}
+			w.health = nil
+		} else if c.Args[0] != "bootstrap" {
 			w.t.Fatal("forbidden launchctl action")
 		}
 		if w.held {
@@ -256,7 +267,7 @@ func (w *world) run(_ context.Context, c Command) Result {
 		if at, ok := w.removedAt[job]; ok && w.time.Sub(at) < 500*time.Millisecond {
 			w.t.Fatalf("bootstrap of %s %s after its bootout; launchd is still removing it", job, w.time.Sub(at))
 		}
-		if w.loaded[job] {
+		if w.loaded[job] && !kick {
 			return Result{Code: 5}
 		}
 		w.loaded[job] = true
@@ -264,9 +275,16 @@ func (w *world) run(_ context.Context, c Command) Result {
 		if e != nil {
 			w.t.Fatal(e)
 		}
+		var result Result
+		if job == Dashboard {
+			w.dashboardPID++
+			if kick {
+				result.Stdout = itoa(w.dashboardPID) + "\n"
+			}
+		}
 		if w.failReady == job {
 			w.failReady = ""
-			return Result{}
+			return result
 		}
 		if job == Dashboard {
 			modified := false
@@ -278,7 +296,7 @@ func (w *world) run(_ context.Context, c Command) Result {
 			w.supervisor = &ControlStatus{Schema: "aid.controls/v1", Availability: "ok", Epoch: fmt.Sprintf("e-%d", w.epoch)}
 			put(w.t, filepath.Join(w.h.Paths.State, "control", "supervisor.json"), []byte(fmt.Sprintf(`{"schema":"aid.control.epoch/v1","epoch":%q,"pid":%d}`, w.supervisor.Epoch, w.supervisorPID)), 0600)
 		}
-		return Result{}
+		return result
 	}
 	if c.Args[0] == "--help" {
 		w.calls = append(w.calls, "collector help")
@@ -312,7 +330,7 @@ func (w *world) run(_ context.Context, c Command) Result {
 		return Result{Stdout: string(b) + "\n"}
 	case "version":
 		w.calls = append(w.calls, "version "+filepath.Base(c.Binary))
-		return Result{Stdout: "0.9.0 · " + rev[:12] + "\n"}
+		return Result{Stdout: "1.0.0 · " + rev[:12] + "\n"}
 	case "capabilities":
 		name := filepath.Base(c.Binary)
 		w.calls = append(w.calls, "capabilities "+name)
@@ -329,6 +347,9 @@ func (w *world) run(_ context.Context, c Command) Result {
 		versions, modes := []int{1, 2}, []string{"none", "external"}
 		if w.selectedCapabilities {
 			versions, modes = []int{1, 2, 3}, []string{"none", "external", "bundled"}
+		}
+		if w.socketRevision != "" && rev >= w.socketRevision {
+			versions = append(versions, 4)
 		}
 		b, _ := json.Marshal(Capabilities{"aid.capabilities/1", name, &r, versions, modes, true, w.selectedCapabilities})
 		return Result{Stdout: string(b) + "\n"}
@@ -355,7 +376,7 @@ func (w *world) bundle(rev string) string {
 	w.t.Helper()
 	root := filepath.Join(w.base, "bundle-"+rev[:12])
 	mkdir(w.t, root, 0700)
-	m := Manifest{Schema: "aid.release/1", Version: "0.9.0", Revision: rev, BuiltAt: w.time.Format(time.RFC3339), Go: "go1.27.1"}
+	m := Manifest{Schema: "aid.release/1", Version: "1.0.0", Revision: rev, BuiltAt: w.time.Format(time.RFC3339), Go: "go1.27.1"}
 	m.Platform.OS = "darwin"
 	m.Platform.Arch = "arm64"
 	m.Platform.MinimumMacOS = "15.0"
@@ -364,6 +385,9 @@ func (w *world) bundle(rev string) string {
 	if w.selectedCapabilities {
 		m.Capabilities.DefinitionVersions = []int{1, 2, 3}
 		m.Capabilities.CatalogueModes = []string{"none", "external", "bundled"}
+	}
+	if w.socketRevision != "" && rev >= w.socketRevision {
+		m.Capabilities.DefinitionVersions = append(m.Capabilities.DefinitionVersions, 4)
 	}
 	m.Provenance.CatalogueEngine = buildinfo.ReadCatalogue().Engine()
 	m.Provenance.SchemaValidator = "github.com/santhosh-tekuri/jsonschema/v6@v6.0.3"
@@ -1369,5 +1393,60 @@ func TestInspectDeclaredPathReportsIssuesAndSanitizes(t *testing.T) {
 	op := &Operator{Host: &Host{Account: Account{UID: os.Getuid()}, TemporaryRoots: []string{tmpDir}}}
 	if _, err := op.declaredPath(colonLink); err == nil {
 		t.Fatal("declaredPath accepted symlink resolving to a directory name containing ':'")
+	}
+}
+
+// An installation made by another product or build line is not this operator's
+// to change: every operation refuses before it touches a job or the runtime,
+// also when only the supervisor is unrecognised.
+func TestUnrecognisedInstallationIsRefusedBeforeAnyChange(t *testing.T) {
+	nativeExportAvailable(t)
+	w := newWorld(t)
+	installNative(t, w)
+	next, same := w.bundle("cccccccccccc3333333333333333333333333333"), nativeBundle(t, w, revB)
+	w.time = w.time.Add(time.Second)
+	if err := w.runOpts(Options{Command: "update", Job: Dashboard, Bundle: same}); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(w.spec(Control).Release, "manifest.json")
+	var m Manifest
+	if err := json.Unmarshal(w.bytes(manifest), &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Provenance.CatalogueEngine = "example.test/other/catalogue@builtin"
+	data, _ := json.Marshal(m)
+	put(t, manifest, data, 0600)
+	// An update to the dashboard's own revision would repair this entry.
+	if err := os.Remove(artifactEntryPath(w)); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := func() string {
+		t.Helper()
+		var state strings.Builder
+		for _, root := range []string{w.h.Paths.Runtime, w.h.Paths.Definition(Dashboard), w.h.Paths.Definition(Control)} {
+			if err := filepath.WalkDir(root, func(file string, entry os.DirEntry, err error) error {
+				if err == nil && !entry.IsDir() {
+					state.WriteString(file + " " + sourceHash(w.bytes(file)) + "\n")
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return state.String()
+	}
+	before := snapshot()
+	for _, opts := range []Options{
+		{Command: "update", Bundle: next},
+		{Command: "update", Bundle: same},
+		{Command: "restart", Job: Control},
+		{Command: "remove"},
+	} {
+		w.calls = nil
+		w.time = w.time.Add(time.Second)
+		err := w.runOpts(opts)
+		if err == nil || w.launched() || slices.Contains(w.calls, "shutdown") || snapshot() != before {
+			t.Fatalf("%s changed an unrecognised installation: %v", opts.Command, err)
+		}
 	}
 }

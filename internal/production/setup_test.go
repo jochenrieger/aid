@@ -43,6 +43,9 @@ func setupWorld(t *testing.T, mode string) *world {
 			return nil, errors.New("injected unproved source")
 		}
 		r := &RuntimeProof{Schema: "aid.setup-runtime/1", Mode: s.Mode, CatalogueContext: &context, RegistrationConfirmed: true, WorkerOwned: s.Mode == "bundled"}
+		if s.Version == 4 {
+			r.Launch = s.Revision() + "." + itoa(w.dashboardPID)
+		}
 		if s.Producer != "" {
 			selected, err := w.op.openSelected(ctx, s)
 			if err != nil {

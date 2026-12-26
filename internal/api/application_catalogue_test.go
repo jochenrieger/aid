@@ -697,7 +697,7 @@ func TestCatalogueRefusalStaysUnavailableToSetupAndAssociationAfterRestoration(t
 	for _, issue := range []error{catalogueworker.ErrCollection, catalogueworker.ErrPublication, catalogueworker.ErrUncertain} {
 		worker.setIssue(issue)
 		got := catalogueRecords(a.Work)()
-		if !got.Available || got.Version != available.Version || setupBindingStateHTTP(t, a, bindingID) != setupstore.StateResolved || store.LegacyRecords(store.View()) {
+		if !got.Available || got.Version != available.Version || setupBindingStateHTTP(t, a, bindingID) != setupstore.StateResolved {
 			t.Fatal("transient failure invalidated registered rows", issue)
 		}
 		result, err := store.RegisterRecords(store.View().Revision, rootID, []string{"project:bound"})
@@ -771,9 +771,6 @@ func TestCatalogueRefusalStaysUnavailableToSetupAndAssociationAfterRestoration(t
 	view := a.Work.View()
 	if view.Status != "ok" || !bytes.Equal(view.Directory, saved) || view.Provider.RefreshAvailable {
 		t.Fatal("last-good display was lost or registration recovered")
-	}
-	if store.LegacyRecords(store.View()) {
-		t.Fatal("refused rows offered organization migration")
 	}
 	// List and Resolve can still issue directory candidates, but must attach
 	// no refused catalogue record. Both registration paths and reassociation

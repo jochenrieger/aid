@@ -504,7 +504,8 @@ func Purge(ctx context.Context, req PurgeRequest, o Options) (PurgeResult, error
 		targets = nil
 		for _, v := range arr(inventory["bundles"]) {
 			b := obj(v)
-			if computeLifecycleState(b, now) == "purge_ready" {
+			// A bundle that is always refused must not take a place in the batch.
+			if computeLifecycleState(b, now) == "purge_ready" && !flag(b["members_truncated"]) {
 				targets = append(targets, PurgeTarget{
 					ID:     text(b["id"]),
 					Digest: text(b["metadata_digest"]),
@@ -644,6 +645,10 @@ func Purge(ctx context.Context, req PurgeRequest, o Options) (PurgeResult, error
 		gitCounts := obj(b["git"])
 		if gitCounts == nil || !zero(gitCounts["tracked"]) || !zero(gitCounts["unknown"]) {
 			refuse("purge-not-eligible", "bundle has tracked or uncertain Git status")
+			continue
+		}
+		if flag(b["members_truncated"]) {
+			refuse("bundle-too-large", fmt.Sprintf("bundle holds %d files, more than AID can check one by one; review it and move it in Finder", bundleFiles))
 			continue
 		}
 		if len(arr(b["members"])) == 0 {
@@ -1743,9 +1748,11 @@ func Purge(ctx context.Context, req PurgeRequest, o Options) (PurgeResult, error
 		remainingBundles = append(remainingBundles, b)
 	}
 	inventory["bundles"] = remainingBundles
-	recalculateInventoryTotals(inventory)
-
-	if err := reconcileExisting(postCtx, inventory, decisions, now); err != nil {
+	err = setTotals(postCtx, inventory)
+	if err == nil {
+		err = reconcileExisting(postCtx, inventory, decisions, now)
+	}
+	if err != nil {
 		return out, &PublicationError{
 			FilesMoved:          true,
 			SupersededInventory: invInfo,
@@ -2191,49 +2198,4 @@ func verifyLiveGitSafety(ctx context.Context, b object, rawBundlePath, bundleKin
 		return "", "git-tracked-or-uncertain", fmt.Sprintf("live Git alias check refused purge: %v", err)
 	}
 	return liveRepo, "", ""
-}
-
-func recalculateInventoryTotals(inventory object) {
-	physical := map[string]any{}
-	assigned := map[string]bool{}
-	protectedCount := 0
-	bundles := arr(inventory["bundles"])
-	for _, v := range bundles {
-		b := obj(v)
-		if flag(b["protected"]) {
-			protectedCount++
-		}
-		for _, mv := range arr(b["members"]) {
-			m := obj(mv)
-			physical[physicalKey(m)] = m["size"]
-			assigned[text(m["path"])] = true
-		}
-	}
-	inventory["totals"] = object{
-		"files":             num(len(physical)),
-		"bytes":             physicalSum(physical),
-		"bundles":           num(len(bundles)),
-		"protected_bundles": num(protectedCount),
-	}
-	if scan := obj(inventory["scan"]); scan != nil && scan["roots"] != nil {
-		rootsOut := make([]any, 0, len(arr(scan["roots"])))
-		for _, rv := range arr(scan["roots"]) {
-			r := clone(obj(rv))
-			count := 0
-			p, _ := fsEncode(text(r["path"]))
-			for name := range assigned {
-				raw, _ := fsEncode(name)
-				if text(r["mode"]) == "shallow" {
-					if filepath.Dir(raw) == p {
-						count++
-					}
-				} else if within(raw, p) {
-					count++
-				}
-			}
-			r["files"] = num(count)
-			rootsOut = append(rootsOut, r)
-		}
-		scan["roots"] = rootsOut
-	}
 }

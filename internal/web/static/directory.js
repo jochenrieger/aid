@@ -171,7 +171,7 @@
       const option = (value, label, test, hint) => ({value,label,hint,test,count:items.filter(test).length});
       if (tab === 'helper') return [{value:'all',label:'All helpers',count:items.length},{section:'Kind'},...KINDS.map(([value,label,hint]) => option(value,label,item=>helperKind(item)===value,hint)),
         {section:'Reach'},option('cross','Used across projects',item=>item.tool_use!=='project-specific'),option('specific','Tied to one project',item=>item.tool_use==='project-specific')];
-      if (tab === 'projects' && organization) return [{value:'all',label:'All projects',count:items.length},{section:'Group'},...spaces().map(n => option(n.id,n.label,item=>ns(item)===n.id)),option('unassigned','Unassigned',item=>ns(item)==='unassigned')];
+      if (tab === 'projects' && organization) return [{value:'all',label:'All projects',count:items.length},{section:'Group'},...spaces().map(n => option(n.id,n.label,item=>ns(item)===n.id)),option('unassigned','Unassigned',item=>ns(item)==='unassigned'),...(organization.manageGroups ? [{action:'Manage groups',run:organization.manageGroups}] : [])];
       if (tab === 'projects') return [{value:'all',label:'All projects',count:items.length},{section:'Owner'},...OWNERS.map(([value,label]) => option(value,label,item=>ownerGroup(item)===value))];
       if (tab === 'skills') return [{value:'all',label:'All skills',count:items.length},{section:'Used for'},...SKILL_GROUPS.map(([value,label]) => option(value,label,item=>skillGroup(item)===value)).filter(entry=>entry.count)];
       return null;
@@ -255,6 +255,7 @@
           onclick:()=>toggleMenu(),onkeydown:event=>{if(event.key==='ArrowDown' && !menuOpen){event.preventDefault();toggleMenu(true);}}},node('span',{},current.label,node('small',{},current.count)),icon('chevron')),
         menuOpen ? node('ul',{class:'dir-menu',role:'listbox','aria-label':`Filter ${TAB[state.group]}`,onkeydown:menuKey},entries.map(entry=>entry.section
           ? node('li',{class:'dir-menu-section',role:'presentation'},entry.section)
+          : entry.action ? node('li',{class:'dir-menu-action',role:'option',tabindex:'-1','aria-selected':'false',onclick:()=>{toggleMenu(false,false);entry.run();}},node('b',{},entry.action))
           : node('li',{role:'option',tabindex:'-1','aria-selected':entry.value===current.value,'aria-disabled':entry.count || organization && state.group==='projects' ? null:'true','data-value':entry.value,
               onclick:()=>{if(!entry.count && !(organization && state.group==='projects'))return;state.filter=entry.value;menuOpen=false;selected=state.q.trim()?0:-1;change();filterSlot.querySelector('button')?.focus();}},
               node('b',{},entry.label),node('small',{},entry.count),entry.hint?node('span',{},entry.hint):null))) : null].filter(Boolean));
@@ -497,7 +498,7 @@
       syncTicker();
       writeUrl();
     }
-    function folderDetails(group) {
+    function folderDetails(group, explained) {
       if(!group || isTool(group.item))return null;
       const select = node('select',{'aria-label':'Main project folder'},node('option',{value:''},'Choose a main folder'),group.members.map(member=>node('option',{value:keyOf(member)},member.repository || member.name)));
       select.value=group.main ? keyOf(group.main) : '';
@@ -519,7 +520,7 @@
         node('ul',{},group.folders.map(folder=>node('li',{},node('code',{},folder.path),folder.path===group.main?.repository ? ' (main)' : '',folder.available===false ? ' (unavailable)' : '',folder.branch ? ` · ${folder.branch}` : ''))),
         ...group.members.map(member=>node('div',{},node('p',{},`${member.name}: ${member.repository || 'Folder not recorded'}`),
           ...list(member.provenance?.warnings).map(warning=>node('p',{},warning)),...list(member.provenance?.errors).map(error=>node('p',{},error)))),
-        form,!available ? node('p',{},'Open Work settings and confirm the source of the project list before you change the main folder.') : null);
+        form,!available && !explained ? node('p',{},'Open Work settings and confirm the source of the project list before you change the main folder.') : null);
     }
     function openDetail(id, remember = true, invoking = null) {
       const group = projectGroups.find(g=>`aid-project:${g.id}`===id || keyOf(g.item)===id || g.members.some(member=>keyOf(member)===id));
@@ -562,17 +563,19 @@
           command?.note || action.note ? node('small',{},command?.note || action.note) : null,
           command && (command.source || command.verified_at) ? node('small',{},[command.source,command.verified_at ? `Source read: ${date(command.verified_at)}` : ''].filter(Boolean).join('. ')) : null);
       };
+      const editing = organization?.editProject && !isTool(item), noMain = group?.main === null, canEdit = editing && !noMain && organization.canEditProject(item);
       // Native replaceChildren stringifies null. Keep optional content inside the
       // null-safe node builder so every detail variant uses the same boundary.
       dialog.replaceChildren(node('div',{},
         node('div',{class:'dir-detail-head'},node('h2',{id:'dir-detail-title',tabindex:'-1'},nameOf(item)),
           node('div',{class:'dir-detail-controls'},
-            organization?.editProject && !isTool(item) ? node('button',{type:'button',onclick:event=>{const trigger=event.currentTarget;dialog.close();organization.editProject(item,trigger);}},'Edit group / name') : null,
+            editing ? node('button',{type:'button',disabled:canEdit ? null : '',onclick:event=>{if(!organization.canEditProject(item))return;const trigger=event.currentTarget;dialog.close();organization.editProject(item,trigger);}},'Edit group / name') : null,
             node('button',{type:'button',onclick:()=>dialog.close(),'aria-label':'Close details'},'Close'))),
+        editing && !canEdit ? node('p',{class:'dir-declared'},organization.canSelectMain?.() ? noMain ? 'Choose the main folder below before you change the group or name.' : 'Groups and names cannot be changed right now. Open Work settings to see why.' : 'Open Work settings, choose a workspace folder and confirm the source of the project list before you change the group, name or main folder.') : null,
         node('p',{class:'dir-detail-purpose'},description(item) || 'No description'),
         item.short_description && item.purpose ? node('p',{class:'dir-declared'},`Purpose: ${item.purpose}`) : null,
         !unambiguous(item) ? node('p',{},'Another entry has the same ID. It can be a favourite only once each ID is unique.') : null,
-        folderDetails(group),
+        folderDetails(group,editing && !canEdit),
         list(item.provenance?.errors).length ? node('p',{},`Problem in the project files: ${item.provenance.errors.join('; ')}`) : null,
         actions.length ? actions.map(action=>{const section=block(action);if(action===first)main=section;return section;}) : node('section',{class:'dir-endpoints'},node('small',{},'Nothing to open or start is listed here: no address, command or skill.')),
         hostSlot(item,'detail',main,main ? [[main, first]] : []),

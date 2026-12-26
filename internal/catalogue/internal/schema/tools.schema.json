@@ -4,11 +4,12 @@
   "title": "Optional tool declarations (TOOLS.yml)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "tools"],
+  "required": ["tools"],
   "properties": {
     "schema": {
       "type": "string",
-      "const": "cag-tools/1"
+      "enum": ["aid-tools/1", "cag-tools/1"],
+      "default": "aid-tools/1"
     },
     "tools": {
       "type": "array",

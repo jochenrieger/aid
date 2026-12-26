@@ -324,10 +324,13 @@ func protectedLocations(home string) []string {
 	}
 	return result
 }
+
+const ownerManagedReason = "owner-managed application storage"
+
 func ownerManagedProtectedReason(p string, locations []string) string {
 	for _, prefix := range locations {
 		if within(p, prefix) {
-			return "owner-managed application storage"
+			return ownerManagedReason
 		}
 	}
 	return ""
@@ -344,6 +347,26 @@ func protectedReason(p string, locations []string) string {
 		}
 	}
 	return ""
+}
+
+// memberProtectedReason is protectedReason for a file, checking each folder
+// only once per scan.
+func memberProtectedReason(p string, locations []string, dirs map[string]string) string {
+	dir := filepath.Dir(p)
+	reason, known := dirs[dir]
+	if !known {
+		reason = protectedReason(dir, locations)
+		dirs[dir] = reason
+	}
+	if reason != "" {
+		return reason
+	}
+	for _, location := range locations {
+		if pathmatch.Equal(location, p) {
+			return ownerManagedReason
+		}
+	}
+	return protectedReason("/"+filepath.Base(p), nil)
 }
 func loadConfig(ctx context.Context, p, home string) (config, error) {
 	value, e := readJSON(ctx, p, rootSchema)

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/jochenrieger/aid/internal/artifactscan"
 	"github.com/jochenrieger/aid/internal/toolavailability"
@@ -149,6 +150,7 @@ type Scan struct {
 	StartedAt  *time.Time `json:"startedAt"`
 	FinishedAt *time.Time `json:"finishedAt"`
 	Error      *string    `json:"error"`
+	Detail     string     `json:"detail,omitempty"` // the collector's own explanation
 }
 type Envelope struct {
 	Schema      string          `json:"schema"`
@@ -332,7 +334,7 @@ func New(config Config) *Service {
 		}
 	}
 	if config.timeout <= 0 {
-		s.config.timeout = 120 * time.Second
+		s.config.timeout = defaultScanTimeout
 	}
 	if config.now == nil {
 		s.config.now = time.Now
@@ -360,10 +362,53 @@ func environmentValue(environment []string, name string) string {
 	return value
 }
 
+// collectorError carries the explanation the collector printed when it failed.
+type collectorError struct {
+	error
+	detail string
+}
+
+// tailBuffer keeps the last bytes written to it.
+type tailBuffer []byte
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	const limit = 8 << 10
+	*b = append(*b, p...)
+	*b = (*b)[max(0, len(*b)-limit):]
+	return len(p), nil
+}
+
+// failureDetail returns the collector's final error message as one bounded line
+// of plain text. Any other output is not meant for people and is dropped.
+func failureDetail(stderr []byte) string {
+	const prefix, limit = "\nagent-artifacts: ", 500
+	raw := "\n" + string(stderr)
+	idx := strings.LastIndex(raw, prefix)
+	if idx < 0 {
+		return ""
+	}
+	message := raw[idx+len(prefix):]
+	if nl := strings.IndexByte(message, '\n'); nl >= 0 {
+		message = message[:nl]
+	}
+	message = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(message, " "))
+	message = strings.Join(strings.Fields(message), " ")
+	if runes := []rune(message); len(runes) > limit {
+		message = string(runes[:limit]) + "..."
+	}
+	return message
+}
+
 func runCommandEnvironment(ctx context.Context, tool string, args, environment []string) error {
 	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.Env = environment
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	var stderr tailBuffer
+	cmd.Stdout, cmd.Stderr = io.Discard, &stderr
 	// Let the native collector unwind and remove only its owned atomic temp
 	// file. WaitDelay still kills an unresponsive process after 1s.
 	cmd.Cancel = func() error {
@@ -377,7 +422,10 @@ func runCommandEnvironment(ctx context.Context, tool string, args, environment [
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return err
+	if err != nil {
+		return collectorError{err, failureDetail(stderr)}
+	}
+	return nil
 }
 
 func (s *Service) scanBlocker() string {
@@ -666,6 +714,18 @@ func fileReason(err error) string {
 	return "inventory-unreadable"
 }
 
+const defaultScanTimeout = 120 * time.Second
+
+// scanTimeout leaves the collector time to save its results after it has used
+// the scan time from the settings; otherwise a long limit would lose them all.
+func (s *Service) scanTimeout() time.Duration {
+	if s.config.timeout != defaultScanTimeout {
+		return s.config.timeout
+	}
+	configured := min(s.ReadConfig(s.opCtx).Config.Limits.MaxSeconds, artifactscan.MaxEditableSeconds)
+	return max(defaultScanTimeout, time.Duration(configured*float64(time.Second))+time.Minute)
+}
+
 func (s *Service) StartScan() (Envelope, error) {
 	return s.StartScanProject("")
 }
@@ -728,6 +788,7 @@ func (s *Service) StartScanProject(project string) (Envelope, error) {
 		canonicalProject = resolved
 	}
 
+	timeout := s.scanTimeout()
 	s.mu.Lock()
 	if s.scan.State == "running" || s.savingConfig > 0 {
 		s.mu.Unlock()
@@ -739,7 +800,7 @@ func (s *Service) StartScanProject(project string) (Envelope, error) {
 		releaseAdmission()
 		return s.View(), ErrUnavailable
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), s.config.timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	s.cancel = cancel
 	s.done = make(chan struct{})
 	started := time.Now().UTC()
@@ -765,6 +826,8 @@ func (s *Service) StartScanProject(project string) (Envelope, error) {
 				reason = "scan-timeout"
 			} else if ctx.Err() != nil {
 				reason = "scan-cancelled"
+			} else if failed, ok := errors.AsType[collectorError](err); ok {
+				s.scan.Detail = failed.detail
 			}
 			s.scan.State, s.scan.Error = "failed", pointer(reason)
 		}

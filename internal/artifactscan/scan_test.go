@@ -288,6 +288,8 @@ type fakeAnchoredWalker struct {
 
 func (w *fakeAnchoredWalker) Close() error                  { return nil }
 func (w *fakeAnchoredWalker) EvictDirs()                    {}
+func (w *fakeAnchoredWalker) Pause()                        {}
+func (w *fakeAnchoredWalker) Resume() error                 { return nil }
 func (w *fakeAnchoredWalker) AnchoredFS(string) candidateFS { return nil }
 func (w *fakeAnchoredWalker) DirFile() *os.File             { return nil }
 func (w *fakeAnchoredWalker) AnchorInfo() os.FileInfo       { return nil }

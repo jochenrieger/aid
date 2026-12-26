@@ -8,7 +8,7 @@
     "id": "fixture-host",
     "os": "darwin",
     "architecture": "arm64",
-    "collectorVersion": "0.9.0",
+    "collectorVersion": "1.0.0",
     "bootId": null,
     "bootIdReason": "not-yet-observed"
   },

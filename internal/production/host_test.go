@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -392,8 +393,13 @@ func TestEnvironmentAndFilesystemBoundaries(t *testing.T) {
 					t.Fatal(e)
 				}
 				s := w.spec(Dashboard)
-				if s.Env["PATH"] != w.tools || s.Env["TMPDIR"] != w.tmp {
-					t.Fatal("resolved environment not pinned")
+				// The link and its target are one entry, kept as first declared.
+				wantPath := w.tools
+				if scenario == "linked PATH" {
+					wantPath = filepath.Join(w.base, "tools-link")
+				}
+				if s.Env["PATH"] != wantPath || s.Env["TMPDIR"] != w.tmp {
+					t.Fatal("validated environment not pinned")
 				}
 				if scenario == "LANG fallback" && s.Env["LANG"] != "en_US.UTF-8" {
 					t.Fatal("locale not sanitized")
@@ -436,5 +442,31 @@ func TestBuildModulesValidatesMainModuleAndGoVersion(t *testing.T) {
 				t.Fatal("module validation", scenario, modules, err)
 			}
 		})
+	}
+}
+
+// The Darwin EADDRINUSE + ECONNREFUSED branch requires privileged launchd
+// TIME_WAIT sockets and is exercised end-to-end by the hosted macOS CI job.
+func TestProbePortAddress(t *testing.T) {
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	defer l.Close()
+
+	if probePortAddress(context.Background(), addr) || probePortBindAddress(context.Background(), addr) {
+		t.Fatal("actively listening port reported as free")
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if probePortAddress(cancelled, addr) {
+		t.Fatal("cancelled context reported listening port as free")
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !probePortAddress(context.Background(), addr) || !probePortBindAddress(context.Background(), addr) {
+		t.Fatal("closed port reported as occupied")
 	}
 }

@@ -1,6 +1,6 @@
 # AID Open-Source Roadmap
 
-The AID source is public, with `v0.9.0-rc.4` as the current release candidate.
+The AID source is public, with `v1.0.0-rc.1` as the current release candidate.
 The slices below are in that release. [Fresh-Mac acceptance](HANDOFF.md#source-release-acceptance)
 is still pending.
 
@@ -17,34 +17,39 @@ is still pending.
 
 ## Next
 
-Done in `v0.9.0-rc.2`: a one-line install from prebuilt release bundles, a
-browser that stays signed in across restarts, a two-screen walkthrough, a demo
-mode (`aid demo`), user guides and plain wording across the interface.
+The planned work for v1.0 is complete and part of `v1.0.0-rc.1`. The
+[changelog](../CHANGELOG.md) describes it and the earlier release candidates.
 
-New in `v0.9.0-rc.4`: [project thumbnails](guides/work.md#project-thumbnails), taken
-of a project's own running local server or chosen by you.
+| v1.0 track | Status |
+| --- | --- |
+| Port reservation through `launchd` ([known limits of sign-in](../SECURITY.md#known-limits-of-sign-in)) | **Complete** |
+| Declared `PATH` that survives [Homebrew upgrades](guides/troubleshooting.md#a-tool-is-missing-after-an-upgrade) | **Complete** |
+| Broken LaunchAgents flagged in [Services](guides/services.md) | **Complete** |
+| [Artifacts](guides/artifacts.md) scans of large workspaces | **Complete** |
+| Stable v1.0 contracts and one-command [updates](guides/troubleshooting.md#update) | **Complete** |
 
-In order, up to v0.9.0:
+Before `v1.0.0`: **Fresh-Mac acceptance** of the one-line install, by a
+colleague pilot on `v1.0.0-rc.1` ([how](HANDOFF.md#source-release-acceptance)).
 
-1. **Fresh-Mac acceptance** of the one-line install, by a colleague pilot on
-   `v0.9.0-rc.4` ([how](HANDOFF.md#source-release-acceptance)).
-2. **v0.9.0.**
+After v1.0:
 
-Before v1.0:
+- **v1.1.0:** Apple Developer ID signing and notarization. `v1.0.0` ships
+  unsigned; see the [quick start](../README.md#quick-start).
+- **Later:** a Homebrew tap.
 
-- **Keep AID's port reserved across restarts.** Today another account on the
-  same Mac can take the port while AID is not listening and then take over a
-  signed-in browser. With launchd socket activation, macOS holds the port
-  while AID restarts. See
-  [Known limits of sign-in](../SECURITY.md#known-limits-of-sign-in).
-- **Survive Homebrew upgrades.** `aid service` stores each `--path` entry in
-  resolved form, so `/opt/homebrew/opt/FORMULA/bin` becomes a versioned
-  `Cellar` directory. `brew upgrade` deletes it, and tools such as DDEV vanish
-  from the jobs' PATH until the next `restart --path`. Store the declared entry,
-  check its target at install and at each job start, and have
-  `aid service status` name entries that no longer exist.
-- **Flag broken background jobs.** Services should mark a LaunchAgent whose
-  program or PATH entries are missing, or that last exited with code 78
-  (`EX_CONFIG`), instead of showing it as merely idle.
+## Upgrades for existing installations
 
-Later: Apple Developer ID signing, notarization and a Homebrew tap.
+Alongside fresh installs, exercise the following workflows on a populated
+installation. Keep DDEV and external catalogues optional.
+
+1. **Open the same workspace after an update.** Check both built-in discovery
+   and an [external catalogue](EXTENSIONS.md). Compare individual checkouts,
+   favourites, groups, thumbnails and server controls, including two checkouts
+   of one project. An update must preserve which commands and hooks may run.
+2. **Keep local data and settings.** Check saved service names, notes, history,
+   source toggles, Artifacts roots, exclusions and decisions. Change a setting,
+   restart and verify that it persists. Keep scans within the chosen roots.
+3. **Recover from an interrupted update.** Exercise the service operator with
+   a running project, a failure between job updates and a rollback after a new
+   edit. Verify both jobs and the saved edit after recovery. Leave active
+   projects running. Refuse an unrecognised installation before changing it.

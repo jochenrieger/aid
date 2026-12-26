@@ -483,7 +483,7 @@ func TestExplicitPortCollisionAndFixtureStates(t *testing.T) {
 				if len(s.LaunchdDefinitions) != 0 {
 					t.Fatal("empty fixture retained definitions")
 				}
-			} else if len(s.LaunchdDefinitions) != 2 {
+			} else if len(s.LaunchdDefinitions) != 5 {
 				t.Fatal("definition fixture records missing")
 			}
 		})

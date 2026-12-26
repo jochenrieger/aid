@@ -4,8 +4,11 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -180,6 +183,57 @@ func TestWorkspaceSourceRequiresMatchingAppliedCapsuleAndWorkspace(t *testing.T)
 	}
 	if _, ok := src.SourceContext(); ok {
 		t.Fatal("restored pathname cleared a held refusal")
+	}
+}
+
+// Folders chosen in Work setup get automatic DDEV controls, whether the job
+// follows the workspace or names its catalogue. An external catalogue with the
+// same projects offers only the declared server.
+func TestAutomaticDDEVNeedsTheWorkSetupCatalogue(t *testing.T) {
+	h := newHarness(t)
+	setup, applied, persist := WorkspaceFixture(t, h.stateDir, h.root)
+	for _, name := range []string{"automatic", "declared"} {
+		for _, directory := range []string{".git", ".ddev"} {
+			if err := os.MkdirAll(filepath.Join(h.root, name, directory), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.write(name+"/.ddev/config.yaml", "name: "+name+"\n", 0600)
+	}
+	h.write("declared/.aid.yml", "servers:\n  - type: ddev\n", 0600)
+	PublishWorkspace(t, h.stateDir, h.root, applied)
+	setup.AppliedProvider = &applied
+	persist()
+	external := filepath.Join(filepath.Dir(h.root), "external")
+	if err := os.CopyFS(external, os.DirFS(*applied.CatalogueDirectory)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Chmod(external, 0700), os.Chmod(filepath.Join(external, "directory.json"), 0600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, directory, want string }{
+		{"workspace", "", "automatic declared"},
+		{"bundled job", *applied.CatalogueDirectory, "automatic declared"},
+		{"external", external, "declared"},
+	} {
+		cfg := Config{StateDir: h.stateDir, Home: filepath.Dir(h.root)}
+		if c.directory == "" {
+			defer cfg.UseWorkspaceSource().Close()
+		} else {
+			if err := cfg.UseCatalogue(c.directory); err != nil {
+				t.Fatal(err)
+			}
+			defer cfg.Source.(*catalogueSource).Close()
+		}
+		records, err := cfg.Source.Resolve()
+		roots := []string{}
+		for _, record := range records {
+			roots = append(roots, filepath.Base(record.Root))
+		}
+		slices.Sort(roots)
+		if got := strings.Join(roots, " "); err != nil || got != c.want {
+			t.Errorf("%s: DDEV controls for %q, want %q (%v)", c.name, got, c.want, err)
+		}
 	}
 }
 

@@ -79,6 +79,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: bundle-*
@@ -92,6 +97,11 @@ jobs:
           test "${#archives[@]}" -eq 2
           sha256sum -- "${archives[@]}" > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Preview the release notes in the run summary
+        run: |
+          archive=$(basename dist/*-arm64.tar.gz -darwin-arm64.tar.gz)
+          node scripts/release-notes.mjs "v${archive#aid-}" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -107,6 +117,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Sparse checkouts include the files in the root, such as CHANGELOG.md.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           name: release-files
@@ -117,9 +133,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          node scripts/release-notes.mjs "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" > release-notes.md
           options=()
           # Any suffix, such as -rc.1 or -beta.1, marks a prerelease.
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "AID $GITHUB_REF_NAME" \
-            --notes "Install instructions: https://github.com/$GITHUB_REPOSITORY#quick-start. The binaries are not Developer ID signed or notarized." \
-            "${options[@]}"
+            --notes-file release-notes.md "${options[@]}"

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -409,6 +411,79 @@ func TestCompactStringAndResponseBounds(t *testing.T) {
 	}
 	if _, err := compact(data); err == nil || err.Error() != "inventory-response-limit" {
 		t.Fatal("compact response limit not enforced")
+	}
+
+	// Many bundles with long paths still fit once their file previews are dropped.
+	v = decode()
+	bundles = bundles[:0]
+	member := first["members"].([]any)[0].(map[string]any)
+	member["relative_path"] = strings.Repeat("x", 4<<10)
+	for i := range 200 {
+		row := maps.Clone(first)
+		row["id"], row["files"], row["members"] = fmt.Sprintf("aa-%016x", i), json.Number("20"), slices.Repeat([]any{member}, 20)
+		bundles = append(bundles, row)
+	}
+	v["bundles"] = bundles
+	data, _ = json.Marshal(v)
+	out, err := compact(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var served struct {
+		Bundles []struct {
+			Members []any `json:"members"`
+			Total   int   `json:"members_total"`
+		} `json:"bundles"`
+	}
+	if json.Unmarshal(out, &served) != nil || len(served.Bundles) != 200 || len(served.Bundles[0].Members) != 5 || served.Bundles[0].Total != 20 {
+		t.Fatal("file previews were not shortened to fit")
+	}
+}
+
+func TestShortenedMemberListIsProjectedWithExactTotals(t *testing.T) {
+	d := json.NewDecoder(bytes.NewReader(fullInventory(t)))
+	d.UseNumber()
+	var v object
+	if err := d.Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	b := v["bundles"].([]any)[0].(map[string]any)
+	stored := len(b["members"].([]any))
+	b["files"], b["members_truncated"] = json.Number("12000"), true
+	data, _ := json.Marshal(v)
+	top, _, index, _, _, err := compactAtWithIndex(data, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := top["bundles"].([]any)[0].(object)
+	if row["members_truncated"] != true || row["members_total"] != int64(12000) || len(index[row["id"].(string)]) != stored {
+		t.Fatalf("shortened list not projected: %v of %v", len(index[row["id"].(string)]), row["members_total"])
+	}
+	for _, claim := range []any{false, "yes"} {
+		b["members_truncated"] = claim
+		data, _ = json.Marshal(v)
+		if _, err := compact(data); !errors.Is(err, errInvalid) {
+			t.Fatalf("members_truncated %v accepted", claim)
+		}
+	}
+}
+
+func TestScanTimeoutLeavesTimeToSave(t *testing.T) {
+	if !configFileSupported {
+		t.Skip("settings cannot be read on this platform")
+	}
+	config := syntheticConfig(t)
+	config.environment = append(config.environment, "HOME="+config.StateDirectory)
+	service := New(config)
+	defer service.Close()
+	for configured, want := range map[string]time.Duration{"30": 120 * time.Second, "600": 660 * time.Second} {
+		profile := fmt.Sprintf(`{"schema":"agent-artifacts.roots/v1","roots":[{"path":%q,"mode":"bundles","max_depth":8}],"limits":{"max_files":1000,"max_seconds":%s}}`, config.StateDirectory, configured)
+		if err := os.WriteFile(service.currentConfigFile(), []byte(profile), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := service.scanTimeout(); got != want {
+			t.Fatalf("%s seconds: collector gets %v, want %v", configured, got, want)
+		}
 	}
 }
 
@@ -1566,5 +1641,15 @@ func TestBundleMembersEscapedJSONRespectsResponseLimit(t *testing.T) {
 	}
 	if len(seen) != totalMembers {
 		t.Fatalf("expected all %d unique members across pages, got %d", totalMembers, len(seen))
+	}
+}
+
+func TestFailureDetailExtractsFinalPrefixedLine(t *testing.T) {
+	raw := []byte("unrelated startup log\nagent-artifacts: earlier warning\nstack line should be dropped\nagent-artifacts: inventory too large (65 MiB)\ntrailing unrelated line\n")
+	if got, want := failureDetail(raw), "inventory too large (65 MiB)"; got != want {
+		t.Fatalf("failureDetail = %q, want %q", got, want)
+	}
+	if got := failureDetail([]byte("panic: raw trace without prefix\n")); got != "" {
+		t.Fatalf("failureDetail without prefix = %q, want empty", got)
 	}
 }

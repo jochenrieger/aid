@@ -188,6 +188,37 @@ export async function shellChecks(t, browser, { base, token }) {
     assert.equal(await trace.getAttribute("aria-expanded"), "false", "printing draws plots without expanding the trace");
   });
 
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await flow(`Scheduled work flags exit 78, missing program and missing PATH at ${viewport.width}x${viewport.height}`, async page => {
+      await signIn(page, token);
+      await page.locator("#services-tab").click();
+      await page.locator("#scheduled-view").click();
+      await page.locator("#scheduled .definition-record").first().waitFor();
+
+      const cases = [
+        ["synthetic.exit78", "Failed (exit 78)", "bad", /Exited with code 78 \(configuration or missing program\)/, /78 \(EX_CONFIG: configuration error, missing program or bad permissions\)/],
+        ["synthetic.missing-program", "Broken: missing program", "bad", /Declared program file does not exist/, /definition-program-missing: The declared program file does not exist/],
+        ["synthetic.missing-path", "Warning: missing PATH", "attention", /Declared PATH has missing folder\(s\)/, /definition-path-missing: Declared PATH has missing folder\(s\)/]
+      ];
+      for (const [label, badge, tone, captionPattern, evidencePattern] of cases) {
+        const row = page.locator("#scheduled .definition-record").filter({ hasText: label });
+        await row.waitFor();
+        const pill = row.locator(".record-badges .state-label").first();
+        assert.equal(await pill.textContent(), badge, `${label} badge`);
+        assert.equal(await pill.getAttribute("data-tone"), tone, `${label} tone`);
+        assert.match(await row.locator(".record-caption").last().textContent(), captionPattern, `${label} caption`);
+
+        await row.locator(".evidence-button").click();
+        const drawer = page.locator("#evidence[open]");
+        await drawer.waitFor();
+        assert.match(await drawer.textContent(), evidencePattern, `${label} evidence`);
+        await drawer.locator("#close-evidence").click();
+        await drawer.waitFor({ state: "hidden" });
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), true, "no horizontal overflow on Scheduled work");
+    }, viewport);
+  }
+
   await flow("Evidence copy, names, process settings and Saved Names", async page => {
     await signIn(page, token);
     await page.locator("#services-tab").click();

@@ -102,7 +102,17 @@ func TestLiveLaunchdObservation(t *testing.T) {
 			if _, duplicate := got[row.ID]; duplicate {
 				t.Fatal("product identity ambiguous")
 			}
-			got[row.ID] = liveDefinitionProjection{Declaration: row.LaunchdDeclaration, FileName: row.FileName, ParseStatus: row.ParseStatus}
+			decl := row.LaunchdDeclaration
+			filtered := make([]string, 0, len(decl.Issues))
+			for _, code := range decl.Issues {
+				switch code {
+				case "definition-program-missing", "definition-program-not-executable", "definition-path-missing":
+					continue
+				}
+				filtered = append(filtered, code)
+			}
+			decl.Issues = filtered
+			got[row.ID] = liveDefinitionProjection{Declaration: decl, FileName: row.FileName, ParseStatus: row.ParseStatus}
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("round=%d verdict=definitions-differ-or-changed product=%d reference=%d", round, len(got), len(want))

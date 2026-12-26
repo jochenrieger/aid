@@ -20,7 +20,7 @@ const DefinitionLimit = 64 * 1024
 
 var errDefinition = errors.New("edited outside the operations; nothing was changed")
 
-func definitionObject(p Layout, j Job, s Spec) map[string]any {
+func serveArguments(j Job, s Spec) []string {
 	args := []string{"/usr/bin/env", "-i"}
 	args = append(args, envList(s.Env)...)
 	args = append(args, s.Binary(j), "serve")
@@ -48,7 +48,28 @@ func definitionObject(p Layout, j Job, s Spec) map[string]any {
 			args = append(args, "--work-catalogue", s.Catalogue)
 		}
 	}
+	if s.Version == 4 {
+		args = append(args, "--launchd-socket", "Listeners")
+	}
+	return args
+}
+
+func definitionObject(p Layout, j Job, s Spec) map[string]any {
+	args := serveArguments(j, s)
 	object := map[string]any{"Label": j.Label(), "ProgramArguments": args, "RunAtLoad": true, "KeepAlive": map[string]any{"SuccessfulExit": false}, "ThrottleInterval": 60, "LimitLoadToSessionType": "Aqua", "WorkingDirectory": s.Release, "StandardOutPath": p.Log(j), "StandardErrorPath": p.Log(j)}
+	if s.Version == 4 {
+		// launchd caches ProgramArguments. Only the launcher reads AIDArguments
+		// from the atomically replaced, private on-disk definition.
+		object["ProgramArguments"] = []string{"/usr/bin/env", "-i", p.dashboardEntry(), "launch"}
+		object["WorkingDirectory"] = p.Runtime
+		object["AIDArguments"] = args
+		object["Sockets"] = map[string]any{"Listeners": map[string]any{
+			"SockFamily": "IPv4", "SockNodeName": "127.0.0.1",
+			"SockServiceName": strconv.Itoa(s.effectivePort()), "SockType": "stream",
+		}}
+		// kickstart also observes the throttle. Stay within the command timeout.
+		object["ThrottleInterval"] = 3
+	}
 	if j == Control {
 		object["AbandonProcessGroup"] = true
 	}
@@ -107,7 +128,7 @@ func RenderDefinition(p Layout, j Job, s Spec) ([]byte, error) {
 }
 
 func validateSpec(p Layout, j Job, s Spec) error {
-	if (s.Version != 1 && s.Version != 2 && s.Version != 3) || (s.Port != 0 && !validPort(s.Port)) || !cleanAbsolute(s.Release) || filepath.Dir(s.Release) != p.Releases() || !releaseName.MatchString(filepath.Base(s.Release)) || s.State != p.State {
+	if (s.Version < 1 || s.Version > 4 || s.Version == 4 && j != Dashboard) || (s.Port != 0 && !validPort(s.Port)) || !cleanAbsolute(s.Release) || filepath.Dir(s.Release) != p.Releases() || !releaseName.MatchString(filepath.Base(s.Release)) || s.State != p.State {
 		return errDefinition
 	}
 	for _, n := range envNames {
@@ -126,7 +147,7 @@ func validateSpec(p Layout, j Job, s Spec) error {
 			return errDefinition
 		}
 	}
-	if s.Mode != "none" && s.Mode != "external" && !(s.Version == 3 && j == Dashboard && s.Mode == "bundled") {
+	if s.Mode != "none" && s.Mode != "external" && !(s.Version >= 3 && j == Dashboard && s.Mode == "bundled") {
 		return errDefinition
 	}
 	if s.Mode == "none" && s.Catalogue != "" || s.Mode == "external" && !cleanAbsolute(s.Catalogue) {
@@ -138,7 +159,8 @@ func validateSpec(p Layout, j Job, s Spec) error {
 	if s.Version == 1 && (s.Mode != "external" || j == Dashboard && s.Tailscale == "") {
 		return errDefinition
 	}
-	if j == Control || s.Version < 3 || s.Mode == "none" {
+	// Legacy external installations have no frozen registration.
+	if j == Control || s.Version < 3 || s.Mode == "none" || s.Version == 4 && s.Mode == "external" && s.Producer == "" {
 		if s.Producer != "" || s.WorkspaceRoot != "" {
 			return errDefinition
 		}
@@ -166,13 +188,13 @@ func ParseDefinition(data []byte, p Layout, j Job) (Spec, error) {
 	if err != nil {
 		return s, errDefinition
 	}
-	args, ok := object["ProgramArguments"].([]string)
+	args, ok := definitionArgs(object)
 	if !ok || len(args) < 12 {
 		return s, errDefinition
 	}
 	s.Version = 1
 	if v, found := object["AIDDefinitionVersion"]; found {
-		if v != 2 && v != 3 {
+		if v != 2 && v != 3 && v != 4 {
 			return s, errDefinition
 		}
 		s.Version = v.(int)
@@ -239,6 +261,15 @@ func ParseDefinition(data []byte, p Layout, j Job) (Spec, error) {
 	return s, nil
 }
 
+func definitionArgs(m map[string]any) ([]string, bool) {
+	key := "ProgramArguments"
+	if m["AIDDefinitionVersion"] == 4 {
+		key = "AIDArguments"
+	}
+	args, ok := m[key].([]string)
+	return args, ok
+}
+
 // DefinitionArguments is shared with read-only doctor. It validates the whole
 // XML structure and rejects duplicate keys; canonical operator validation also
 // requires ParseDefinition with the verified account layout.
@@ -247,7 +278,7 @@ func DefinitionArguments(data []byte) ([]string, error) {
 	if e != nil {
 		return nil, e
 	}
-	a, ok := m["ProgramArguments"].([]string)
+	a, ok := definitionArgs(m)
 	if !ok || len(a) == 0 || len(a) > 64 {
 		return nil, errDefinition
 	}

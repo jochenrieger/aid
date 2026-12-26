@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -615,9 +616,28 @@ func validateInventory(ctx context.Context, v object) (object, error) {
 				return nil, fmt.Errorf("Malformed inventory member metadata")
 			}
 		}
+		truncated := false
+		if raw, exists := m["members_truncated"]; exists {
+			if truncated, ok = raw.(bool); !ok {
+				return nil, fmt.Errorf("Malformed inventory bundle")
+			}
+		}
 		n, _ := integer(m["files"])
 		size, _ := integer(m["bytes"])
-		if !n.IsInt64() || n.Int64() != int64(len(arr(m["members"]))) || size.Sign() < 0 {
+		stored := int64(len(arr(m["members"])))
+		if truncated {
+			physical, ok := integer(m["physical_files"])
+			roots, isMap := m["root_files"].(object)
+			ok = ok && isMap && physical.Sign() >= 0 && physical.Cmp(n) <= 0
+			for _, v := range roots {
+				count, valid := integer(v)
+				ok = ok && valid && count.Sign() >= 0 && count.Cmp(n) <= 0
+			}
+			if !ok {
+				return nil, fmt.Errorf("Malformed inventory totals")
+			}
+		}
+		if !n.IsInt64() || size.Sign() < 0 || (truncated && n.Int64() <= stored) || (!truncated && n.Int64() != stored) {
 			return nil, fmt.Errorf("Malformed inventory totals")
 		}
 	}
@@ -1387,7 +1407,7 @@ func renderReport(ctx context.Context, inventory object, template string) ([]byt
 		}
 		b := clone(obj(v))
 		members := arr(b["members"])
-		b["members_total"] = num(len(members))
+		b["members_total"] = b["files"]
 		if len(members) > 20 {
 			members = members[:20]
 		}
@@ -1405,6 +1425,59 @@ func renderReport(ctx context.Context, inventory object, template string) ([]byt
 	}
 	return []byte(strings.Replace(template, placeholder, data, 1)), nil
 }
+
+// oversizedReport replaces report.html when the full page would be too large.
+const oversizedReport = "<!doctype html><meta charset=\"utf-8\"><title>Artifact report</title><p>The scan results are too large for this page. Open Artifacts in AID or run <code>agent-artifacts list --all</code>.</p>\n"
+
+// shortenMembers replaces long member lists by a sample. The bundle keeps its
+// exact totals and digest, and members_truncated makes every purge refuse it.
+// What setTotals needs from the full list is recorded: physical_files counts
+// hard links once, root_files counts the files in each root inside the bundle.
+func shortenMembers(bundles, roots []any, limit int) {
+	for i, v := range bundles {
+		b := obj(v)
+		members := arr(b["members"])
+		if len(members) <= sampleMembers || (len(members) <= limit && !flag(b["protected"])) {
+			continue
+		}
+		b = clone(b)
+		path, _ := fsEncode(text(b["path"]))
+		physical, perDir, rootFiles := map[string]bool{}, map[string]int{}, object{}
+		for _, m := range members {
+			physical[physicalKey(obj(m))] = true
+			raw, _ := fsEncode(text(obj(m)["path"]))
+			perDir[filepath.Dir(raw)]++
+		}
+		for _, r := range roots {
+			root := obj(r)
+			if p, _ := fsEncode(text(root["path"])); within(p, path) {
+				rootFiles[text(root["path"])] = num(filesInRoot(perDir, p, text(root["mode"])))
+			}
+		}
+		b["physical_files"], b["root_files"] = num(len(physical)), rootFiles
+		b["members"], b["members_truncated"] = members[:sampleMembers:sampleMembers], true
+		bundles[i] = b
+	}
+}
+
+// encodeInventory encodes the inventory in its bounded stored form. If it is
+// still too large, the longest member lists go first.
+func encodeInventory(ctx context.Context, inventory object) ([]byte, error) {
+	stored := clone(inventory)
+	bundles := slices.Clone(arr(inventory["bundles"]))
+	stored["bundles"] = bundles
+	for limit := maxBundleMembers; ; limit /= 2 {
+		shortenMembers(bundles, arr(obj(inventory["scan"])["roots"]), limit)
+		b, e := encodeJSON(ctx, stored, false)
+		if e != nil || len(b) <= publishSizeLimit {
+			return b, e
+		}
+		if limit <= sampleMembers {
+			return nil, fmt.Errorf("JSON size limit exceeded in inventory.json (%d bundles need %d MiB, limit %d MiB). The earlier results are unchanged. Add exclusions or scan fewer folders in the Artifacts settings", len(bundles), (len(b)+1<<20-1)>>20, publishSizeLimit>>20)
+		}
+	}
+}
+
 func publishState(ctx context.Context, state string, inventory, decisions object, prevDecisionsRaw []byte, hadPrevDecisions bool, o Options) error {
 	template := reportTemplate
 	if o.template != nil {
@@ -1437,19 +1510,16 @@ func publishState(ctx context.Context, state string, inventory, decisions object
 	if len(decisionsBytes) > publishSizeLimit {
 		return fmt.Errorf("JSON size limit exceeded in decisions.json")
 	}
-	inventoryBytes, e := encodeJSON(ctx, inventory, true)
+	inventoryBytes, e := encodeInventory(ctx, inventory)
 	if e != nil {
 		return e
-	}
-	if len(inventoryBytes) > publishSizeLimit {
-		return fmt.Errorf("JSON size limit exceeded in inventory.json")
 	}
 	reportBytes, e := renderReport(ctx, inventory, template)
 	if e != nil {
 		return e
 	}
 	if len(reportBytes) > publishSizeLimit {
-		return fmt.Errorf("Report size limit exceeded in report.html")
+		reportBytes = []byte(oversizedReport)
 	}
 	if e := ctx.Err(); e != nil {
 		return e

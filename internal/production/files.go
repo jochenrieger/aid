@@ -187,11 +187,7 @@ func (o *Operator) atomic(p string, data []byte, mode os.FileMode, before, after
 	return nil
 }
 func (o *Operator) readDefinition(j Job, p string) (Spec, []byte, error) {
-	mode := os.FileMode(0644)
-	if p == o.Host.Paths.Previous(j) {
-		mode = 0600
-	}
-	data, e := readOptional(p, DefinitionLimit, o.Host.Account.UID, mode)
+	data, mode, e := readOptionalMode(p, DefinitionLimit, o.Host.Account.UID, 0644, 0600)
 	if e != nil {
 		return Spec{}, nil, e
 	}
@@ -199,6 +195,13 @@ func (o *Operator) readDefinition(j Job, p string) (Spec, []byte, error) {
 		return Spec{}, nil, refusal("%s is missing", p)
 	}
 	spec, e := ParseDefinition(data, o.Host.Paths, j)
+	want := spec.definitionMode()
+	if p == o.Host.Paths.Previous(j) {
+		want = 0600
+	}
+	if e == nil && mode != want {
+		e = errDefinition
+	}
 	if e != nil {
 		return Spec{}, nil, refusal("%s: %v", p, e)
 	}

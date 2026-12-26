@@ -195,6 +195,8 @@ type classifier struct {
 	repoWalkers    map[string]anchoredWalker
 	repoWalkerList []string
 	repoPinned     map[string]int
+	pausedRepos    int     // closed walkers of roots waiting for their turn
+	until          float64 // seconds into the scan at which the time of the current root ends
 	repoIdentities map[string]os.FileInfo
 }
 
@@ -205,6 +207,7 @@ func newClassifier(ctx context.Context, f candidateFS, now func() time.Time, beg
 		now:            now,
 		begin:          begin,
 		seconds:        seconds,
+		until:          seconds,
 		uid:            uid,
 		run:            run,
 		nearestCache:   map[string]string{},
@@ -238,7 +241,7 @@ func (g *classifier) touchRepoLRU(repo string) {
 }
 
 func (g *classifier) evictUnpinnedLRU() {
-	for len(g.repoWalkers) >= maxOpenRepoWalkers {
+	for len(g.repoWalkers) >= maxOpenRepoWalkers+g.pausedRepos {
 		evicted := false
 		for i, name := range g.repoWalkerList {
 			if g.repoPinned[name] > 0 {
@@ -265,6 +268,7 @@ func (g *classifier) pinRepo(repo string) {
 func (g *classifier) unpinRepo(repo string) {
 	if g.repoPinned[repo] > 1 {
 		g.repoPinned[repo]--
+		g.repoWalkers[repo].Pause() // only a waiting root still needs it
 		return
 	}
 	delete(g.repoPinned, repo)
@@ -279,10 +283,13 @@ func (g *classifier) unpinRepo(repo string) {
 func (g *classifier) repoWalker(repo string) (anchoredWalker, error) {
 	if w, ok := g.repoWalkers[repo]; ok {
 		g.touchRepoLRU(repo)
+		if err := w.Resume(); err != nil {
+			return nil, err
+		}
 		return w, nil
 	}
 	g.evictUnpinnedLRU()
-	if len(g.repoWalkers) >= maxOpenRepoWalkers {
+	if len(g.repoWalkers) >= maxOpenRepoWalkers+g.pausedRepos {
 		return nil, fmt.Errorf("Maximum nested repository anchor depth (%d) exceeded at %s", maxOpenRepoWalkers, repo)
 	}
 	w, err := g.fs.OpenAnchor(g.ctx, repo)
@@ -337,6 +344,14 @@ func (g *classifier) nearest(p string) (string, error) {
 	}
 	return result, nil
 }
+
+// allot gives Git an equal part of the remaining scan time for one of the
+// unfinished roots. Time a root does not use stays available to the others.
+func (g *classifier) allot(roots int) {
+	used := g.now().Sub(g.begin).Seconds()
+	g.until = used + (g.seconds-used)/float64(roots)
+}
+
 func (g *classifier) command(repo string, args []string, input []byte) (gitResult, error) {
 	w, e := g.repoWalker(repo)
 	if e != nil {
@@ -348,9 +363,13 @@ func (g *classifier) command(repo string, args []string, input []byte) (gitResul
 	if e := g.ctx.Err(); e != nil {
 		return gitResult{}, e
 	}
-	remaining := g.seconds - g.now().Sub(g.begin).Seconds()
-	if remaining <= 0 {
+	used := g.now().Sub(g.begin).Seconds()
+	if used >= g.seconds {
 		return gitResult{}, fmt.Errorf("Git classification skipped after scan deadline in %s", repo)
+	}
+	remaining := g.until - used
+	if remaining <= 0 {
+		return gitResult{}, fmt.Errorf("Git classification skipped in %s: its scan folder used its share of the scan time", repo)
 	}
 	repoRemaining := repoGitBudget - g.repoSpent[repo]
 	if repoRemaining <= 0 {

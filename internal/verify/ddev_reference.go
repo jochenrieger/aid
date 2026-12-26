@@ -20,7 +20,7 @@ import (
 // ddevReference is the helper's own reading of DDEV's registry and the local
 // engine. It shares the engine transport with the product (the endpoint checks
 // and the two fixed requests) and nothing else: decoding and the state rules
-// are written again here, following the reviewed DDEV 1.25.4 and 1.25.5 state rules.
+// are written again here, following the reviewed DDEV 1.25.4, 1.25.5 and 1.25.6 state rules.
 // Unlike 1.25.5 SiteStatus, an unavailable engine remains unknown.
 // Agreement with the product shows that the product publishes what the inputs
 // say under these rules. It is not a comparison with ddev list.

@@ -30,7 +30,7 @@ const (
 
 // VerifiedDDEVVersions lists the DDEV versions whose source the state mapping
 // was read against directly.
-var VerifiedDDEVVersions = []string{"v1.25.4", "v1.25.5"}
+var VerifiedDDEVVersions = []string{"v1.25.4", "v1.25.5", "v1.25.6"}
 
 // MinDDEVVersion is the minimum DDEV semver floor supported for observation.
 // Versions at or above this floor that are not in VerifiedDDEVVersions remain

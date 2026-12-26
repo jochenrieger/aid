@@ -127,11 +127,10 @@ func (o *Operator) applySetup(ctx context.Context, revision uint64) error {
 		if err := o.validateEnvironment(s.Env); err != nil {
 			return err
 		}
-		path, err := o.declaredPath(s.Env["PATH"])
-		if err != nil || path != s.Env["PATH"] {
-			return refusal("current declared PATH no longer validates; nothing was changed")
+		if inspection := o.Host.InspectDeclaredPath(s.Env["PATH"], false); len(inspection.Issues)+len(inspection.Skipped) > 0 {
+			return refusal("current declared PATH no longer validates; nothing was changed. Inspect aid service status")
 		}
-		s.Version, s.Mode, s.Catalogue, s.WorkspaceRoot, s.Producer = 3, desired.Mode, "", "", ""
+		s.Version, s.Mode, s.Catalogue, s.WorkspaceRoot, s.Producer = max(3, s.Version), desired.Mode, "", "", ""
 		if desired.Mode != setupstore.ModeNone {
 			if desired.ProducerID == nil {
 				return refusal("staged provider has no producer identity")
@@ -197,7 +196,7 @@ func (o *Operator) applySetup(ctx context.Context, revision uint64) error {
 			return err
 		}
 		for _, j := range jobs {
-			if !equalOptional(o.Host.Paths.Definition(j), captured[j], o.Host.Account.UID, 0644) {
+			if !equalOptional(o.Host.Paths.Definition(j), captured[j], o.Host.Account.UID, current[j].definitionMode()) {
 				return refusal("current definition changed before activation; no job changed")
 			}
 			if _, err := o.preflight(ctx, j, targets[j], false); err != nil {

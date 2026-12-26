@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assign, assignmentCount, assignmentFor, migrationPreview, organizationAdapters, removeNamespace, rename, reorder } from "../static/work-organization.js";
+import { assign, assignmentCount, assignmentFor, organizationAdapters, removeNamespace, rename, reorder } from "../static/work-organization.js";
 const ns = [{id:"ns-one",label:"Work"},{id:"ns-two",label:"Empty"}];
 const organization = () => ({namespaces:structuredClone(ns),assignments:[{bindingId:"bd-one",namespaceId:"ns-one",displayName:"Personal title"}],legacyMigration:"available"});
 const binding = (key, id) => ({bindingId:id,recordKey:key,projectId:"same",path:`/synthetic/${id}`,state:"resolved",reason:null});
@@ -26,16 +26,6 @@ test("adapters require matching resolved proofs, keep duplicate checkouts separa
   two.projectId="different"; a.refresh(); assert.equal(a.name(second),"Declared");
   o.available=false; a.refresh(); assert.deepEqual(a.namespaces(),[]); assert.equal(a.name(first),"Declared");
 });
-test("migration uses only checked current bindings with explicit skip counts and never future projects",()=>{
-  const b=binding("project:same@one","bd-one"), records={projects:[{kind:"project",record_key:b.recordKey,collection:"customers"},{kind:"project",record_key:"new",collection:"customers"}]};
-  const o={...organization(),assignments:[]};
-  assert.deepEqual(migrationPreview(records,{bindings:[b]},o,["customers"],[b.recordKey,"new"]),{bindingIds:["bd-one"],skipped:{unregistered:1,unresolved:0,"collection-unmapped":0,"already-assigned":0}});
-  assert.deepEqual(migrationPreview(records,{bindings:[b]},o,[],[b.recordKey]).bindingIds,[]);
-  assert.equal(migrationPreview(records,{bindings:[b]},organization(),["customers"],[b.recordKey]).skipped["already-assigned"],1);
-  b.state="unresolved"; assert.equal(migrationPreview(records,{bindings:[b]},o,["customers"],[b.recordKey]).skipped.unresolved,1);
-  assert.equal(assignmentFor(o,"new").namespaceId,null);
-});
-
 test("incomplete resolved bindings can have private choices, while absent and changed identities cannot inherit them",()=>{
   const b={...binding("project:incomplete@one","bd-incomplete"),projectId:null};
   const organization={namespaces:[],assignments:[{bindingId:b.bindingId,namespaceId:null,displayName:"Incomplete alias"}],legacyMigration:"not-applicable"};

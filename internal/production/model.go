@@ -158,6 +158,7 @@ type Host struct {
 	HealthAt             func(context.Context, int) *Health
 	ProbePort            func(context.Context) bool
 	ProbePortAt          func(context.Context, int) bool
+	ProbePortBindAt      func(context.Context, int) bool
 	ProcessExists        func(int) bool
 	TempDir              func(context.Context) (string, error)
 	// ProtectedTempBase is a trusted platform adapter, separate from the service
@@ -167,6 +168,7 @@ type Host struct {
 	Sleep             func(context.Context, time.Duration) error
 	Fault             func(string) error
 	// Explicit authenticated readiness only. Status never calls Runtime.
+	RevokeAll            func(context.Context, int, string) error
 	Runtime              func(context.Context, string) (*RuntimeProof, error)
 	RuntimeAt            func(context.Context, int, string) (*RuntimeProof, error)
 	BoundView            func(context.Context, string, string) (control.Envelope, string)
@@ -184,6 +186,16 @@ func (o *Operator) probePort(ctx context.Context, port int) bool {
 		return o.Host.ProbePort(ctx)
 	}
 	return false
+}
+
+func (o *Operator) probePortBind(ctx context.Context, port int) bool {
+	if port <= 0 {
+		port = Port
+	}
+	if o.Host.ProbePortBindAt != nil {
+		return o.Host.ProbePortBindAt(ctx, port)
+	}
+	return o.probePort(ctx, port)
 }
 
 func (o *Operator) health(ctx context.Context, port int) *Health {

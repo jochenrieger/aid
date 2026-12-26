@@ -42,7 +42,7 @@ echo 'print("mockup")' > "$W/brand-kit/scripts/mockup.py"
 printf '# Variants\n\nProduce alternative versions of a design.\n' > "$W/brand-kit/skills/variants/SKILL.md"
 printf '#!/bin/sh\necho palette\n' > "$W/brand-kit/bin/palette"; chmod +x "$W/brand-kit/bin/palette"
 cat > "$W/brand-kit/TOOLS.yml" <<'X'
-schema: cag-tools/1
+schema: aid-tools/1
 tools:
   - id: mockup
     summary: Render a page mockup from a short brief.
@@ -116,7 +116,7 @@ YAML
 project() {
   mk "$slug$1"
   printf '# %s%s\n\n%s\n' "$name" "$2" "$3" > "$d/README.md"
-  printf 'schema: cag-tools/1\ntools:\n' > "$d/TOOLS.yml"
+  printf 'schema: aid-tools/1\ntools:\n' > "$d/TOOLS.yml"
   printf '.PHONY: dev\ndev:\n\t%s\n' "$4" > "$d/Makefile"
 }
 while IFS='|' read -r slug name topic; do

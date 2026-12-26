@@ -7,12 +7,14 @@ set -eu
 usage() {
   cat <<'USAGE'
 usage: install.sh [--version vX.Y.Z] [--dry-run] [--port PORT] [--workspace DIR] [--yes] [--no-open]
+       install.sh [--version vX.Y.Z] [--dry-run] --update
        install.sh [--version vX.Y.Z] [--dry-run] --download-only DIR
 
-Downloads an AID release, verifies its SHA-256 checksum and runs `aid setup`.
+Downloads an AID release, verifies its SHA-256 checksum and runs `aid setup` by default.
 
-  --version vX.Y.Z     install this release instead of the latest stable one
+  --version vX.Y.Z     use this release instead of the latest stable one
   --dry-run            print what would happen; download and change nothing
+  --update             update an existing installation without prompting
   --download-only DIR  download, verify and unpack into the new directory DIR; do not install
   --port PORT          passed to aid setup: dashboard port (default 3140)
   --workspace DIR      passed to aid setup: register this project folder
@@ -101,7 +103,7 @@ resolve_latest() {
 check_mac() {
   [ "$(uname -s)" = Darwin ] || fail "AID runs on macOS only." "run this command on a Mac with macOS 15 or later."
   # Use the stock tools even when another tar or curl comes first on PATH. The
-  # caller's own PATH is restored for aid setup, which records it for its jobs.
+  # caller's own PATH is restored before running aid (aid setup records it for its jobs).
   PATH=/usr/bin:/bin:/usr/sbin:/sbin
   [ "$(id -u)" -ne 0 ] || fail "do not run this as root or with sudo; AID installs for one ordinary account." "run the command again from your own account, without sudo."
   macos=$(sw_vers -productVersion)
@@ -190,6 +192,7 @@ main() {
   export LC_ALL
   version=${AID_VERSION:-}
   dry_run=0
+  update=0
   download_dir=
   port=
   workspace=
@@ -217,6 +220,7 @@ main() {
       --version) version=$value ;;
       --port) port=$value ;;
       --workspace) workspace=$value ;;
+      --update) update=1 ;;
       --download-only) download_dir=$value ;;
       --dry-run) dry_run=1 ;;
       --yes) yes=1 ;;
@@ -232,6 +236,9 @@ main() {
   if [ -n "$port" ]; then
     case "$port" in *[!0-9]* | ??????*) bad_usage "--port must be between 1 and 65535." ;; esac
     { [ "$port" -ge 1 ] && [ "$port" -le 65535 ]; } || bad_usage "--port must be between 1 and 65535."
+  fi
+  if [ "$update" = 1 ] && [ "$download_dir$port$workspace$yes$no_open" != 00 ]; then
+    bad_usage "--update cannot be combined with --download-only, --port, --workspace, --yes or --no-open."
   fi
   if [ -n "$download_dir" ] && [ "$port$workspace$yes$no_open" != 00 ]; then
     bad_usage "--download-only does not run aid setup, so it takes no setup options."
@@ -256,15 +263,20 @@ main() {
     esac
     [ -d "$HOME" ] || fail "the home directory $HOME does not exist." "run the command from a normal Terminal window."
     parent="$HOME/Library/Caches"
-    if installed; then
-      say "AID is already installed for this account. Nothing was changed; this installer does not update it."
-      say "Next: to update, run this installer with --download-only \"\$HOME/aid-update\", then run:"
-      say "  ~/aid-update/bin/aid service update --bundle \"\$HOME/aid-update\""
+    if [ "$update" = 1 ]; then
+      installed || fail "AID is not fully installed for this account. An update needs both LaunchAgents." "run this installer without --update to install AID."
+      set -- service update
+    elif installed; then
+      say "AID is already installed for this account. Nothing was changed."
+      say "Next: run this command to update AID."
+      say "  curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --update"
       exit 0
+    else
+      set -- setup
     fi
-    # With `curl | sh`, standard input is this script. aid setup asks before it
-    # installs, so give it the terminal instead, and check that before downloading.
-    if [ "$yes" = 1 ]; then
+    action="$*"
+    # With `curl | sh`, stdin is this script. Only interactive setup needs a terminal.
+    if [ "$update" = 1 ] || [ "$yes" = 1 ]; then
       answers=/dev/null
     elif [ -t 0 ]; then
       answers=
@@ -291,7 +303,7 @@ main() {
       say "Then:     stop without running aid setup"
     else
       say "Unpack:   a private temporary directory in $parent, removed afterwards"
-      say "Then run: aid setup --bundle <unpacked directory>${port:+ --port $port}${workspace:+ --workspace $workspace}$([ "$yes" = 0 ] || printf ' --yes')$([ "$no_open" = 0 ] || printf ' --no-open')"
+      say "Then run: aid $action --bundle <unpacked directory>${port:+ --port $port}${workspace:+ --workspace $workspace}$([ "$yes" = 0 ] || printf ' --yes')$([ "$no_open" = 0 ] || printf ' --no-open')"
       [ "$answers" != none ] || say "Note:     there is no terminal here, so a real run needs --yes"
     fi
     exit 0
@@ -319,13 +331,12 @@ main() {
     exit 0
   fi
 
-  set -- setup --bundle "$bundle"
+  set -- "$@" --bundle "$bundle"
   [ -z "$port" ] || set -- "$@" --port "$port"
   [ -z "$workspace" ] || set -- "$@" --workspace "$workspace"
   [ "$yes" = 0 ] || set -- "$@" --yes
   [ "$no_open" = 0 ] || set -- "$@" --no-open
   status=0
-  # aid setup copies the bundle into AID's own directory; the download is not needed afterwards.
   (
     PATH=$caller_path
     if [ "$caller_locale_set" = yes ]; then LC_ALL=$caller_locale; else unset LC_ALL; fi
@@ -333,9 +344,14 @@ main() {
     exec "$bundle/bin/aid" "$@"
   ) || status=$?
   if [ "$status" -ne 0 ]; then
-    printf 'AID installer: aid setup did not finish; its message is above. The downloaded bundle was removed.\nNext: fix the reported problem and run the same install command again.\n' >&2
+    if [ "$update" = 1 ]; then
+      printf 'AID installer: aid service update did not finish. Its message is above. The downloaded bundle was removed.\nNext: if the last message says "already at" and "nothing was activated", AID is already up to date. Otherwise fix the reported problem and run the same command again.\n' >&2
+    else
+      printf 'AID installer: aid setup did not finish. Its message is above. The downloaded bundle was removed.\nNext: fix the reported problem and run the same command again.\n' >&2
+    fi
     exit "$status"
   fi
+  [ "$update" = 0 ] || exit 0
   case ":$caller_path:" in
     *":$HOME/.local/bin:"*) ;;
     *) say "The aid command is ~/.local/bin/aid. That directory is not on your PATH, so use the full path or add it." ;;

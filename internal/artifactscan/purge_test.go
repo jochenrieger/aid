@@ -529,6 +529,55 @@ func TestPurgeRefusesDigestMismatch(t *testing.T) {
 	}
 }
 
+func TestPurgeRefusesBundleWithShortenedMemberList(t *testing.T) {
+	f := newPurgeFixture(t)
+	dir := filepath.Join(f.repoDir, "artifacts", "huge-run")
+	for i := range maxBundleMembers + 1 {
+		f.writeFileAged(filepath.Join(dir, fmt.Sprintf("shot-%05d.png", i)), []byte("x"), time.Hour)
+	}
+	cfg, err := os.ReadFile(f.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.cfgPath, bytes.Replace(cfg, []byte("10000"), []byte("100000"), 1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := f.findBundle(f.scan(), func(b object) bool { return text(b["path"]) == dir })
+	id, metaDigest := text(b["id"]), text(b["metadata_digest"])
+	f.decideEphemeral(id, metaDigest)
+	refused := func(want string) {
+		t.Helper()
+		for _, dryRun := range []bool{true, false} {
+			res, err := Purge(t.Context(), PurgeRequest{ConfigPath: f.cfgPath, StateDir: f.stateDir, Targets: []PurgeTarget{{ID: id, Digest: metaDigest}}, DryRun: dryRun, Confirm: !dryRun}, f.opts())
+			if err != nil || res.MovedFiles != 0 || len(res.Results) != 1 || res.Results[0].ErrorCode != want {
+				t.Fatalf("dry run %v: %v %+v", dryRun, err, res)
+			}
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) != maxBundleMembers+1 {
+			t.Fatalf("files moved: %d left, %v", len(left), err)
+		}
+	}
+	refused("bundle-too-large")
+	if res, err := Purge(t.Context(), PurgeRequest{ConfigPath: f.cfgPath, StateDir: f.stateDir, AllPurgeReady: true, DryRun: true}, f.opts()); err != nil || len(res.Results) != 0 {
+		t.Fatalf("whole queue includes the bundle: %v %+v", err, res)
+	}
+
+	// Without the mark, the short list no longer matches the digest.
+	saved := filepath.Join(f.stateDir, "inventory.json")
+	inv, err := readInventory(t.Context(), saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b = f.findBundle(inv, func(b object) bool { return text(b["id"]) == id })
+	delete(b, "members_truncated")
+	b["files"] = num(len(arr(b["members"])))
+	raw, _ := encodeJSON(t.Context(), inv, false)
+	if err := os.WriteFile(saved, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	refused("digest-mismatch")
+}
+
 func TestPurgeRefusesUIDMismatch(t *testing.T) {
 	f := newPurgeFixture(t)
 	dirPath := filepath.Join(f.repoDir, "artifacts", "uid-check")

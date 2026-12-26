@@ -69,21 +69,8 @@ func (o *Operator) probeCapabilities(ctx context.Context, j Job, s Spec) (c Capa
 	if success(r) {
 		// Exactly one JSON line, not arbitrary output around a JSON object.
 		line := strings.TrimSuffix(r.Stdout, "\n")
-		if strings.ContainsAny(line, "\n\r") || strings.TrimSpace(r.Stderr) != "" || strictJSON([]byte(line), &c) != nil || c.Schema != "aid.capabilities/1" || c.Binary != j.Binary() || c.Revision == nil || *c.Revision != s.Revision() || len(c.DefinitionVersions) == 0 || len(c.DefinitionVersions) > 3 || len(c.CatalogueModes) == 0 || len(c.CatalogueModes) > 3 {
+		if strings.ContainsAny(line, "\n\r") || strings.TrimSpace(r.Stderr) != "" || strictJSON([]byte(line), &c) != nil || c.Schema != "aid.capabilities/1" || c.Binary != j.Binary() || c.Revision == nil || *c.Revision != s.Revision() || !validCapabilities(c) {
 			return c, refusal("invalid release capability response")
-		}
-		for i, v := range c.DefinitionVersions {
-			if (v != 1 && v != 2 && v != 3) || slices.Contains(c.DefinitionVersions[:i], v) {
-				return c, refusal("invalid definition capabilities")
-			}
-		}
-		for i, v := range c.CatalogueModes {
-			if (v != "none" && v != "external" && v != "bundled") || slices.Contains(c.CatalogueModes[:i], v) {
-				return c, refusal("invalid catalogue capabilities")
-			}
-		}
-		if slices.Contains(c.DefinitionVersions, 3) && (!slices.Equal(c.DefinitionVersions, []int{1, 2, 3}) || !slices.Equal(c.CatalogueModes, []string{"none", "external", "bundled"})) {
-			return c, refusal("incomplete version 3 capability promise")
 		}
 		return c, nil
 	}
@@ -113,13 +100,15 @@ func (o *Operator) trustedDefinition(ctx context.Context, j Job, s Spec, chooseV
 	if !slices.Contains(c.CatalogueModes, s.Mode) {
 		return s, refusal("target release does not support catalogue mode %s", s.Mode)
 	}
-	if chooseVersion && s.Version < 3 {
+	if chooseVersion && j == Dashboard && slices.Contains(c.DefinitionVersions, 4) {
+		s.Version = 4
+	} else if chooseVersion && s.Version < 3 {
 		s.Version = 1
 		if slices.Contains(c.DefinitionVersions, 2) {
 			s.Version = 2
 		}
 	}
-	if !slices.Contains(c.DefinitionVersions, s.Version) || validateSpec(o.Host.Paths, j, s) != nil || j == Dashboard && s.Tailscale == "" && !c.OptionalTailscale || j == Dashboard && s.Version == 3 && !c.MutualAuth {
+	if !slices.Contains(c.DefinitionVersions, s.Version) || validateSpec(o.Host.Paths, j, s) != nil || j == Dashboard && s.Tailscale == "" && !c.OptionalTailscale || j == Dashboard && s.Version >= 3 && !c.MutualAuth {
 		return s, refusal("target release does not support the required definition")
 	}
 	if e = o.validateEnvironmentIdentity(s.Env); e != nil {
@@ -144,7 +133,7 @@ func (o *Operator) preflight(ctx context.Context, j Job, s Spec, chooseVersion b
 	if j == Dashboard && s.Tailscale != "" && !executable(s.Tailscale) {
 		return s, refusal("Tailscale CLI is not executable")
 	}
-	if j == Dashboard && s.Version == 3 && s.Mode != "none" {
+	if j == Dashboard && s.Producer != "" {
 		selection, err := o.openSelected(ctx, s)
 		if err != nil {
 			return s, err
@@ -301,7 +290,7 @@ func (o *Operator) verifyReleaseAccess(ctx context.Context, view releaseAccess, 
 		return m, refusal("bundle build timestamp is invalid")
 	}
 	legacyCapabilities := slices.Equal(m.Capabilities.DefinitionVersions, []int{1, 2}) && slices.Equal(m.Capabilities.CatalogueModes, []string{"none", "external"})
-	selectedCapabilities := slices.Equal(m.Capabilities.DefinitionVersions, []int{1, 2, 3}) && slices.Equal(m.Capabilities.CatalogueModes, []string{"none", "external", "bundled"})
+	selectedCapabilities := selectedVersions(m.Capabilities.DefinitionVersions, m.Capabilities.CatalogueModes)
 	if !legacyCapabilities && !selectedCapabilities {
 		return m, refusal("bundle capabilities are unsupported")
 	}

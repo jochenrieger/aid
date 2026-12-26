@@ -108,8 +108,11 @@ jobs:
             launchctl print "$domain/local.aid.dashboard" > /dev/null
             launchctl print "$domain/local.aid.control" > /dev/null
             test -z "$(find "$HOME/Library/Caches" -maxdepth 1 -name '.aid-install.*')"
-            "$HOME/.local/bin/aid" open --port 43140 --no-open > /dev/null
+            "$HOME/.local/bin/aid" open --port 43140 --revoke-all --no-open > /dev/null
+            sessions="$HOME/Library/Application Support/ai-dashboard/browser-sessions.json"
+            test -f "$sessions"
             "$HOME/.local/bin/aid" service remove
+            test ! -e "$sessions"
             launchctl print "$domain" > /dev/null
             for label in local.aid.dashboard local.aid.control; do
               if launchctl print "$domain/$label" > /dev/null 2>&1; then
@@ -137,11 +140,15 @@ jobs:
           '
           check_and_remove
 
-          # Unattended, then the documented update path.
+          # Unattended, then hosted socket reservation race and the documented --update path.
           sh -s -- --allow-test-source --port 43140 --yes --no-open < scripts/install.sh
           sh scripts/install.sh --allow-test-source --version "$AID_VERSION.next" --download-only "$releases/update" | tee "$releases/update.log"
           grep -q 'service update --bundle' "$releases/update.log"
-          "$releases/update/bin/aid" service update --bundle "$releases/update"
+          AID_HOSTED_SOCKET_UPDATE="$releases/update" ./scripts/go.sh test -count=1 -v \
+            -run '^TestHostedDashboardPortReservation$' ./internal/production
+          "$HOME/.local/bin/aid" service rollback dashboard
+          "$HOME/.local/bin/aid" service rollback control
+          sh -s -- --allow-test-source --version "$AID_VERSION.next" --update < scripts/install.sh
           "$HOME/.local/bin/aid" version | grep -F "$next"
           check_and_remove
 
@@ -174,4 +181,4 @@ jobs:
           node-version: "24"
 
       - name: Run the tests of the verification gate
-        run: node --test scripts/select-checks.test.mjs scripts/verify.test.mjs scripts/check-docs.test.mjs
+        run: node --test scripts/select-checks.test.mjs scripts/verify.test.mjs scripts/check-docs.test.mjs scripts/release-notes.test.mjs

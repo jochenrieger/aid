@@ -726,6 +726,7 @@ func systemService(ctx context.Context, opts production.Options, out io.Writer) 
 	if err != nil {
 		return err
 	}
+	host.RevokeAll = systemRevokeAll
 	return (&production.Operator{Host: host, Out: out}).Run(ctx, opts)
 }
 

@@ -62,7 +62,8 @@ var responseNewline = []byte{'\n'}
 var historyEmptyTail = []byte(`,"truncated":false,"entries":[]}`)
 
 type Config struct {
-	Store SnapshotProvider
+	launchIdentity string // Verified by the service operator on socket-activated starts.
+	Store          SnapshotProvider
 	// History serves retained history from memory. Without one the route
 	// answers as a disabled ledger does.
 	History collect.HistoryProvider

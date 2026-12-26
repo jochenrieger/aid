@@ -5,7 +5,7 @@ refreshes the dark screenshots in `site/assets/` and `docs/images/`.
 It downloads the release named in the install command or the version you pass.
 
 ```sh
-site/film/record.sh v0.9.0-rc.4
+site/film/record.sh v1.0.0-rc.1
 ```
 
 It needs Node with this checkout's `npm install` (Playwright and Chromium) and
@@ -26,4 +26,5 @@ The video is not committed. Publish it with the page.
 lists what it would publish. `site/deploy.sh --push` replaces the public
 repository's `gh-pages` branch with one commit holding the page and the film,
 served at <https://jochenrieger.github.io/aid/>. Public `main` is not touched,
-so the page can change between releases.
+so the page can change between releases. Only files that changed are
+uploaded; if nothing changed, nothing is published.

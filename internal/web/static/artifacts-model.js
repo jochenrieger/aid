@@ -151,6 +151,7 @@ export const stateLabel = (b, now = new Date()) => {
   if (s === 'new') return 'Needs review';
   const lc = effectiveLifecycle(b, now);
   if (lc === 'purge_ready') {
+    if (b.members_truncated) return 'Too large to move';
     if (b.decision?.choice === 'task') return b.branch_status === 'merged-or-gone' ? 'Branch merged' : 'Task expired';
     return 'Trash queue';
   }
@@ -565,13 +566,13 @@ export function matchWorkProjectArtifacts(summaryMap, paths = []) {
 
 export function validateArtifacts(data) {
   const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-  if (!object(data) || data.schema !== 'aid.artifacts/v1' || !['ok', 'missing', 'unavailable'].includes(data.status) || typeof data.canScan !== 'boolean' || !object(data.scan) || !['idle', 'running', 'failed'].includes(data.scan.state)) throw new Error('Invalid artifacts response');
+  if (!object(data) || data.schema !== 'aid.artifacts/v1' || !['ok', 'missing', 'unavailable'].includes(data.status) || typeof data.canScan !== 'boolean' || !object(data.scan) || !['idle', 'running', 'failed'].includes(data.scan.state) || (data.scan.detail !== undefined && typeof data.scan.detail !== 'string')) throw new Error('Invalid artifacts response');
   if (data.inventory !== null) {
     const inv = data.inventory;
     if (!object(inv) || (inv.schema !== 'agent-artifacts.inventory/v1' && inv.schema !== 'agent-artifacts.inventory/v2') || !Array.isArray(inv.bundles) || !object(inv.scan) || !Array.isArray(inv.scan.roots)) throw new Error('Invalid inventory');
     const ids = new Set();
     for (const b of inv.bundles) {
-      if (!object(b) || typeof b.id !== 'string' || typeof b.path !== 'string' || ids.has(b.id) || typeof b.complete !== 'boolean' || (b.members != null && !Array.isArray(b.members))) throw new Error('Invalid bundle');
+      if (!object(b) || typeof b.id !== 'string' || typeof b.path !== 'string' || ids.has(b.id) || typeof b.complete !== 'boolean' || (b.members != null && !Array.isArray(b.members)) || (b.members_truncated !== undefined && typeof b.members_truncated !== 'boolean')) throw new Error('Invalid bundle');
       if (b.lifecycle_state !== undefined && !Object.hasOwn(lifecycleStates, b.lifecycle_state)) throw new Error('Invalid lifecycle state');
       if (b.stale_reason !== undefined && !staleReasons.has(b.stale_reason)) throw new Error('Invalid stale reason');
       if (b.branch_status !== undefined && !Object.hasOwn(branchStatuses, b.branch_status)) throw new Error('Invalid branch status');
@@ -609,13 +610,13 @@ const artifactReasons = {
   'artifact-home-unavailable': 'AID could not find the folder with the scan results.',
   'inventory-unsafe': 'The folder or file with the scan results did not pass the safety check (owner, permissions and links).',
   'inventory-invalid': 'The saved scan results have an unexpected format. Scan again.',
-  'inventory-size-limit': 'The saved scan results are larger than AID reads.',
-  'inventory-response-limit': 'The scan results are too large to show.',
+  'inventory-size-limit': 'The saved scan results are larger than AID reads. Scan fewer folders or add exclusions in Settings, then scan again.',
+  'inventory-response-limit': 'The scan results are too large to show. Scan fewer folders or add exclusions in Settings, then scan again.',
   'inventory-unreadable': 'AID could not read the saved scan results. Check the file permissions.',
   'decisions-partially-published': 'Your decisions were saved, but the scan results could not be updated. Scan again.',
   'purge-receipt-exceeded-response-limit': 'The move to the Trash finished, but its result was too long to show. See purge-log.jsonl and refresh before you continue.',
-  'scan-failed': 'The scanner did not finish successfully.',
-  'scan-timeout': 'The scanner reached its time limit.',
+  'scan-failed': 'The scanner did not finish. If it happens again, add exclusions for large folders in Settings, or rescan one project at a time.',
+  'scan-timeout': 'The scanner reached its time limit. Add exclusions for large folders in Settings, or rescan one project at a time.',
   'scan-cancelled': 'The scan was cancelled.'
 };
 export function artifactStatus(view, error = '', pending = false) {
@@ -629,7 +630,9 @@ export function artifactStatus(view, error = '', pending = false) {
   }
   if (view?.scan.state === 'failed') {
     const finished = view.scan.finishedAt;
-    let message = `The last scan failed${finished ? ` at ${date(finished)}` : ''}. ${artifactReasons[view.scan.error] || 'The scan did not finish successfully.'}`;
+    // The scanner's own message says what to do; without one, a general hint has to.
+    const cause = view.scan.detail ? `The scanner reported: ${view.scan.detail.replace(/\.$/, '')}.` : artifactReasons[view.scan.error] || 'The scan did not finish successfully.';
+    let message = `The last scan failed${finished ? ` at ${date(finished)}` : ''}. ${cause}`;
     const saved = view.inventory?.scan.completed_at;
     if (saved && finished && Date.parse(saved) > Date.parse(finished)) {
       message += ` Newer results from ${date(saved)} are shown.`;
@@ -684,17 +687,21 @@ export function scopeCounts(bundles = [], now = new Date()) {
   return counts;
 }
 
+// What Move to Trash takes. AID cannot check a bundle with a shortened file list, so it stays in the queue.
+export function movableBundles(bundles = [], now = new Date()) {
+  return bundles.filter(b => effectiveLifecycle(b, now) === 'purge_ready' && !b.members_truncated);
+}
+
 export function purgeQueueSummary(bundles = [], now = new Date()) {
-  let count = 0;
-  let totalBytes = 0;
+  let count = 0, totalBytes = 0, tooLarge = 0;
   for (const b of bundles) {
-    if (effectiveLifecycle(b, now) === 'purge_ready') {
-      count++;
-      totalBytes += Number(b.bytes) || 0;
-    }
+    if (effectiveLifecycle(b, now) !== 'purge_ready') continue;
+    if (b.members_truncated) { tooLarge++; continue; }
+    count++;
+    totalBytes += Number(b.bytes) || 0;
   }
   const label = `${count.toLocaleString()} ${count === 1 ? 'item' : 'items'} · ${bytes(totalBytes)} queued for Trash`;
-  return { count, bytes: totalBytes, label };
+  return { count, bytes: totalBytes, label, tooLarge };
 }
 
 export function formatPurgeActionLabel(count, totalBytes) {
@@ -709,6 +716,7 @@ export function formatPurgeReceiptSummary(movedCount, movedBytes) {
 
 export function purgeRefusalLabel(errorCode) {
   switch (errorCode) {
+    case 'bundle-too-large': return 'It holds more files than AID can check one by one. Open it in Finder to move it yourself.';
     case 'purge-not-eligible': return 'Cannot be moved: it is protected, not scanned completely or not in the Trash queue.';
     case 'digest-mismatch': return 'Bundle changed since the last scan. Refresh and review it again before moving it to the Trash.';
     case 'bundle-changed-since-scan': return 'Files in this bundle changed since the last scan.';

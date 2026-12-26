@@ -620,7 +620,7 @@ func checkInstallation(in *inspection) outcome {
 		remedy: "Run `aid setup` to repair the partial installation, or run `aid service remove` to clear the partial definitions. Removal retains private data unless `--purge` is passed."}
 }
 
-// installedArguments reads the dashboard definition's ProgramArguments once.
+// installedArguments reads the dashboard's effective arguments once.
 // The arguments are interpreted here and never printed whole.
 func (in *inspection) installedArguments() ([]string, string) {
 	if in.definitionDone {

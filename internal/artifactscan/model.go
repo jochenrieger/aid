@@ -39,6 +39,8 @@ const (
 	maxPurposeBytes            = 512
 	maxBranchNameBytes         = 256
 	maxPurgeBatchItems         = 100
+	maxBundleMembers           = 5000 // a longer file list is not stored, so AID cannot move that bundle
+	sampleMembers              = 25   // files kept as examples when the list is shortened
 	purgeCooldown              = 5 * time.Minute
 	purgeLogRotateBytes        = 16 << 20
 	lsofTimeout                = 5 * time.Second
@@ -310,6 +312,8 @@ type anchoredWalker interface {
 	HasGitAncestor(ctx context.Context, segments []string, uid uint32) (bool, error)
 	AnchoredFS(base string) candidateFS
 	EvictDirs()
+	Pause()
+	Resume() error
 	DirFile() *os.File
 	AnchorInfo() os.FileInfo
 	VerifyGitMarker(ctx context.Context, repo string, uid uint32) error

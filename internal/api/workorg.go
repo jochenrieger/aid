@@ -10,10 +10,9 @@ import (
 )
 
 const (
-	workOrganizationPath        = "/api/v1/work/organization"
-	workOrganizationSavePath    = "/api/v1/work/organization/save"
-	workOrganizationCreatePath  = "/api/v1/work/organization/namespaces/create"
-	workOrganizationMigratePath = "/api/v1/work/organization/migrate"
+	workOrganizationPath       = "/api/v1/work/organization"
+	workOrganizationSavePath   = "/api/v1/work/organization/save"
+	workOrganizationCreatePath = "/api/v1/work/organization/namespaces/create"
 )
 
 // WorkOrganizationSchema names the organization envelope.
@@ -26,7 +25,7 @@ const WorkOrganizationBodyLimit = 1 << 20
 // routes answer with besides the general ones of every route.
 var workOrganizationErrorCodes = []string{"bad-request", "origin-required", "body-limit", "unsupported-media-type",
 	workorg.ErrInvalid.Error(), workorg.ErrLabelInvalid.Error(), workorg.ErrLabelDuplicate.Error(), workorg.ErrNamespaceLimit.Error(),
-	workorg.ErrAssignmentLimit.Error(), workorg.ErrBindingUnknown.Error(), workorg.ErrNamespaceUnknown.Error(), workorg.ErrMigrationUnavailable.Error(),
+	workorg.ErrAssignmentLimit.Error(), workorg.ErrBindingUnknown.Error(), workorg.ErrNamespaceUnknown.Error(),
 	workorg.ErrConflict.Error(), workorg.ErrRevisionLimit.Error(), workorg.ErrUnavailable.Error(), workorg.ErrWriteFailed.Error(), workorg.ErrWriteUncertain.Error(),
 	names.ErrResponseLimit.Error()}
 
@@ -40,8 +39,7 @@ type organizationBinding struct {
 
 // workOrganizationResponse is the envelope of the read and of an accepted
 // write. Unavailable: available false, a reason, revision 0 and no
-// organization. Nothing saved: revision 0 and the empty organization with the
-// legacy migration state a first write would record.
+// organization. Nothing saved: revision 0 and the empty organization.
 type workOrganizationResponse struct {
 	Schema       string                `json:"schema"`
 	Available    bool                  `json:"available"`
@@ -52,22 +50,12 @@ type workOrganizationResponse struct {
 	Bindings     []organizationBinding `json:"bindings"`
 }
 
-// initialMigration is the legacy migration state a first organization write
-// records: available only when the applied external provider has records in
-// the legacy collections.
-func initialMigration(store *setupstore.Store, view setupstore.View) string {
-	if store != nil && store.LegacyRecords(view) {
-		return workorg.MigrationAvailable
-	}
-	return workorg.MigrationNotApplicable
-}
-
 func organizationEnvelope(service *Setup, view workorg.View, setup setupstore.View) workOrganizationResponse {
 	out := workOrganizationResponse{Schema: WorkOrganizationSchema, Available: view.Available, Persistent: view.Persistent, Reason: view.Reason, Revision: view.Revision, Bindings: []organizationBinding{}}
 	if view.Available {
 		organization := view.Organization
 		if organization == nil {
-			empty := workorg.Empty(initialMigration(service.Store, setup))
+			empty := workorg.Empty()
 			organization = &empty
 		}
 		out.Organization = organization
@@ -105,51 +93,6 @@ type organizationCreated struct {
 	Created string `json:"created"`
 }
 
-type organizationMigrated struct {
-	workOrganizationResponse
-	Created []workorg.Created `json:"created"`
-	Skipped []workorg.Skipped `json:"skipped"`
-}
-
-// presets reads [{collection, label}].
-func presets(raw json.RawMessage) ([]workorg.Preset, bool) {
-	var rows []json.RawMessage
-	if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &rows) != nil || len(rows) > len(workorg.Collections) {
-		return nil, false
-	}
-	out := []workorg.Preset{}
-	for _, row := range rows {
-		fields, err := names.StrictObject(row)
-		if err != nil || !names.HasMembers(fields, "collection", "label") {
-			return nil, false
-		}
-		collection, collectionOK := names.StrictString(fields["collection"])
-		label, labelOK := names.StrictString(fields["label"])
-		if !collectionOK || !labelOK {
-			return nil, false
-		}
-		out = append(out, workorg.Preset{Collection: collection, Label: label})
-	}
-	return out, true
-}
-
-// bindingIDs reads an array of strings; the store judges each value.
-func bindingIDs(raw json.RawMessage) ([]string, bool) {
-	var rows []json.RawMessage
-	if len(raw) == 0 || raw[0] != '[' || json.Unmarshal(raw, &rows) != nil || len(rows) > workorg.MaxAssignments {
-		return nil, false
-	}
-	out := make([]string, 0, len(rows))
-	for _, row := range rows {
-		value, ok := names.StrictString(row)
-		if !ok {
-			return nil, false
-		}
-		out = append(out, value)
-	}
-	return out, true
-}
-
 // editOrganization runs one organization write under the shared mutation
 // lock, with binding references read from setup.json under that same lock.
 func (h *Handler) editOrganization(w http.ResponseWriter, path string, m map[string]json.RawMessage) {
@@ -163,7 +106,7 @@ func (h *Handler) editOrganization(w http.ResponseWriter, path string, m map[str
 	var err error
 	shaped := true
 	run := func(setup setupstore.View) {
-		bindings := workorg.Bindings{Known: setup.HasBinding, Initial: initialMigration(service.Store, setup)}
+		bindings := workorg.Bindings{Known: setup.HasBinding}
 		switch path {
 		case workOrganizationSavePath:
 			organization, ok := workorg.Decode(m["organization"])
@@ -183,21 +126,6 @@ func (h *Handler) editOrganization(w http.ResponseWriter, path string, m map[str
 			view, created, createErr := service.Organization.Create(label, after, ifRevision, bindings)
 			if err = createErr; err == nil {
 				answer = organizationCreated{workOrganizationResponse: organizationEnvelope(service, view, setup), Created: created}
-			}
-		case workOrganizationMigratePath:
-			spaces, spacesOK := presets(m["namespaces"])
-			ids, idsOK := bindingIDs(m["bindingIds"])
-			if shaped = names.HasMembers(m, "ifRevision", "namespaces", "bindingIds") && revisionOK && spacesOK && idsOK; !shaped {
-				return
-			}
-			check := service.Store.Check(setup)
-			bindings.State = func(id string) (bool, string) {
-				state := check.Bindings[id]
-				return state.State == setupstore.StateResolved, state.Collection
-			}
-			view, created, skipped, migrateErr := service.Organization.Migrate(spaces, ids, ifRevision, bindings)
-			if err = migrateErr; err == nil {
-				answer = organizationMigrated{workOrganizationResponse: organizationEnvelope(service, view, setup), Created: created, Skipped: skipped}
 			}
 		}
 	}

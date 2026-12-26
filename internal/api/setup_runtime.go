@@ -121,6 +121,12 @@ func (h *Handler) serveSetupRuntime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if runtimeNonce != "" {
+		// Bind the clean release and launchd PID to the authenticated reply
+		// without changing the browser's running-selection schema.
+		if id := h.config.launchIdentity; id != "" {
+			w.Header().Set("X-AID-Launch", id)
+			runtimeNonce += "\n" + id
+		}
 		w.Header().Set(runtimeProofHeader, h.runtimeAuthProof(runtimeNonce, data))
 	}
 	h.writeRaw(w, http.StatusOK, data)

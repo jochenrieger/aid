@@ -209,7 +209,7 @@ func TestExternalExplicitReregistrationStillConfirmsNewIncarnation(t *testing.T)
 func TestBindingCoalescingIncludesRecordAvailabilityWithUnchangedVersion(t *testing.T) {
 	f := newFixture(t)
 	f.platform.dir(testRoot+"/project", 204)
-	f.setRecords(record("project:synthetic", "synthetic", testRoot+"/project", "personal"))
+	f.setRecords(record("project:synthetic", "synthetic", testRoot+"/project"))
 	revision := f.connected(t)
 	v := f.store.View()
 	result := must(f.store.RegisterRecords(revision, v.Setup.Workspace.Root.RootID, []string{"project:synthetic"}))
@@ -275,7 +275,7 @@ func TestFrozenBundledBindingsStayResolvedWhileDifferentRootIsDesired(t *testing
 	}
 	child := f.platform.child(testRoot, "project", 204)
 	f.platform.dirs[testRoot].children = []Child{child}
-	f.setRecords(record("project:synthetic", "synthetic", testRoot+"/project", "personal"))
+	f.setRecords(record("project:synthetic", "synthetic", testRoot+"/project"))
 	v := f.store.View()
 	candidate := f.candidateFor(t, "project")
 	result := must(f.store.RegisterCheckouts(v.Revision, v.Setup.Workspace.Root.RootID, []string{candidate}))

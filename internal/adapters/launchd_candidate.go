@@ -15,14 +15,19 @@ type LaunchdCandidate struct {
 }
 
 func DecodeLaunchdCandidate(ctx context.Context, data []byte) LaunchdCandidate {
+	candidate, _ := decodeLaunchdCandidateWithTargets(ctx, data)
+	return candidate
+}
+
+func decodeLaunchdCandidateWithTargets(ctx context.Context, data []byte) (LaunchdCandidate, launchdTargets) {
 	value, issue := decodeLaunchdRoot(ctx, data)
 	if issue != "" {
-		return LaunchdCandidate{ParseStatus: "unparsed", Declaration: model.LaunchdDeclaration{Issues: []string{issue}}}
+		return LaunchdCandidate{ParseStatus: "unparsed", Declaration: model.LaunchdDeclaration{Issues: []string{issue}}}, launchdTargets{}
 	}
 	if len(value.dict) == 0 {
-		return LaunchdCandidate{ParseStatus: "empty-dictionary", Declaration: model.LaunchdDeclaration{Issues: []string{}}}
+		return LaunchdCandidate{ParseStatus: "empty-dictionary", Declaration: model.LaunchdDeclaration{Issues: []string{}}}, launchdTargets{}
 	}
-	return LaunchdCandidate{ParseStatus: "parsed", Declaration: projectLaunchd(value)}
+	return LaunchdCandidate{ParseStatus: "parsed", Declaration: projectLaunchd(value)}, extractLaunchdTargets(value)
 }
 
 // LaunchdFileName returns exact bounded evidence, never a truncated path.

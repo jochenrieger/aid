@@ -663,7 +663,8 @@ h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.012em; line-height: 1
 }
 @media (max-width: 850px) {
   .header-actions { margin-left: auto; }
-  .area-switch { order: 3; margin-right: 0; }
+  .area-switch { order: 3; flex-basis: 100%; }
+  .area-switch button { flex-grow: 1; }
   .trace-head { display: none; }
   .trace-chain { display: block; }
   .trace-stage { padding: 0 0 20px 23px; margin-left: 4px; border-left: 2px solid var(--accent); }

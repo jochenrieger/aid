@@ -17,6 +17,7 @@ import (
 	"github.com/jochenrieger/aid/internal/artifacts"
 	"github.com/jochenrieger/aid/internal/buildinfo"
 	"github.com/jochenrieger/aid/internal/catalogueprovider"
+	"github.com/jochenrieger/aid/internal/platform"
 	"github.com/jochenrieger/aid/internal/production"
 	"github.com/jochenrieger/aid/internal/setupstore"
 	"github.com/jochenrieger/aid/internal/state"
@@ -61,6 +62,9 @@ func main() {
 	}
 }
 func run(ctx context.Context, args []string, out, errout io.Writer) error {
+	if len(args) == 1 && args[0] == "launch" {
+		return production.LaunchDashboard()
+	}
 	if len(args) == 1 && args[0] == "provenance" {
 		return buildinfo.WriteCatalogue(out)
 	}
@@ -81,6 +85,9 @@ func run(ctx context.Context, args []string, out, errout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if config.Listener != nil {
+		defer config.Listener.Close()
+	}
 	application, err := api.NewApplication(config)
 	if err != nil {
 		return err
@@ -98,12 +105,20 @@ func run(ctx context.Context, args []string, out, errout io.Writer) error {
 }
 
 // serveConfig parses and validates the options of `serve` before any state is
-// opened.
+// opened. It also removes unsafe tool locations from an actual run.
 func serveConfig(args []string, errout io.Writer) (api.ApplicationConfig, error) {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	flags.SetOutput(errout)
 	config := api.ApplicationConfig{Assets: web.Assets()}
 	flags.IntVar(&config.Port, "port", 3140, "IPv4 loopback port; 0 chooses an available port")
+	var socket string
+	flags.Func("launchd-socket", "required launchd listener name", func(name string) error {
+		if name == "" || socket != "" {
+			return errors.New("expected one nonempty socket name")
+		}
+		socket = name
+		return nil
+	})
 	var devRevision string
 	flags.StringVar(&devRevision, "dev-reload", "", "development runner reload identity (set by scripts/dev.sh)")
 	flags.StringVar(&config.StateDirectory, "state-dir", "", "private state directory (default: user config directory/ai-dashboard)")
@@ -202,6 +217,18 @@ func serveConfig(args []string, errout io.Writer) (api.ApplicationConfig, error)
 				ConfigFile:     filepath.Join(dir, "artifacts.json"),
 			}
 		}
+	}
+	if config.Fixture == "" && devRevision == "" {
+		log := func(line string) { fmt.Fprintln(errout, "AID:", line) }
+		production.CheckStartupPath(log)
+		config.TailscalePath = production.CheckStartupTailscale(config.TailscalePath, log)
+	}
+	if socket != "" {
+		listener, err := platform.LaunchdListener(socket, config.Port)
+		if err != nil {
+			return config, fmt.Errorf("launchd socket activation failed: %w", err)
+		}
+		config.Listener = listener
 	}
 	return config, nil
 }

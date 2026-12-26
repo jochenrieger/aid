@@ -132,13 +132,15 @@ func (c *Config) SetSurfaceProviders(providers ...SurfaceProvider) {
 
 // DefaultSurfaceProviders returns the standard open-source provider chain:
 // .aid.yml / aid.yml first, then legacy PROJECT.yml, then zero-config
-// .ddev/config.yaml detection.
+// .ddev/config.yaml detection. An external catalogue has no detection.
 func DefaultSurfaceProviders(legacy *catalogueSource, extensions ...SurfaceProvider) []SurfaceProvider {
 	providers := append([]SurfaceProvider{aidManifestProvider{}}, extensions...)
 	if legacy != nil {
 		providers = append(providers, projectYMLProvider{source: legacy})
 	}
-	providers = append(providers, autoDDEVProvider{})
+	if legacy == nil || !legacy.declaredOnly {
+		providers = append(providers, autoDDEVProvider{})
+	}
 	return providers
 }
 

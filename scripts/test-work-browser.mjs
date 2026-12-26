@@ -17,7 +17,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 // Each area runs alone or with the others. All but the renderer use the fixture server.
 const areas = {
   renderer: ["Launcher renderer", async (renderer, browser) => { renderer.diagnostic(`${await rendererChecks(browser)} synthetic assertions`); }],
-  layout: ["Layout at desktop, laptop and phone widths", layoutChecks],
+  layout: ["Layout at desktop, laptop, tablet and phone widths", layoutChecks],
   work: ["Work shell", workChecks],
   thumbnails: ["Project thumbnails", thumbnailChecks],
   shell: ["Shell, Services and Artifacts", shellChecks],

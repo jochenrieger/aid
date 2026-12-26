@@ -32,33 +32,37 @@ a tool by its description and star it alongside the projects you use most.
 AID needs macOS 15 or later on Apple silicon or Intel. In Terminal, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1
 ```
 
-The [installer](scripts/install.sh) downloads the latest stable
+The commands here name the release candidate. Once `v1.0.0` is published, drop
+`--version v1.0.0-rc.1` to get the latest stable release.
+
+The [installer](scripts/install.sh) downloads the
 [release](https://github.com/jochenrieger/aid/releases) for your Mac, checks it
 against the release's `SHA256SUMS` and runs `aid setup`, which lists its changes
-and asks before it installs. It needs no `sudo`, Go or Xcode. Until a stable
-release is published, the command stops and asks you to choose a version.
+and asks before it installs. It needs no `sudo`, Go or Xcode.
 
-Put options after `sh -s --`. To install a specific version, such as a
-prerelease, or to see the steps without downloading or changing anything:
+Put options after `sh -s --`. To see the steps without downloading or changing
+anything:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version vX.Y.Z
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1 --dry-run
 ```
 
 `--port`, `--workspace`, `--yes` and `--no-open` are passed to `aid setup`.
-`--download-only DIR` verifies and unpacks a release without installing it. Use
-it to update an existing installation:
+
+To update an existing installation, stop any servers you started through AID,
+then run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --download-only ~/aid-update
-~/aid-update/bin/aid service update --bundle ~/aid-update
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1 --update
 ```
 
-You can delete `~/aid-update` afterwards.
+The installer runs `aid service update` from the verified bundle without
+prompting, then removes the temporary download. Add `--dry-run` to preview
+the update. To keep a verified bundle for inspection or a
+[manual update](docs/guides/troubleshooting.md#update), use `--download-only DIR`.
 
 **The binaries are not yet Developer ID signed or notarized.** Apple has not
 checked them, and macOS cannot show you who published them. The checksum
@@ -90,6 +94,16 @@ you choose another source for the project list in Work settings, run
 AID uses port 3140 by default. For a new installation that needs another
 port, pass `--port 3145` to the installer. To change an existing
 installation, use `aid service restart dashboard --port 3145`.
+
+While the v4 dashboard LaunchAgent is loaded, macOS reserves its loopback
+port across crashes, restarts and same-port updates or rollbacks between
+v4 releases. Check `aid service status` for the configured definition.
+Upgrading to v4, rolling back to an older definition, changing the port or
+removing AID unloads the job and signs out saved browsers. Close old tabs
+first and use `aid open` to sign in again. Older definitions do not reserve
+the port. The reservation does not cover `aid demo` or
+`scripts/dev.sh`. Other loopback services can still receive cookies. See
+[Known limits of sign-in](SECURITY.md#known-limits-of-sign-in).
 
 The [first step of the walkthrough](docs/images/setup.png) shows the suggested
 folders. AID saves your settings in its private state directory. All
@@ -248,6 +262,7 @@ reporting instructions.
 
 - [Supply your own project list or server declarations](docs/EXTENSIONS.md)
 - [Roadmap](docs/ROADMAP.md): what the current release contains and what comes next
+- [Changelog](CHANGELOG.md): what changed in each release
 - [Contributing](CONTRIBUTING.md): build, test and pull-request guide
 - [Artifacts CLI](tools/agent-artifacts/README.md): standalone CLI usage
 - [License](LICENSE): MIT; the binaries include

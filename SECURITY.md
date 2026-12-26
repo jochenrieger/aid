@@ -35,14 +35,21 @@ AID is designed as a single-user local tool with conservative defaults:
   descriptor-confined openat/no-follow paths and fail closed on symlinks,
   sensitive files (`.env*`, `.ssh`, `.aws`, `.gnupg`, `.keychain`,
   credentials) and cross-volume moves.
+- **Verified tool search path:** The background jobs search only the `PATH`
+  you declared. AID checks owner and write permissions of each folder, of every
+  symlink leading to it and of the directories above those symlinks, when
+  declared and again when a job starts. A starting job drops unsafe entries,
+  and the dashboard also checks the Tailscale CLI itself. A change made while a
+  job runs is not detected.
 - **Reversible artifact purge:** Artifacts moves candidates only to Trash.
   Explicitly confirmed, Git-untracked, non-protected bundles move to macOS
   Trash (`~/.Trash`) via atomic no-replace rename after six live refuse gates
   pass.
-- **Service removal:** `aid service remove` removes the LaunchAgents and keeps
-  private data. Adding `--purge` permanently removes validated AID state and
-  runtime directories, owned CLI links and the installed Artifacts profile
-  when its ownership receipt still matches the file.
+- **Service removal:** `aid service remove` ends saved browser sessions
+  and keeps the remaining private data. Adding
+  `--purge` permanently removes validated AID state and runtime directories,
+  owned CLI links and the installed Artifacts profile when its ownership
+  receipt still matches the file.
 - **Zero telemetry and zero product inference:** AID makes no external network
   calls and runs no AI models.
 
@@ -51,16 +58,21 @@ AID is designed as a single-user local tool with conservative defaults:
 Run `aid open --revoke-all` if you suspect any of the following. It ends every
 session at once.
 
-- **Other accounts on the same Mac:** AID speaks plain HTTP on `127.0.0.1`,
-  which every account on the Mac can reach. While AID is not listening, another
-  account can take its port. If you then load the page at that address, or if an
-  AID tab is still open, that account can take over the signed-in browser when
-  AID returns and use AID as you. An open tab is enough; you do not have to
-  click anything. Because browsers now stay signed in across restarts, this
-  works at once, where it used to need your next `aid open`. AID does not defend
-  against it. If you share the Mac with people you do not trust, log out of AID
-  before you stop it. Planned before v1.0: macOS keeps AID's port reserved
-  while AID restarts, so that no other account can take it.
+- **Other accounts on the same Mac:** Every account can reach the HTTP port.
+  While the installed v4 dashboard LaunchAgent is loaded, macOS holds its
+  IPv4 loopback socket across crashes, clean exits and same-port restarts,
+  updates and rollbacks between v4 releases. Another account cannot bind
+  that address while the dashboard process is down. `aid service status`
+  reports the configured definition. Upgrading to v4, rolling back to an
+  older definition, changing the port and removing AID end saved sessions
+  before unloading. If an older job is silent or a new job fails to start
+  correctly, AID may stop it first and clear saved sessions before starting
+  another job. Repairing an unloaded v4 job also clears saved sessions.
+  Close old tabs before these operations and sign in again with `aid open`.
+  The reservation ends at logout, reboot or manual unload. It does not cover
+  `aid demo` or `scripts/dev.sh`. When the address is free, another account
+  can serve code there that runs in AID's browser origin. Sign out and close
+  tabs before leaving an unreserved address on a shared Mac.
 - **Copied browser profiles:** Someone who copies your browser profile can use
   AID from this Mac with it for up to 30 days without use and 90 days in total,
   until you run `aid open --revoke-all`, replace the token or change the port.

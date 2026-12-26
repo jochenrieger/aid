@@ -615,7 +615,7 @@ func compactAtWithIndex(data []byte, now time.Time) (object, json.RawMessage, ma
 	for bi, value := range bundles {
 		b, valid := project(value,
 			map[string]func(any) bool{"id": text, "path": text, "kind": text, "files": natural, "bytes": natural, "metadata_digest": text, "complete": boolean, "protected": boolean, "protection_reasons": stringsList, "review_state": text},
-			map[string]func(any) bool{"project": nullableText, "newest_mtime": nullableText, "lifecycle_state": lifecycleStateText, "stale_reason": staleReasonText, "branch_status": branchStatusText, "branch_status_reason": boundedReasonText},
+			map[string]func(any) bool{"project": nullableText, "newest_mtime": nullableText, "lifecycle_state": lifecycleStateText, "stale_reason": staleReasonText, "members_truncated": boolean, "branch_status": branchStatusText, "branch_status_reason": boundedReasonText},
 		)
 		if !valid || !oneOf(b["kind"], "files", "file-group", "directory", "protected") || !oneOf(b["review_state"], "new", "changed", "decided", "protected") {
 			return nil, nil, nil, nil, false, errInvalid
@@ -673,7 +673,8 @@ func compactAtWithIndex(data []byte, now time.Time) (object, json.RawMessage, ma
 			return nil, nil, nil, nil, false, errInvalid
 		}
 		files, _ := b["files"].(json.Number).Int64()
-		if files != int64(len(members)) {
+		truncated, _ := b["members_truncated"].(bool)
+		if stored := int64(len(members)); (truncated && files <= stored) || (!truncated && files != stored) {
 			return nil, nil, nil, nil, false, errInvalid
 		}
 		memberRows := []any{}
@@ -721,7 +722,7 @@ func compactAtWithIndex(data []byte, now time.Time) (object, json.RawMessage, ma
 			kind:           bundleKind,
 			metadataDigest: b["metadata_digest"].(string),
 		}
-		b["members"], b["members_total"] = memberRows, len(members)
+		b["members"], b["members_total"] = memberRows, files
 		for _, field := range []string{"assessment", "decision"} {
 			record, valid := review(raw[field], field == "assessment")
 			if !valid {
@@ -746,6 +747,18 @@ func compactAtWithIndex(data []byte, now time.Time) (object, json.RawMessage, ma
 		top["harness_rollups"] = hr
 	}
 	out, err := json.Marshal(top)
+	// Previews of the file lists are the first thing to give up for size.
+	for _, keep := range []int{5, 0} {
+		if err != nil || len(out) <= ResponseLimit {
+			break
+		}
+		for _, row := range rows {
+			b := row.(object)
+			members := b["members"].([]any)
+			b["members"] = members[:min(len(members), keep)]
+		}
+		out, err = json.Marshal(top)
+	}
 	if err != nil {
 		return nil, nil, nil, nil, false, errInvalid
 	}

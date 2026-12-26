@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jochenrieger/aid/internal/catalogueprovider"
@@ -35,6 +36,7 @@ func runtimeEndpoint(port int) string {
 
 // RuntimeProof contains only the exact authenticated running-selection schema.
 type RuntimeProof struct {
+	Launch                string  `json:"-"`
 	Schema                string  `json:"schema"`
 	Mode                  string  `json:"mode"`
 	ProducerID            *string `json:"producerId"`
@@ -153,11 +155,19 @@ func fetchRuntimeAt(ctx context.Context, port int, token string, client *http.Cl
 	}
 	bodySum := sha256.Sum256(bytes.TrimSpace(data))
 	gotProof, err := base64.RawURLEncoding.Strict().DecodeString(response.Header.Get("X-AID-Auth-Proof"))
+	launch := response.Header.Get("X-AID-Launch")
+	if launch != "" {
+		nonce += "\n" + launch
+	}
 	wantProof := computeRuntimeHMAC(token, "aid-setup-runtime-ok-v1", authority, nonce, hex.EncodeToString(bodySum[:]))
 	if err != nil || !hmac.Equal(gotProof, wantProof) {
 		return nil, refusal("runtime readiness listener failed AID identity verification")
 	}
-	return decodeRuntime(data)
+	out, err := decodeRuntime(data)
+	if err == nil {
+		out.Launch = launch
+	}
+	return out, err
 }
 
 func systemBoundView(ctx context.Context, directory, expected string) (control.Envelope, string) {
@@ -228,7 +238,7 @@ func (o *Operator) selectedReady(ctx context.Context, j Job, s Spec, epochBefore
 	}
 	var producer, digest *string
 	var revalidate func() bool
-	if s.Mode != "none" {
+	if s.Producer != "" {
 		selection, err := o.openSelected(ctx, s)
 		if err != nil {
 			return false, nil
@@ -248,6 +258,13 @@ func (o *Operator) selectedReady(ctx context.Context, j Job, s Spec, epochBefore
 	}
 	if runtime.Schema != "aid.setup-runtime/1" {
 		return false, nil
+	}
+	if s.Version == 4 {
+		rev, pid, ok := strings.Cut(runtime.Launch, ".")
+		n, err := strconv.Atoi(pid)
+		if !ok || rev != s.Revision() || err != nil || n <= 0 || epochBefore != "" && pid != epochBefore {
+			return false, nil
+		}
 	}
 	// When the LaunchAgent starts in default zero-config mode ("none"), the
 	// dashboard may dynamically activate or resume a confirmed bundled workspace
@@ -271,7 +288,9 @@ func (o *Operator) selectedReady(ctx context.Context, j Job, s Spec, epochBefore
 		dynAfter, dynValid := dynReader.SourceContext()
 		return dynValid && dynAfter == dynExpected, nil
 	}
-	if runtime.Mode != s.Mode || !equalProof(runtime.ProducerID, producer) || !equalProof(runtime.RegistrationDigest, digest) || runtime.CatalogueContext == nil || *runtime.CatalogueContext != expected || !runtime.RegistrationConfirmed || runtime.WorkerOwned != (s.Mode == "bundled") {
+	// Selector-free external definitions have no registration to confirm.
+	legacyExternal := s.Version == 4 && s.Mode == "external" && s.Producer == ""
+	if runtime.Mode != s.Mode || !equalProof(runtime.ProducerID, producer) || !equalProof(runtime.RegistrationDigest, digest) || runtime.CatalogueContext == nil || *runtime.CatalogueContext != expected || (!legacyExternal && !runtime.RegistrationConfirmed) || runtime.WorkerOwned != (s.Mode == "bundled") {
 		return false, nil
 	}
 	if revalidate != nil && !revalidate() {

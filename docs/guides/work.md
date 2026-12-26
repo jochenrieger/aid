@@ -51,7 +51,7 @@ Enter the real path, not a symbolic link.
   cannot tell which folder is the main one, choose it there.
 - A folder without Git is not found automatically. Open **Work settings**,
   then **Projects**, use **Search folders** and choose **Include folder** for
-  that folder.
+  that folder. This is not offered for a project list from another program.
 
 AID collects the list about every five minutes. Choose **Refresh** to ask for
 a new collection now.
@@ -73,7 +73,7 @@ summary using words you would search for months later. Here is the pair
 from the mockup example.
 
 ```yaml
-schema: cag-tools/1
+schema: aid-tools/1
 tools:
   - id: mockup
     summary: Render a page mockup from a short brief.
@@ -91,6 +91,8 @@ tools:
       - {kind: skill, name: variants}
 ```
 
+- `schema` is optional and defaults to `aid-tools/1` (existing `cag-tools/1`
+  files continue to work).
 - Each tool needs `id`, `summary`, `kind` (`cli`, `script`, `skill`,
   `workflow` or `app`), `path` and `entry`. Both paths are relative and must
   exist inside the project; `entry` must be a file.
@@ -106,11 +108,32 @@ Other fields and limits: [tools schema](../../internal/catalogue/internal/schema
 ## Groups and personal names
 
 Groups are your own labels for sorting projects. Create, rename, reorder and
-delete them in **Work settings** under **Groups**. Projects without a group
-are listed under **Unassigned**.
+delete them in **Work settings** under **Groups**, or choose **Manage groups**
+in the filter next to the search in **Projects**. Projects without a group are
+listed under **Unassigned**.
 
-To set a group or a different name for one project, open its details and
-choose **Edit group / name**. Leave the name blank to use the original name.
+To put projects into groups:
+
+1. Under **Projects** on the same page, narrow the list with the search, the
+   current group or, if your project list has more than one, the collection.
+2. Tick the projects, or choose **Select all shown**. Your selection stays
+   while you change the filters.
+3. Under **Move to**, choose a group, **Unassigned** or **New group**, then
+   choose **Move**.
+
+AID saves the whole move at once and names each project it could not move, with
+the reason. The number next to a group shows its projects in the same list.
+
+This needs a workspace folder and a confirmed source of the project list. The
+page tells you which one is missing. You can create groups before that.
+
+A project with several folders and no main folder can be in a group, but Work
+lists it under **Unassigned** until you choose its main folder. **Choose main
+folder** in its row opens the details where you do that.
+
+To change the group or the name of one project, choose **Edit** in its row, or
+open its details in Work and choose **Edit group / name**. Leave the name blank
+to use the original name.
 
 When you delete a group, you choose where its projects go. Groups and names
 are private to AID. They never rename folders or change project files.

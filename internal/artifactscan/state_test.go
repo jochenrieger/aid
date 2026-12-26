@@ -1625,7 +1625,7 @@ func TestV1MigrationRelocatesValidExtensionsPreservesLegacyKeyAndRejectsOversize
 	}
 }
 
-func TestSuggestedTTLBoundsAndOversizedReportRejectedBeforeWrite(t *testing.T) {
+func TestSuggestedTTLBoundsAndOversizedReportReplaced(t *testing.T) {
 	f := newFixture(t)
 	f.file("task/a.sql")
 	b := onlyBundle(t, f.scan())
@@ -1670,25 +1670,27 @@ func TestSuggestedTTLBoundsAndOversizedReportRejectedBeforeWrite(t *testing.T) {
 		t.Fatalf("batch assess accepted oversized suggested_ttl: code=%d err=%s", code, errOut)
 	}
 
-	// 2. Oversized report.html must be rejected in publishState BEFORE writing any file.
+	// 2. An oversized report.html is replaced by a short note and never blocks the results.
 	origLimit := publishSizeLimit
 	publishSizeLimit = 16 << 10
 	defer func() { publishSizeLimit = origLimit }()
 	bigTemplate := strings.Repeat("<!--pad-->", 2000) + placeholder
-	writes := 0
 	pubOpts := f.o
 	pubOpts.template = &bigTemplate
-	pubOpts.publish = func(ctx context.Context, p string, data []byte) error {
-		writes++
-		return atomicWrite(ctx, p, data, nil)
-	}
-	err := ApplyDecisions(t.Context(), ApplyDecisionsRequest{
+	if err := ApplyDecisions(t.Context(), ApplyDecisionsRequest{
 		ConfigPath: f.config,
 		StateDir:   f.state,
 		Decisions:  []DecisionInput{{ID: id, Digest: digest, Choice: "keep", Reason: "Keep"}},
-	}, pubOpts)
-	if err == nil || !strings.Contains(err.Error(), "report.html") || writes != 0 {
-		t.Fatalf("oversized report.html was not rejected before writing any file: err=%v writes=%d", err, writes)
+	}, pubOpts); err != nil {
+		t.Fatal(err)
+	}
+	report, err := os.ReadFile(filepath.Join(f.state, "report.html"))
+	if err != nil || string(report) != oversizedReport {
+		t.Fatalf("oversized report.html was not replaced: %v (%d bytes)", err, len(report))
+	}
+	saved, err := readInventory(t.Context(), filepath.Join(f.state, "inventory.json"))
+	if err != nil || text(onlyBundle(t, saved)["lifecycle_state"]) != "kept" {
+		t.Fatalf("decision not saved: %v", err)
 	}
 }
 

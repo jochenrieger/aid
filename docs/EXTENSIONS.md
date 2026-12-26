@@ -95,7 +95,9 @@ A nil decoder uses AID's native manifest grammar. A build can register one
 root-level filename matching `^[a-z0-9][a-z0-9_-]{0,62}\.aid\.yml$`.
 
 The supervisor checks declarations in order: `.aid.yml`, `aid.yml`, the
-registered filename, legacy `PROJECT.yml`, then zero-config DDEV. A present
+registered filename, legacy `PROJECT.yml`, then zero-config DDEV. The last step
+applies only to folders chosen in Work setup: with an external catalogue,
+projects declare their DDEV server in `.aid.yml`. A present
 but unsafe, invalid, disabled or untranslatable custom declaration ends discovery
 for that root. AID verifies ownership and write permissions before invoking the
 decoder. Both input and output are limited to 256 KiB. Output goes through the

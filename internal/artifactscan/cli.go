@@ -1402,7 +1402,11 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, o Options) i
 					age = fmt.Sprintf("\tage:%dd", days)
 				}
 			}
-			if _, e = fmt.Fprintf(out, "%s\t%s%s%s%s\t%s files\t%s bytes\t%s\n", text(b["id"]), text(b["review_state"]), life, hint, age, b["files"], b["bytes"], p); e != nil {
+			size := ""
+			if flag(b["members_truncated"]) && !flag(b["protected"]) {
+				size = "\ttoo large to move to Trash"
+			}
+			if _, e = fmt.Fprintf(out, "%s\t%s%s%s%s%s\t%s files\t%s bytes\t%s\n", text(b["id"]), text(b["review_state"]), life, hint, age, size, b["files"], b["bytes"], p); e != nil {
 				return fail(e)
 			}
 		}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"github.com/jochenrieger/aid/internal/collect"
 	"github.com/jochenrieger/aid/internal/model"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -383,5 +385,43 @@ func TestSyntheticUnixEndpointRejectsUserinfoAndOpaqueForms(t *testing.T) {
 		if SyntheticLocalEndpoint(endpoint, true) != want {
 			t.Fatal(endpoint, want)
 		}
+	}
+}
+
+func TestSourcesValidatesBundledTailscalePath(t *testing.T) {
+	for _, tc := range []struct {
+		name, bundleID string
+		wantEnabled    bool
+	}{
+		{"valid-macsys", "io.tailscale.ipn.macsys", true},
+		{"wrong-bundle-id", "com.example.imposter", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app := filepath.Join(t.TempDir(), "Tailscale.app", "Contents")
+			bin := filepath.Join(app, "MacOS", "Tailscale")
+			if err := os.MkdirAll(filepath.Dir(bin), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(bin, []byte("synthetic"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			plist := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>` + tc.bundleID + `</string></dict></plist>`
+			if err := os.WriteFile(filepath.Join(app, "Info.plist"), []byte(plist), 0644); err != nil {
+				t.Fatal(err)
+			}
+			sources := Sources(Config{
+				TailscalePath: tailscaleBundledPath,
+				Resolve: func(name string) (collect.Binary, error) {
+					if name != tailscaleBundledPath {
+						return collect.Binary{}, errors.New("unexpected lookup")
+					}
+					return collect.Binary{Path: name, ResolvedPath: bin}, nil
+				},
+			})
+			spec := sources[0].Spec()
+			if enabled := spec.Disabled == ""; enabled != tc.wantEnabled {
+				t.Fatalf("enabled=%v want=%v spec=%+v", enabled, tc.wantEnabled, spec)
+			}
+		})
 	}
 }

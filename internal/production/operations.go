@@ -268,30 +268,40 @@ func (o *Operator) Run(ctx context.Context, opts Options) error {
 
 // PathIssue records one PATH entry rejected by declaredPath rules.
 type PathIssue struct {
-	Entry  string
-	Reason string
+	Entry  string `json:"entry"`
+	Reason string `json:"reason"`
+}
+
+func (i PathIssue) String() string {
+	if i.Entry == "" {
+		return i.Reason
+	}
+	return i.Reason + ": " + i.Entry
 }
 
 // PathInspection is the read-only preflight result of checking a PATH list
-// against declaredPath rules.
+// against declaredPath rules. Valid keeps the declared spelling, so a stable
+// Homebrew symlink survives the upgrade that deletes its versioned target.
 type PathInspection struct {
 	Valid     []string
+	resolved  []string // targets of Valid, by index
 	Sanitized string
 	Skipped   []PathIssue
 	Issues    []PathIssue
 	Overflow  bool
 }
 
+// resolveForbiddenRoots returns each root as spelled and as resolved.
 func resolveForbiddenRoots(roots []string) []string {
-	resolved := make([]string, 0, len(roots))
+	resolved := make([]string, 0, 2*len(roots))
 	for _, p := range roots {
 		if p == "" {
 			continue
 		}
-		if canonical, err := filepath.EvalSymlinks(p); err == nil {
+		cleaned := filepath.Clean(p)
+		resolved = append(resolved, cleaned)
+		if canonical, err := filepath.EvalSymlinks(p); err == nil && canonical != cleaned {
 			resolved = append(resolved, canonical)
-		} else {
-			resolved = append(resolved, p)
 		}
 	}
 	return resolved
@@ -305,45 +315,171 @@ func isStandardPackagePrefix(resolved string) bool {
 	return containsPath("/opt/homebrew", resolved) || containsPath("/usr/local", resolved)
 }
 
-// inspectPathEntry validates one PATH entry and classifies missing/empty
-// entries as skippable (skipped=true) vs unsafe issues (skipped=false).
+func validPathText(path string) bool {
+	return cleanAbsolute(path) && !hasControlChar(path) && !strings.ContainsRune(path, ':') && !strings.ContainsRune(path, os.PathListSeparator)
+}
+
+// maxSymlinks is the macOS kernel limit for one lookup.
+const maxSymlinks = 32
+
+// followPath resolves an absolute path one component at a time, as the kernel
+// does. pivots are the symlinks it followed and the directories it left through
+// "..": replacing any of them changes the result. A missing path is returned
+// with os.ErrNotExist and the part that could not be followed.
+func followPath(path string) (resolved string, pivots []string, err error) {
+	resolved = "/"
+	links := 0
+	for path != "" {
+		var part string
+		part, path, _ = strings.Cut(path, "/")
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			pivots = append(pivots, resolved)
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+		next := filepath.Join(resolved, part)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return next, pivots, err
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			if !info.IsDir() && path != "" {
+				return next, pivots, errors.New("not a directory")
+			}
+			resolved = next
+			continue
+		}
+		pivots = append(pivots, next)
+		if links++; links > maxSymlinks {
+			return next, pivots, errors.New("too many symlinks")
+		}
+		target, err := os.Readlink(next)
+		if err != nil {
+			return next, pivots, err
+		}
+		if filepath.IsAbs(target) {
+			resolved = "/"
+		}
+		path = target + "/" + path
+	}
+	return resolved, pivots, nil
+}
+
+func trustedPathOwner(path string, info os.FileInfo, uid int) bool {
+	got, ok := owner(info)
+	return isStandardPackagePrefix(path) || ok && (got == 0 || got == uid)
+}
+
+// writableByOthers applies one ownership and mode policy to PATH targets, tools
+// and the directories above them. The administrators' group may write to the
+// package prefixes and to /Applications, which macOS ships as root:admin 0775.
+func writableByOthers(path string, info os.FileInfo, uid int) string {
+	perm := info.Mode().Perm()
+	got, _ := owner(info)
+	adminWritable := isStandardPackagePrefix(path) || path == "/Applications" && got == 0
+	switch {
+	case perm&0002 != 0:
+		return "is world-writable"
+	case !trustedPathOwner(path, info, uid) || perm&0020 != 0 && !adminWritable:
+		return "has unsafe ownership or write permissions"
+	}
+	return ""
+}
+
+// replaceable reports whether an untrusted account could put something else
+// at path, because it can write to an existing directory above it.
+func replaceable(path string, uid int) bool {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if !errors.Is(err, os.ErrNotExist) && (err != nil || !info.IsDir() || writableByOthers(dir, info, uid) != "") {
+			return true
+		}
+		if dir == filepath.Dir(dir) {
+			return false
+		}
+	}
+}
+
+// followTrustedPath resolves path and checks everything on the way that decides
+// where it leads. The caller checks the target itself. A missing path is still
+// returned, so that its place can be judged.
+func followTrustedPath(path string, uid int, forbidden []string) (resolved string, problem string, missing bool) {
+	if !filepath.IsAbs(path) {
+		return "", "is not absolute", false
+	}
+	// Lexical cleaning of ".." after a symlink would name another directory.
+	if slices.Contains(strings.Split(path, "/"), "..") {
+		return "", "contains '..'", false
+	}
+	declared := filepath.Clean(path)
+	if !validPathText(declared) {
+		return "", "is an invalid path", false
+	}
+	resolved, pivots, e := followPath(declared)
+	for _, pivot := range pivots {
+		info, err := os.Lstat(pivot)
+		if err != nil || !trustedPathOwner(pivot, info, uid) || replaceable(pivot, uid) {
+			return "", "follows a symlink that another account could replace", false
+		}
+	}
+	for _, path := range append(pivots, declared, resolved) {
+		if slices.ContainsFunc(forbidden, func(root string) bool { return containsPath(root, path) }) {
+			return "", "is inside the checkout, runtime or a temporary directory", false
+		}
+	}
+	if errors.Is(e, os.ErrNotExist) {
+		return resolved, "does not exist", true
+	}
+	if e != nil {
+		return "", "could not be resolved", false
+	}
+	if !validPathText(resolved) {
+		return "", "resolves to an invalid path", false
+	}
+	return resolved, "", false
+}
+
+// inspectPathEntry validates one PATH entry. Missing and empty entries are
+// skippable (skipped=true), unlike unsafe ones.
 func inspectPathEntry(entry string, uid int, forbidden []string) (resolved string, problem string, skipped bool) {
 	if entry == "" {
 		return "", "empty PATH entry", true
 	}
-	if !filepath.IsAbs(entry) || hasControlChar(entry) {
-		return "", "PATH entry is not absolute", false
-	}
-	resolved, e := filepath.EvalSymlinks(entry)
-	if e != nil {
-		if errors.Is(e, os.ErrNotExist) {
-			return "", fmt.Sprintf("PATH entry does not exist: %s", entry), true
-		}
-		return "", fmt.Sprintf("PATH entry could not be resolved: %s", entry), false
-	}
-	if !cleanAbsolute(resolved) || hasControlChar(resolved) || strings.ContainsRune(resolved, ':') || strings.ContainsRune(resolved, os.PathListSeparator) {
-		return "", "PATH entry resolves to an invalid path", false
-	}
-	info, e := os.Stat(resolved)
-	if e != nil || !info.IsDir() {
-		return "", "PATH entry is not a directory", false
-	}
-	perm := info.Mode().Perm()
-	if perm&0002 != 0 {
-		return "", "PATH entry is world-writable", false
-	}
-	if !isStandardPackagePrefix(resolved) {
-		gotUID, ok := owner(info)
-		if !ok || (gotUID != 0 && gotUID != uid) || perm&0020 != 0 {
-			return "", "PATH entry has unsafe ownership or write permissions", false
+	resolved, problem, skipped = followTrustedPath(entry, uid, forbidden)
+	if problem == "" {
+		if info, err := os.Lstat(resolved); err != nil || !info.IsDir() {
+			problem = "is not a directory"
+		} else {
+			problem = writableByOthers(resolved, info, uid)
 		}
 	}
-	for _, p := range forbidden {
-		if p != "" && containsPath(p, resolved) {
-			return "", "PATH entry is inside the checkout, runtime or a temporary directory", false
-		}
+	if problem != "" {
+		problem = "PATH entry " + problem
 	}
-	return resolved, "", false
+	return resolved, problem, skipped
+}
+
+// inspectTool applies the PATH policy to one executable file and every
+// directory above it.
+func (h *Host) inspectTool(path string) (resolved string, problem string) {
+	uid := h.Account.UID
+	resolved, problem, _ = followTrustedPath(path, uid, resolveForbiddenRoots(h.forbiddenRoots(false)))
+	if problem != "" {
+		return "", problem
+	}
+	info, err := os.Lstat(resolved)
+	switch {
+	case err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0:
+		return "", "is not an executable file"
+	case info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0:
+		return "", "changes the account or group it runs as"
+	case replaceable(resolved, uid):
+		return "", "is in a directory that another account could change"
+	}
+	return resolved, writableByOthers(resolved, info, uid)
 }
 
 // InspectDeclaredPath validates every entry in a colon-separated PATH list
@@ -365,8 +501,12 @@ func InspectDeclaredPath(list string, uid int, forbidden []string) PathInspectio
 			}
 			continue
 		}
-		if !slices.Contains(out.Valid, resolved) {
-			out.Valid = append(out.Valid, resolved)
+		declared := filepath.Clean(entry)
+		if i := slices.Index(out.resolved, resolved); i < 0 {
+			out.Valid = append(out.Valid, declared)
+			out.resolved = append(out.resolved, resolved)
+		} else if cellarAlternative(out.Valid[i]) != "" && cellarAlternative(declared) == "" {
+			out.Valid[i] = declared
 		}
 	}
 	out.Sanitized = strings.Join(out.Valid, ":")
@@ -376,49 +516,130 @@ func InspectDeclaredPath(list string, uid int, forbidden []string) PathInspectio
 	return out
 }
 
+// cellarAlternative names what to declare instead of a directory under
+// PREFIX/Cellar/FORMULA/VERSION, which the next Homebrew upgrade deletes. It is
+// empty for every other path.
+func cellarAlternative(path string) string {
+	prefix, keg, _ := strings.Cut(path, "/Cellar/")
+	formula, rest, _ := strings.Cut(keg, "/")
+	version, dir, _ := strings.Cut(rest, "/")
+	if prefix == "" || formula == "" || version == "" {
+		return ""
+	}
+	stable := filepath.Join(prefix, "opt", formula, dir)
+	if dir == "bin" || dir == "sbin" {
+		return filepath.Join(prefix, dir) + " or " + stable
+	}
+	return stable
+}
+
+// forbiddenRoots lists the directories that no job may take tools from.
+func (h *Host) forbiddenRoots(includeCheckout bool) []string {
+	roots := append([]string{h.Paths.Runtime}, h.TemporaryRoots...)
+	if includeCheckout || h.SourceRootVerified {
+		roots = append(roots, h.Root)
+	}
+	return roots
+}
+
 // InspectDeclaredPath checks list against this host's verified account,
 // runtime, temporary roots and (optionally) checkout root.
 func (h *Host) InspectDeclaredPath(list string, includeCheckout bool) PathInspection {
-	forbidden := append([]string{h.Paths.Runtime}, h.TemporaryRoots...)
-	if (includeCheckout || h.SourceRootVerified) && h.Root != "" {
-		forbidden = append(forbidden, h.Root)
-	}
-	return InspectDeclaredPath(list, h.Account.UID, forbidden)
+	return InspectDeclaredPath(list, h.Account.UID, h.forbiddenRoots(includeCheckout))
 }
 
 func (o *Operator) declaredPath(list string) (string, error) {
 	if list == "" {
 		return "", refusal("--path is empty; declare the PATH the jobs get")
 	}
-	h := o.Host
-	forbidden := append([]string{h.Paths.Runtime}, h.TemporaryRoots...)
-	if h.SourceRootVerified {
-		forbidden = append(forbidden, h.Root)
+	inspection := o.Host.InspectDeclaredPath(list, false)
+	for _, skipped := range inspection.Skipped {
+		o.log("Warning: skipping %s", skipped)
 	}
-	resolvedForbidden := resolveForbiddenRoots(forbidden)
-	kept := []string{}
-	for _, entry := range strings.Split(list, ":") {
-		resolved, problem, skipped := inspectPathEntry(entry, h.Account.UID, resolvedForbidden)
-		if problem != "" {
-			if skipped {
-				o.log("Warning: skipping %s", problem)
-				continue
-			}
-			return "", refusal("%s", problem)
-		}
-		if !slices.Contains(kept, resolved) {
-			kept = append(kept, resolved)
-			o.log("PATH entry: %s -> %s", entry, resolved)
-		}
+	if len(inspection.Issues) > 0 {
+		return "", refusal("%s", inspection.Issues[0])
 	}
-	if len(kept) == 0 {
+	if len(inspection.Valid) == 0 {
 		return "", refusal("no usable PATH entries remain")
 	}
-	value := strings.Join(kept, ":")
-	if len(kept) > 64 || len(value) > 4096 {
+	if inspection.Overflow {
 		return "", refusal("declared PATH exceeds 64 entries or 4096 bytes")
 	}
-	return value, nil
+	for i, declared := range inspection.Valid {
+		o.log("PATH entry: %s -> %s", declared, inspection.resolved[i])
+		if alternative := cellarAlternative(declared); alternative != "" {
+			o.log("Warning: %s is versioned and disappears with the next brew upgrade; declare %s instead", declared, alternative)
+		}
+	}
+	return inspection.Sanitized, nil
+}
+
+// CheckStartupPath reports missing and unsafe entries in the PATH of a starting
+// job and removes the unsafe ones from this process, so that a symlink
+// repointed after installation cannot supply its tools. It never stops the job.
+func CheckStartupPath(log func(string)) {
+	h, err := NewSystem()
+	if err != nil {
+		log("Warning: PATH was not checked: " + err.Error())
+		return
+	}
+	list := os.Getenv("PATH")
+	if safe := h.startupPath(list, log); safe != list {
+		if err := os.Setenv("PATH", safe); err != nil {
+			log("Warning: unsafe PATH entries could not be removed: " + err.Error())
+		}
+	}
+}
+
+// startupPath keeps a missing entry only where no other account could create
+// it; an interrupted brew upgrade then heals without a restart.
+func (h *Host) startupPath(list string, log func(string)) string {
+	forbidden := resolveForbiddenRoots(h.forbiddenRoots(false))
+	kept := []string{}
+	for _, entry := range strings.Split(list, ":") {
+		resolved, problem, missing := inspectPathEntry(entry, h.Account.UID, forbidden)
+		ignored := ""
+		if problem == "" || missing && entry != "" && !replaceable(resolved, h.Account.UID) {
+			kept = append(kept, filepath.Clean(entry))
+		} else {
+			ignored = " (ignored)"
+		}
+		if problem != "" {
+			log(safeText(fmt.Sprintf("Warning: %s%s", PathIssue{entry, problem}, ignored)))
+		}
+	}
+	return strings.Join(kept, ":")
+}
+
+// CheckStartupTailscale returns the Tailscale CLI a starting dashboard may run
+// in place of path. Call it after CheckStartupPath.
+func CheckStartupTailscale(path string, log func(string)) string {
+	h, err := NewSystem()
+	if err != nil {
+		log("Warning: Tailscale CLI was not checked: " + err.Error())
+		return os.DevNull
+	}
+	return h.startupTailscale(path, os.Getenv("PATH"), log)
+}
+
+// startupTailscale tries path, then PATH, then the application, like the
+// dashboard itself. If none is safe it returns a file that is never executable:
+// an empty path would make the dashboard search the same places unchecked.
+func (h *Host) startupTailscale(path, list string, log func(string)) string {
+	for _, candidate := range []string{path, findOnPath(list, "tailscale"), h.TailscaleApplication} {
+		if candidate == "" || candidate != path && !executable(candidate) {
+			continue
+		}
+		resolved, problem := h.inspectTool(candidate)
+		if problem == "" && candidate == h.TailscaleApplication && candidate != path && resolved != candidate {
+			problem = "is a symlink"
+		}
+		if problem == "" {
+			return candidate
+		}
+		log(safeText(fmt.Sprintf("Warning: Tailscale CLI %s: %s (ignored)", problem, candidate)))
+	}
+	return os.DevNull
 }
 func (o *Operator) validateEnvironment(env map[string]string) error {
 	if e := o.validateEnvironmentIdentity(env); e != nil {
@@ -474,60 +695,6 @@ func findOnPath(path, name string) string {
 	return ""
 }
 
-// trustedTailscaleApplication validates an implicit App Store Tailscale CLI
-// fallback without following symlinks, verifying ownership and write modes on
-// every ancestor directory and on the executable itself. On macOS, /Applications
-// is standardly root:admin 0775, so group-write is allowed only on root-owned
-// /Applications; all other ancestors and the executable itself require &0022 == 0.
-func (o *Operator) trustedTailscaleApplication(candidate string) bool {
-	if !cleanAbsolute(candidate) || hasControlChar(candidate) {
-		return false
-	}
-	uid := o.Host.Account.UID
-	dir := filepath.Dir(candidate)
-	current := string(filepath.Separator)
-	for _, part := range strings.Split(strings.TrimPrefix(dir, current), string(filepath.Separator)) {
-		if part != "" {
-			current = filepath.Join(current, part)
-		}
-		info, err := os.Lstat(current)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return false
-		}
-		gotUID, ok := owner(info)
-		if !ok || (gotUID != 0 && gotUID != uid) {
-			return false
-		}
-		perm := info.Mode().Perm()
-		if perm&0002 != 0 {
-			return false
-		}
-		if perm&0020 != 0 && !(current == "/Applications" && gotUID == 0) {
-			return false
-		}
-	}
-	info, err := os.Lstat(candidate)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 ||
-		info.Mode().Perm()&0111 == 0 || info.Mode().Perm()&0022 != 0 ||
-		info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
-		return false
-	}
-	gotUID, ok := owner(info)
-	if !ok || (gotUID != 0 && gotUID != uid) {
-		return false
-	}
-	forbidden := append([]string{o.Host.Paths.Runtime}, o.Host.TemporaryRoots...)
-	if o.Host.SourceRootVerified && o.Host.Root != "" {
-		forbidden = append(forbidden, o.Host.Root)
-	}
-	for _, root := range resolveForbiddenRoots(forbidden) {
-		if root != "" && containsPath(root, candidate) {
-			return false
-		}
-	}
-	return true
-}
-
 func (o *Operator) tailscale(env map[string]string, opts Options, kept string) (string, error) {
 	if opts.NoTailscale {
 		return "", nil
@@ -537,8 +704,11 @@ func (o *Operator) tailscale(env map[string]string, opts Options, kept string) (
 		candidate = opts.Tailscale
 	} else if candidate == "" && opts.Command == "install" {
 		candidate = findOnPath(env["PATH"], "tailscale")
-		if candidate == "" && o.Host.TailscaleApplication != "" && o.trustedTailscaleApplication(o.Host.TailscaleApplication) {
-			candidate = o.Host.TailscaleApplication
+		// The application is chosen implicitly, so it must not be a link.
+		if app := o.Host.TailscaleApplication; candidate == "" && app != "" {
+			if resolved, problem := o.Host.inspectTool(app); problem == "" && resolved == app {
+				candidate = app
+			}
 		}
 	}
 	if candidate == "" {
@@ -548,6 +718,9 @@ func (o *Operator) tailscale(env map[string]string, opts Options, kept string) (
 		return "", refusal("Tailscale CLI is not an absolute executable file")
 	}
 	o.log("Tailscale CLI: %s", candidate)
+	if _, problem := o.Host.inspectTool(candidate); problem != "" {
+		o.log("Warning: Tailscale CLI %s; the dashboard will not run it", problem)
+	}
 	return candidate, nil
 }
 func (o *Operator) preflightControlReadOnly(ctx context.Context, s Spec) error {
@@ -654,10 +827,10 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 		}
 		restoreCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := o.atomic(p.Definition(survivingJob), survivingRaw, 0644, "", ""); err != nil {
+		if err := o.atomic(p.Definition(survivingJob), survivingRaw, survivingSpec.definitionMode(), "", ""); err != nil {
 			return fmt.Sprintf("; failed to restore previous %s definition (%v)", survivingJob, err)
 		}
-		if err := o.launch(restoreCtx, "bootstrap", survivingJob); err != nil {
+		if _, err := o.start(restoreCtx, survivingJob, survivingSpec, false, ""); err != nil {
 			return fmt.Sprintf("; previous %s definition restored but bootstrap failed (%v)", survivingJob, err)
 		}
 		return fmt.Sprintf("; previous %s job restored", survivingJob)
@@ -684,7 +857,7 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 				return refusal("could not remove incomplete control definition%s", restored)
 			}
 		} else {
-			if err := o.launch(ctx, "bootout", Dashboard); err != nil {
+			if err := o.stopDashboard(ctx, survivingSpec, false); err != nil {
 				return err
 			}
 			survivingRemoved = true
@@ -693,9 +866,12 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 				return refusal("incomplete dashboard stopped but definition removal failed%s", restored)
 			}
 		}
-		if survivingHoldsPort && !o.probePort(ctx, port) {
-			restored := restoreSurviving()
-			return refusal("127.0.0.1:%d is still occupied after stopping incomplete dashboard%s", port, restored)
+		if survivingHoldsPort {
+			free, _ := o.wait(ctx, 5*time.Second, func() (bool, error) { return o.probePort(ctx, port), nil })
+			if !free {
+				restored := restoreSurviving()
+				return refusal("127.0.0.1:%d is still occupied after stopping incomplete dashboard%s", port, restored)
+			}
 		}
 	}
 	status := o.statusControl(ctx, specs[Control].Binary(Control))
@@ -742,7 +918,7 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 			if e != nil {
 				return e
 			}
-			if e = o.atomic(p.Definition(j), data, 0644, "", "install-"+string(j)+"-sync"); e != nil {
+			if e = o.atomic(p.Definition(j), data, specs[j].definitionMode(), "", "install-"+string(j)+"-sync"); e != nil {
 				return e
 			}
 		}
@@ -779,7 +955,7 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 		if ok, e := o.ready(ctx, Control, specs[Control], ""); e != nil || !ok {
 			return refusal("supervisor did not become ready")
 		}
-		if e = o.launch(ctx, "bootstrap", Dashboard); e != nil {
+		if _, e = o.start(ctx, Dashboard, specs[Dashboard], false, ""); e != nil {
 			return e
 		}
 		if ok, e := o.ready(ctx, Dashboard, specs[Dashboard], ""); e != nil || !ok {
@@ -790,8 +966,8 @@ func (o *Operator) install(ctx context.Context, opts Options) error {
 	if failure != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if e = o.launch(cleanupCtx, "bootout", Dashboard); e != nil {
-			return refusal("install failed (%v); dashboard bootout failed; definitions retained", failure)
+		if e = o.stopDashboard(cleanupCtx, specs[Dashboard], true); e != nil {
+			return refusal("install failed (%v); dashboard cleanup failed (%v); definitions retained", failure, e)
 		}
 		if e = os.Remove(p.Definition(Dashboard)); e != nil {
 			return refusal("install failed; dashboard down, definition removal failed")
@@ -839,6 +1015,11 @@ func (o *Operator) update(ctx context.Context, opts Options) error {
 	for _, j := range selected {
 		s, _, e := o.readDefinition(j, o.Host.Paths.Definition(j))
 		if e != nil {
+			return e
+		}
+		// An installation this operator does not trust is refused before any
+		// repair or release. activate checks again right before each change.
+		if _, e = o.trustedDefinition(ctx, j, s, false); e != nil {
 			return e
 		}
 		current[j] = s
@@ -948,9 +1129,6 @@ func (o *Operator) update(ctx context.Context, opts Options) error {
 		}
 		s, e = o.preflight(ctx, j, s, true)
 		if e != nil {
-			return e
-		}
-		if _, e = o.trustedDefinition(ctx, j, current[j], false); e != nil {
 			return e
 		}
 		if j == Control {
@@ -1089,13 +1267,16 @@ func (o *Operator) remove(ctx context.Context, purge bool, purgePlan *purgeTarge
 		}
 		o.log("control: unexpected supervisor without a definition; left untouched")
 	}
-	if _, ok := specs[Dashboard]; ok {
-		if e := o.launch(ctx, "bootout", Dashboard); e != nil {
+	if s, ok := specs[Dashboard]; ok {
+		if e := o.stopDashboard(ctx, s, false); e != nil {
 			return e
 		}
 		if e := os.Remove(p.Definition(Dashboard)); e != nil {
 			return refusal("dashboard down but definition removal failed")
 		}
+		// launchctl bootout returns asynchronously; wait until no listener
+		// remains on the port so an immediate reinstall does not race teardown.
+		_, _ = o.wait(ctx, 5*time.Second, func() (bool, error) { return o.probePort(ctx, s.effectivePort()), nil })
 	}
 	if !purge {
 		o.log("Removed the LaunchAgent definitions. State, releases, operator, standalone entries and logs stay.")
@@ -1514,16 +1695,18 @@ func (o *Operator) promoteOperatorBytes(data []byte, repairOnly bool) (bool, err
 }
 
 type JobStatus struct {
-	Job              Job            `json:"job"`
-	Definition       string         `json:"definition"`
-	Revision         string         `json:"revision,omitempty"`
-	Previous         string         `json:"previous"`
-	Binary           string         `json:"binary"`
-	Health           *Health        `json:"health,omitempty"`
-	Control          *ControlStatus `json:"control,omitempty"`
-	LogBytes         *int64         `json:"logBytes,omitempty"`
-	PreviousLogBytes *int64         `json:"previousLogBytes,omitempty"`
-	RotatePending    bool           `json:"rotatePending"`
+	Job               Job            `json:"job"`
+	DefinitionVersion int            `json:"definitionVersion,omitempty"`
+	Definition        string         `json:"definition"`
+	Revision          string         `json:"revision,omitempty"`
+	Previous          string         `json:"previous"`
+	Binary            string         `json:"binary"`
+	Health            *Health        `json:"health,omitempty"`
+	Control           *ControlStatus `json:"control,omitempty"`
+	LogBytes          *int64         `json:"logBytes,omitempty"`
+	PreviousLogBytes  *int64         `json:"previousLogBytes,omitempty"`
+	RotatePending     bool           `json:"rotatePending"`
+	PathIssues        []PathIssue    `json:"pathIssues,omitempty"`
 }
 type Status struct {
 	Schema   string      `json:"schema"`
@@ -1545,7 +1728,10 @@ func (o *Operator) status(ctx context.Context, asJSON bool) error {
 			} else {
 				spec = &s
 				item.Definition = "valid"
+				item.DefinitionVersion = s.Version
 				item.Revision = s.Revision()
+				inspection := o.Host.InspectDeclaredPath(s.Env["PATH"], false)
+				item.PathIssues = append(inspection.Issues, inspection.Skipped...)
 				if o.verifyInstalledRelease(ctx, s) == nil && o.version(ctx, s.Binary(j), s.Revision()) == nil {
 					item.Binary = "clean matching revision"
 				}
@@ -1606,6 +1792,16 @@ func (o *Operator) status(ctx context.Context, asJSON bool) error {
 	}
 	for _, item := range report.Jobs {
 		o.log("%s: definition %s, revision %s, previous %s, binary %s", item.Job, item.Definition, item.Revision, item.Previous, item.Binary)
+		if item.DefinitionVersion == 4 {
+			o.log("dashboard: launchd socket activation configured (definition v4). Status does not verify that the job is loaded.")
+		}
+		if len(item.PathIssues) > 0 {
+			warnings := make([]string, len(item.PathIssues))
+			for i, issue := range item.PathIssues {
+				warnings[i] = issue.String()
+			}
+			o.log("%s: PATH warnings: %s; run aid service restart %s --path \"$PATH\"", item.Job, strings.Join(warnings, "; "), item.Job)
+		}
 		if item.Control != nil {
 			o.log("control: %s (%s)", item.Control.Availability, item.Control.Reason)
 		}

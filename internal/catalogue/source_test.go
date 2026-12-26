@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -250,5 +251,117 @@ func TestFleetRawByteBudgetRemainsBytes(t *testing.T) {
 	var typed *FleetSourceError
 	if !errors.As(err, &typed) || typed.Code != "fleet-source-malformed" {
 		t.Fatal("raw byte budget treated as character count")
+	}
+}
+
+func TestToolsSchemaVersionsAndOptionalDefault(t *testing.T) {
+	body := "tools:\n" +
+		"  - id: mockup\n" +
+		"    summary: Render a page mockup from a short brief.\n" +
+		"    kind: script\n" +
+		"    path: scripts\n" +
+		"    entry: scripts/mockup.py\n" +
+		"    interfaces:\n" +
+		"      - {kind: command, name: python3 scripts/mockup.py --brief brief.md}\n"
+
+	e := testEngine(t, Options{})
+
+	collectTool := func(t *testing.T, toolsYAML string) (Object, Object) {
+		t.Helper()
+		req := rootRequest(t)
+		repo := filepath.Join(req.WorkspaceRoot, "brand-kit")
+		writeTest(t, filepath.Join(repo, ".git/HEAD"), "ref: refs/heads/main\n")
+		writeTest(t, filepath.Join(repo, "scripts/mockup.py"), "print('mockup')\n")
+		writeTest(t, filepath.Join(repo, "TOOLS.yml"), toolsYAML)
+
+		parsed, err := parseYAML([]byte(toolsYAML))
+		if err != nil {
+			t.Fatalf("parseYAML failed: %v", err)
+		}
+		diags, err := e.validator.Validate("tools", parsed, "TOOLS.yml")
+		if err != nil || len(diags) != 0 {
+			t.Fatalf("Validator.Validate(tools) = %v, err = %v; want valid", diags, err)
+		}
+
+		res, err := e.Collect(context.Background(), req)
+		if err != nil {
+			t.Fatalf("Collect failed: %v", err)
+		}
+		if warnings := arr(res.Directory["warnings"]); len(warnings) != 0 {
+			t.Fatalf("unexpected directory warnings: %v", warnings)
+		}
+		var snapTool, dirTool Object
+		for _, r := range arr(res.Snapshot["records"]) {
+			row := obj(r)
+			if row["kind"] == "tool" {
+				snapTool = row
+			}
+		}
+		for _, r := range arr(res.Directory["projects"]) {
+			row := obj(r)
+			if row["kind"] == "tool" {
+				dirTool = row
+			}
+		}
+		if snapTool == nil || dirTool == nil {
+			t.Fatalf("missing tool record in snapshot/directory")
+		}
+		if str(obj(snapTool["provenance"])["validation"]) != "valid" || len(arr(obj(snapTool["provenance"])["errors"])) != 0 {
+			t.Fatalf("unexpected tool provenance: %v", snapTool["provenance"])
+		}
+		return snapTool, dirTool
+	}
+
+	snapAid, dirAid := collectTool(t, "schema: aid-tools/1\n"+body)
+	for _, tc := range []struct {
+		name string
+		yaml string
+	}{
+		{name: "legacy cag-tools/1", yaml: "schema: cag-tools/1\n" + body},
+		{name: "optional omitted schema", yaml: body},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapGot, dirGot := collectTool(t, tc.yaml)
+			for _, field := range []string{"id", "record_key", "kind", "name", "declared"} {
+				if !reflect.DeepEqual(snapGot[field], snapAid[field]) {
+					t.Fatalf("snapshot tool %s differs:\ngot:  %#v\nwant: %#v", field, snapGot[field], snapAid[field])
+				}
+			}
+			for _, field := range []string{"id", "record_key", "kind", "tool_kind", "purpose", "entry_document"} {
+				if !reflect.DeepEqual(dirGot[field], dirAid[field]) {
+					t.Fatalf("directory tool %s differs:\ngot:  %#v\nwant: %#v", field, dirGot[field], dirAid[field])
+				}
+			}
+		})
+	}
+
+	repo := filepath.Join(rootRequest(t).WorkspaceRoot, "brand-kit")
+	writeTest(t, filepath.Join(repo, "scripts/mockup.py"), "print('mockup')\n")
+	for _, tc := range []struct {
+		name string
+		yaml string
+	}{
+		{name: "unknown schema version", yaml: "schema: aid-tools/2\n" + body},
+		{name: "empty schema", yaml: "schema: \"\"\n" + body},
+		{name: "null schema", yaml: "schema: null\n" + body},
+		{name: "non-string schema", yaml: "schema: !!int 1\n" + body},
+		{name: "missing tools", yaml: "schema: aid-tools/1\n"},
+	} {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			parsed, err := parseYAML([]byte(tc.yaml))
+			if err != nil {
+				t.Fatalf("parseYAML failed: %v", err)
+			}
+			diags, err := e.validator.Validate("tools", parsed, "TOOLS.yml")
+			if err != nil {
+				t.Fatalf("Validator.Validate error: %v", err)
+			}
+			if len(diags) == 0 {
+				t.Fatalf("Validator.Validate accepted invalid TOOLS.yml (%s)", tc.name)
+			}
+			if errs := e.toolsErrors(context.Background(), parsed, repo, Object{}); len(errs) == 0 {
+				t.Fatalf("toolsErrors accepted invalid TOOLS.yml (%s)", tc.name)
+			}
+		})
 	}
 }

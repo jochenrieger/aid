@@ -100,7 +100,7 @@ func newSetupHarness(t *testing.T) *setupHarness {
 		s.platform.children[setupRootPath] = append(s.platform.children[setupRootPath], setupstore.Child{Name: name, Kind: setupstore.ChildDirectory, UID: 501, Device: 1, Inode: uint64(201 + i), Birth: setupBirth})
 	}
 	project := "site"
-	rows := []setupstore.Record{{Key: "project:site@site-a", ProjectID: &project, Path: setupRootPath + "/site-a", Collection: "customers"}, {Key: "project:site@site-b", ProjectID: &project, Path: setupRootPath + "/site-b", Collection: "personal"}}
+	rows := []setupstore.Record{{Key: "project:site@site-a", ProjectID: &project, Path: setupRootPath + "/site-a"}, {Key: "project:site@site-b", ProjectID: &project, Path: setupRootPath + "/site-b"}}
 	config := setupstore.Config{HostID: "synthetic-host", Platform: s.platform, Policy: setupstore.Policy{StateDirectory: "/Users/example/Library/Application Support/ai-dashboard"},
 		Running: setupstore.Running{Mode: setupstore.ModeExternal, CatalogueDirectory: setupCataloguePath},
 		Records: func() setupstore.Records { return setupstore.Records{Available: true, Version: "1", Rows: rows} }}
@@ -292,7 +292,7 @@ func TestSetupFlowRegistersCheckoutsAndOrganizationNamesThem(t *testing.T) {
 	}
 	// The organization names the bindings, never their paths.
 	w, org := setupDo(s.handler, "GET", workOrganizationPath, "", nil)
-	if w.Code != 200 || strings.Contains(w.Body.String(), setupRootPath) || len(org["bindings"].([]any)) != 2 || org["organization"].(map[string]any)["legacyMigration"] != "available" {
+	if w.Code != 200 || strings.Contains(w.Body.String(), setupRootPath) || len(org["bindings"].([]any)) != 2 || org["organization"].(map[string]any)["legacyMigration"] != "not-applicable" {
 		t.Fatal("the organization read leaked a path or lost bindings", w.Body.String())
 	}
 	created := s.ok(t, workOrganizationCreatePath, map[string]any{"ifRevision": 0, "label": "Work", "afterId": nil})
@@ -300,12 +300,12 @@ func TestSetupFlowRegistersCheckoutsAndOrganizationNamesThem(t *testing.T) {
 	saved := s.ok(t, workOrganizationSavePath, map[string]any{"ifRevision": 1, "organization": map[string]any{
 		"namespaces":      []any{map[string]any{"id": namespace, "label": "Work"}},
 		"assignments":     []any{map[string]any{"bindingId": bindings[0], "namespaceId": namespace, "displayName": "Site A"}, map[string]any{"bindingId": bindings[1], "namespaceId": nil, "displayName": "Site A"}},
-		"legacyMigration": "available"}})
+		"legacyMigration": "not-applicable"}})
 	if revisionOf(saved) != 2 {
 		t.Fatal(saved)
 	}
 	// An unknown binding or a stale revision is refused whole.
-	if code, body := s.post(t, workOrganizationSavePath, map[string]any{"ifRevision": 2, "organization": map[string]any{"namespaces": []any{}, "assignments": []any{map[string]any{"bindingId": "bd_AAAAAAAAAAAAAAAAAAAAAA", "namespaceId": nil, "displayName": "x"}}, "legacyMigration": "available"}}); code != 422 || body["error"] != "binding-unknown" {
+	if code, body := s.post(t, workOrganizationSavePath, map[string]any{"ifRevision": 2, "organization": map[string]any{"namespaces": []any{}, "assignments": []any{map[string]any{"bindingId": "bd_AAAAAAAAAAAAAAAAAAAAAA", "namespaceId": nil, "displayName": "x"}}, "legacyMigration": "not-applicable"}}); code != 422 || body["error"] != "binding-unknown" {
 		t.Fatal(code, body)
 	}
 	if code, body := s.post(t, workOrganizationCreatePath, map[string]any{"ifRevision": 1, "label": "Late", "afterId": nil}); code != 409 || body["error"] != "revision-conflict" {
@@ -493,8 +493,6 @@ func TestSetupAnswersFollowTheOpenAPIContract(t *testing.T) {
 	check("SetupResponse", raw("POST", setupWorkspaceSavePath, map[string]any{"ifRevision": 6, "title": "Studio"}))
 	created := raw("POST", workOrganizationCreatePath, map[string]any{"ifRevision": 0, "label": "Work", "afterId": nil})
 	check("WorkOrganizationCreated", created)
-	migrated := raw("POST", workOrganizationMigratePath, map[string]any{"ifRevision": 1, "namespaces": []any{map[string]any{"collection": "customers", "label": "CAG Customer"}}, "bindingIds": []string{bound.Setup.Bindings[0].BindingID, bound.Setup.Bindings[1].BindingID}})
-	check("WorkOrganizationMigrated", migrated)
 	check("WorkOrganizationResponse", get(workOrganizationPath))
 	check("SetupResponse", get(setupPath))
 	// Refusals use the documented error shapes and codes.
@@ -504,7 +502,7 @@ func TestSetupAnswersFollowTheOpenAPIContract(t *testing.T) {
 		schema  string
 	}{
 		{setupRootRegisterPath, map[string]any{"ifRevision": 7, "path": "/", "confirmCanonicalPath": "/", "replaceRootId": rootID}, "SetupError"},
-		{workOrganizationCreatePath, map[string]any{"ifRevision": 2, "label": "work", "afterId": nil}, "Error"},
+		{workOrganizationCreatePath, map[string]any{"ifRevision": 1, "label": "work", "afterId": nil}, "Error"},
 	} {
 		body, _ := json.Marshal(test.members)
 		w, decoded := setupDo(s.handler, "POST", test.path, string(body), nil)
@@ -530,7 +528,7 @@ func TestApplicationFixtureKeepsSetupInMemory(t *testing.T) {
 	if app.Setup == nil || app.Setup.Store.View().Persistent || app.Setup.Organization.View().Persistent {
 		t.Fatal("fixture setup is not memory-only")
 	}
-	if _, _, err := app.Setup.Organization.Create("Work", nil, 0, workorg.Bindings{Initial: workorg.MigrationNotApplicable}); err != nil {
+	if _, _, err := app.Setup.Organization.Create("Work", nil, 0, workorg.Bindings{}); err != nil {
 		t.Fatal(err)
 	}
 	// Fixture mode proves no directory of the host.

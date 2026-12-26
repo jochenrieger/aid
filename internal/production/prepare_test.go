@@ -79,11 +79,11 @@ func TestPrepareV3CapabilitiesAndLegacyNativeBundlesRemainUsable(t *testing.T) {
 
 func TestPayloadCapabilitiesAcceptV3AndRejectUnknownDuplicatePromises(t *testing.T) {
 	r := revA[:12]
-	for _, versions := range [][]int{{1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 3, 3}, {4}} {
+	for _, versions := range [][]int{{1, 2}, {1, 2, 3}, {1, 2, 3, 4}, {1, 2, 3, 5}, {1, 3, 3}, {4}} {
 		c := Capabilities{"aid.capabilities/1", "dashboard", &r, versions, []string{"none", "external", "bundled"}, true, true}
 		raw, _ := json.Marshal(c)
 		_, err := parsePayloadCapabilities(Result{Stdout: string(raw) + "\n"}, "dashboard", r)
-		valid := slices.Equal(versions, []int{1, 2}) || slices.Equal(versions, []int{1, 2, 3})
+		valid := slices.Equal(versions, []int{1, 2}) || slices.Equal(versions, []int{1, 2, 3}) || slices.Equal(versions, []int{1, 2, 3, 4})
 		if (err == nil) != valid {
 			t.Fatal(versions, err)
 		}
@@ -623,7 +623,7 @@ func metadataFixtureProgram(t *testing.T) []byte {
 	return []byte(fmt.Sprintf(`package main
 import("fmt";"os";"path/filepath")
 func main(){if len(os.Args)!=2{os.Exit(9)};switch os.Args[1]{
-case "version":fmt.Println("0.9.0 · aaaaaaaaaaaa")
+case "version":fmt.Println("1.0.0 · aaaaaaaaaaaa")
 case "provenance":fmt.Println(%q)
 case "capabilities":fmt.Printf("{\"schema\":\"aid.capabilities/1\",\"binary\":%%q,\"revision\":\"aaaaaaaaaaaa\",\"definitionVersions\":[1,2],\"catalogueModes\":[\"none\",\"external\"],\"optionalTailscale\":true}\n",filepath.Base(os.Args[0]))
 default:os.Exit(8)}}`, string(proof)))
@@ -668,7 +668,7 @@ func TestNativeAnchoredArtifactsProbeAllowsOnlyStateFreeVersion(t *testing.T) {
 	for _, args := range [][]string{{"version"}, {"provenance"}, {"capabilities"}, {"scan"}, {"version", "extra"}, nil} {
 		r := runCommand(t.Context(), Command{Binary: filepath.Join(dir, "agent-artifacts"), Args: args, Env: []string{}, Dir: "/", Directory: directory, Executable: executable})
 		if slices.Equal(args, []string{"version"}) {
-			if !success(r) || strings.TrimSpace(r.Stdout) != "0.9.0 · aaaaaaaaaaaa" || r.Stderr != "" {
+			if !success(r) || strings.TrimSpace(r.Stdout) != "1.0.0 · aaaaaaaaaaaa" || r.Stderr != "" {
 				t.Fatal("native Artifacts version probe refused", r.Err)
 			}
 		} else if r.Err == nil || r.Stdout != "" || r.Stderr != "" {
@@ -2514,7 +2514,7 @@ func TestNativeReleaseBinaryMetadata(t *testing.T) {
 					}
 				case "capabilities":
 					var c Capabilities
-					if strictJSON([]byte(r.Stdout), &c) != nil || c.Binary != name || !slices.Equal(c.DefinitionVersions, []int{1, 2, 3}) || !slices.Equal(c.CatalogueModes, []string{"none", "external", "bundled"}) {
+					if strictJSON([]byte(r.Stdout), &c) != nil || c.Binary != name || !slices.Equal(c.DefinitionVersions, []int{1, 2, 3, 4}) || !slices.Equal(c.CatalogueModes, []string{"none", "external", "bundled"}) {
 						t.Fatal("actual capabilities drift", name)
 					}
 				case "version":
@@ -2624,6 +2624,10 @@ func TestNativePreparedBundleTargetLifecycle(t *testing.T) {
 		return root, m
 	}
 	currentCopy, currentManifest := copyBundle(current, "current-download")
+	if slices.Contains(currentManifest.Capabilities.DefinitionVersions, 4) {
+		w.stubSocketReadiness()
+	}
+	initialToken := w.bytes(filepath.Join(w.h.Paths.State, "auth.token"))
 	if !currentManifest.nativeArtifacts() {
 		t.Fatal("G2 native lifecycle requires a four-binary current bundle")
 	}
@@ -2710,7 +2714,7 @@ func TestNativePreparedBundleTargetLifecycle(t *testing.T) {
 	if err := w.op.version(context.Background(), filepath.Join(w.h.Paths.Runtime, "operator", "aid"), currentManifest.Revision[:12]); err != nil {
 		t.Fatal("native retained operator unavailable after downloads, pruning and remove", err)
 	}
-	if !bytes.Equal(w.bytes(filepath.Join(w.h.Paths.State, "auth.token")), []byte(privateSentinel)) {
+	if !bytes.Equal(w.bytes(filepath.Join(w.h.Paths.State, "auth.token")), initialToken) {
 		t.Fatal("native bundle lifecycle changed private state")
 	}
 	for _, c := range w.calls {

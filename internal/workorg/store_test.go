@@ -33,7 +33,7 @@ func bindings(ids ...string) Bindings {
 	for _, id := range ids {
 		known[id] = true
 	}
-	return Bindings{Known: func(id string) bool { return known[id] }, Initial: MigrationNotApplicable}
+	return Bindings{Known: func(id string) bool { return known[id] }}
 }
 
 func TestNamespacesKeepTheirIDsThroughRenameReorderAndDelete(t *testing.T) {
@@ -94,59 +94,27 @@ func TestNamespacesKeepTheirIDsThroughRenameReorderAndDelete(t *testing.T) {
 	}
 }
 
-func TestLegacyMigrationIsExplicitAndOneWrite(t *testing.T) {
-	store := OpenMemory(testHost)
-	refs := bindings(bindingA, bindingB, "bd_CCCCCCCCCCCCCCCCCCCCCA", "bd_DDDDDDDDDDDDDDDDDDDDDA")
-	refs.Initial = MigrationAvailable
-	collections := map[string]string{bindingA: "customers", bindingB: "friends", "bd_DDDDDDDDDDDDDDDDDDDDDA": "customers"}
-	refs.State = func(id string) (bool, string) {
-		collection, ok := collections[id]
-		return ok, collection
+// An earlier version wrote and still reads this field. A stored state survives
+// every other change, and may only change from available to dismissed.
+func TestStoredLegacyMigrationStateIsKept(t *testing.T) {
+	open := func(migration string) *Store {
+		return Open(&memoryFile{exists: true, data: []byte(`{"version":1,"hostId":"` + testHost + `","revision":1,"organization":{"namespaces":[],"assignments":[],"legacyMigration":"` + migration + `"}}`)}, testHost)
 	}
-	// A display name set before the migration is kept; an existing namespace
-	// is never overwritten.
-	_, other, _ := store.Create("Other", nil, 0, refs)
-	display := "Mine"
-	view, err := store.Save(Organization{Namespaces: []Namespace{{ID: other, Label: "Other"}}, Assignments: []Assignment{{BindingID: bindingA, DisplayName: &display}, {BindingID: "bd_DDDDDDDDDDDDDDDDDDDDDA", NamespaceID: &other}}, LegacyMigration: MigrationAvailable}, 1, refs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, _, err := store.Migrate([]Preset{{"customers", "CAG Customer"}, {"customers", "Again"}}, nil, 2, refs); err != ErrInvalid {
-		t.Fatal("a collection was mapped twice", err)
-	}
-	if _, _, _, err := store.Migrate([]Preset{{"customers", "other"}}, nil, 2, refs); err != ErrLabelDuplicate {
-		t.Fatal("a migration label duplicated an existing one", err)
-	}
-	if _, _, _, err := store.Migrate([]Preset{{"customers", "CAG Customer"}}, []string{"bd_EEEEEEEEEEEEEEEEEEEEEA"}, 2, refs); err != ErrBindingUnknown {
-		t.Fatal("an unknown binding was migrated", err)
-	}
-	view, created, skipped, err := store.Migrate([]Preset{{"customers", "CAG Customer"}, {"internal", "CAG Internal"}}, []string{bindingA, bindingB, "bd_CCCCCCCCCCCCCCCCCCCCCA", "bd_DDDDDDDDDDDDDDDDDDDDDA"}, 2, refs)
-	if err != nil || view.Revision != 3 || view.Organization.LegacyMigration != MigrationCompleted || len(created) != 2 {
-		t.Fatal("the migration was not one completed write", err)
-	}
-	want := map[string]string{bindingB: SkipCollectionUnmapped, "bd_CCCCCCCCCCCCCCCCCCCCCA": SkipUnresolved, "bd_DDDDDDDDDDDDDDDDDDDDDA": SkipAlreadyAssigned}
-	for _, skip := range skipped {
-		if want[skip.BindingID] != skip.Reason {
-			t.Fatal("unexpected skip", skip)
+	for _, migration := range Migrations {
+		store := open(migration)
+		view, _, err := store.Create("Work", nil, 1, bindings())
+		if err != nil || view.Organization.LegacyMigration != migration {
+			t.Fatal("a new group changed the stored state", migration, err)
+		}
+		if view, err = store.Save(*view.Organization, 2, bindings()); err != nil || view.Organization.LegacyMigration != migration {
+			t.Fatal("a save changed the stored state", migration, err)
 		}
 	}
-	a := view.Organization.Assignments[0]
-	if a.BindingID != bindingA || *a.NamespaceID != created[0].NamespaceID || *a.DisplayName != display {
-		t.Fatal("the migrated assignment lost its display name or namespace", a)
+	if view, err := open(MigrationAvailable).Save(Organization{LegacyMigration: MigrationDismissed}, 1, bindings()); err != nil || view.Organization.LegacyMigration != MigrationDismissed {
+		t.Fatal("an available state could not be dismissed", err)
 	}
-	if _, _, _, err := store.Migrate(nil, nil, 3, refs); err != ErrMigrationUnavailable {
-		t.Fatal("a completed migration ran again", err)
-	}
-	// Only available may become dismissed.
-	reset := view.Organization.clone()
-	reset.LegacyMigration = MigrationAvailable
-	if _, err := store.Save(reset, 3, refs); err != ErrInvalid {
-		t.Fatal("a completed migration became available again", err)
-	}
-	fresh := OpenMemory(testHost)
-	dismissed := Empty(MigrationDismissed)
-	if v, err := fresh.Save(dismissed, 0, refs); err != nil || v.Organization.LegacyMigration != MigrationDismissed {
-		t.Fatal("an available migration could not be dismissed", err)
+	if _, err := open(MigrationCompleted).Save(Organization{LegacyMigration: MigrationAvailable}, 1, bindings()); err != ErrInvalid {
+		t.Fatal("a completed state became available again", err)
 	}
 }
 

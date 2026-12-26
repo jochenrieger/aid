@@ -28,9 +28,6 @@ type fixtureSource struct {
 
 func (f *fixtureSource) Spec() SourceSpec { return f.spec }
 func (f *fixtureSource) Collect(ctx context.Context) Result {
-	if f.spec.ID == "launchd-definitions" && f.store != nil {
-		f.store.BeginDefinitionRefresh()
-	}
 	result := copyResult(f.result)
 	if result.Availability != model.OK && result.Availability != model.Partial {
 		return result
@@ -89,6 +86,13 @@ func (f *fixtureSource) Collect(ctx context.Context) Result {
 				row := model.LaunchdRuntime{ID: id, SourceID: f.spec.ID, Label: c.Label, UID: 501, ScopeID: scope, SelectionScopeID: *sel.State.ObservationScopeID, SelectionGeneration: sel.State.ObservationGeneration, Context: domain, ObservedAt: observed, Listed: model.Pointer(true), LastExit: model.Pointer(int32(0))}
 				if i == 0 {
 					row.PID = model.Pointer(202)
+				}
+				switch c.Label {
+				case "synthetic.exit78":
+					row.LastExit = model.Pointer(int32(78))
+				case "synthetic.missing-program":
+					row.Listed = model.Pointer(false)
+					row.LastExit = nil
 				}
 				if f.preset == "partial" && i > 0 {
 					row.Listed = nil
@@ -162,6 +166,9 @@ func FixtureSources(preset string, host model.Host, identity *model.Identity, at
 	calendar := []model.LaunchdCalendar{{Minute: model.Pointer(15), Hour: model.Pointer(9), Weekday: model.Pointer(1)}}
 	definition := model.LaunchdDefinition{ID: identity.ID("synthetic-definition", "interval"), SourceID: "launchd-definitions", DefinitionPresent: model.Pointer(true), FileName: model.Pointer("synthetic.interval.plist"), ParseStatus: "parsed", LaunchdDeclaration: model.LaunchdDeclaration{Label: model.Pointer("synthetic.interval"), Disabled: model.Pointer(false), StartInterval: model.Pointer(int64(300)), RunAtLoad: model.Pointer(true), KeepAlive: &model.LaunchdKeepAlive{Kind: "boolean", Value: model.Pointer(false), Conditions: []string{}}, Issues: []string{}}, ObservedAt: observed}
 	timed := model.LaunchdDefinition{ID: identity.ID("synthetic-definition", "calendar"), SourceID: "launchd-definitions", DefinitionPresent: model.Pointer(true), FileName: model.Pointer("synthetic.calendar.plist"), ParseStatus: "parsed", LaunchdDeclaration: model.LaunchdDeclaration{Label: model.Pointer("synthetic.calendar"), StartCalendarInterval: &calendar, KeepAlive: &model.LaunchdKeepAlive{Kind: "conditional", Conditions: []string{"PathState"}}, Issues: []string{}}, ObservedAt: observed}
+	exitFailed := model.LaunchdDefinition{ID: identity.ID("synthetic-definition", "exit78"), SourceID: "launchd-definitions", DefinitionPresent: model.Pointer(true), FileName: model.Pointer("synthetic.exit78.plist"), ParseStatus: "parsed", LaunchdDeclaration: model.LaunchdDeclaration{Label: model.Pointer("synthetic.exit78"), Disabled: model.Pointer(false), StartInterval: model.Pointer(int64(600)), RunAtLoad: model.Pointer(true), Issues: []string{}}, ObservedAt: observed}
+	missingProgram := model.LaunchdDefinition{ID: identity.ID("synthetic-definition", "missing-program"), SourceID: "launchd-definitions", DefinitionPresent: model.Pointer(true), FileName: model.Pointer("synthetic.missing-program.plist"), ParseStatus: "parsed", LaunchdDeclaration: model.LaunchdDeclaration{Label: model.Pointer("synthetic.missing-program"), Disabled: model.Pointer(false), RunAtLoad: model.Pointer(true), Issues: []string{"definition-program-missing"}}, ObservedAt: observed}
+	missingPath := model.LaunchdDefinition{ID: identity.ID("synthetic-definition", "missing-path"), SourceID: "launchd-definitions", DefinitionPresent: model.Pointer(true), FileName: model.Pointer("synthetic.missing-path.plist"), ParseStatus: "parsed", LaunchdDeclaration: model.LaunchdDeclaration{Label: model.Pointer("synthetic.missing-path"), Disabled: model.Pointer(false), StartInterval: model.Pointer(int64(900)), Issues: []string{"definition-path-missing"}}, ObservedAt: observed}
 	if preset == "hostile" {
 		definition.Label = model.Pointer(name)
 	}
@@ -170,7 +177,7 @@ func FixtureSources(preset string, host model.Host, identity *model.Identity, at
 		{Availability: model.OK, Complete: true, ObservedAt: observed, Exposures: []model.Exposure{exposure}},
 		{Availability: model.OK, Complete: true, ObservedAt: observed, Projects: append([]model.Project{project}, derivedProjects(identity, observed)...)},
 		{Availability: model.OK, Complete: true, ObservedAt: observed, ObservationScopeID: model.Pointer(engineID), Containers: []model.Container{container, stopped}},
-		{Availability: model.OK, Complete: true, ObservedAt: observed, ObservationScopeID: model.Pointer(identity.ID("synthetic-definition-scope")), LaunchdDefinitions: []model.LaunchdDefinition{definition, timed}},
+		{Availability: model.OK, Complete: true, ObservedAt: observed, ObservationScopeID: model.Pointer(identity.ID("synthetic-definition-scope")), LaunchdDefinitions: []model.LaunchdDefinition{definition, timed, exitFailed, missingProgram, missingPath}},
 		{Availability: model.OK, Complete: true, ObservedAt: observed},
 		{Availability: model.OK, Complete: true, ObservedAt: observed},
 	}

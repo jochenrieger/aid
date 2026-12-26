@@ -163,12 +163,10 @@ export const SETUP_OPERATIONS = Object.freeze({
   addExplicitFolder: ["/api/v1/setup/folders/add", "setup", ["ifRevision", "rootId", "relativePath"]],
   removeExplicitFolder: ["/api/v1/setup/folders/remove", "setup", ["ifRevision", "rootId", "relativePath"]],
   registerCheckouts: ["/api/v1/setup/checkouts/register", "setup", ["ifRevision", "rootId", "candidateIds"]],
-  registerAllCheckouts: ["/api/v1/setup/checkouts/register-all", "setup", ["ifRevision"]],
   registerRecords: ["/api/v1/setup/checkouts/register-records", "setup", ["ifRevision", "rootId", "recordKeys"]],
   selectMain: ["/api/v1/setup/checkouts/main", "setup", ["ifRevision", "bindingId"]],
   saveOrganization: ["/api/v1/work/organization/save", "organization", ["ifRevision", "organization"]],
-  createNamespace: ["/api/v1/work/organization/namespaces/create", "organization", ["ifRevision", "label", "afterId"]],
-  migrateOrganization: ["/api/v1/work/organization/migrate", "organization", ["ifRevision", "namespaces", "bindingIds"]]
+  createNamespace: ["/api/v1/work/organization/namespaces/create", "organization", ["ifRevision", "label", "afterId"]]
 });
 export function validateOperationAnswer(operation, value) {
   if (operation === "listDirectory") return validateListing(value);
@@ -178,16 +176,13 @@ export function validateOperationAnswer(operation, value) {
     if (!(exact(value, ["canonicalPath", "verdict"]) && value.verdict === "ok" && string(value.canonicalPath)) && !(exact(value, ["canonicalPath", "verdict", "reason"]) && value.verdict === "refused" && nullable(value.canonicalPath, string) && string(value.reason))) refuse();
     return value;
   }
-  if (operation === "registerRecords" || operation === "registerCheckouts" || operation === "registerAllCheckouts") {
+  if (operation === "registerRecords" || operation === "registerCheckouts") {
     validateSetup(value, ["registered", "skipped"]);
     const key = operation === "registerCheckouts" ? "candidateId" : "recordKey";
     if (!Array.isArray(value.registered) || !unique(value.registered) || !value.registered.every(v => id(v, "bd") && value.setup?.bindings.some(b => b.bindingId === v)) || !Array.isArray(value.skipped) || !unique(value.skipped.map(s => s?.[key])) || !value.skipped.every(s => exact(s, [key, "reason"]) && (key === "candidateId" ? id(s[key], "cd") : string(s[key])) && ["record-absent", "record-ambiguous", "already-bound", "candidate-unknown", ...(key === "recordKey" ? ["outside-root"] : [])].includes(s.reason))) refuse();
   } else if (operation === "createNamespace") {
     validateOrganization(value, ["created"]);
     if (!id(value.created, "ns") || !value.organization?.namespaces.some(n => n.id === value.created)) refuse();
-  } else if (operation === "migrateOrganization") {
-    validateOrganization(value, ["created", "skipped"]);
-    if (!Array.isArray(value.created) || !value.created.every(n => exact(n, ["collection", "namespaceId"]) && ["customers", "internal", "personal", "friends"].includes(n.collection) && id(n.namespaceId, "ns")) || !Array.isArray(value.skipped) || !value.skipped.every(s => exact(s, ["bindingId", "reason"]) && id(s.bindingId, "bd") && ["unresolved", "collection-unmapped", "already-assigned"].includes(s.reason))) refuse();
   } else if (SETUP_OPERATIONS[operation]?.[1] === "setup") validateSetup(value);
   else validateOrganization(value);
   return value;
@@ -206,7 +201,6 @@ export function confirmsOperation(operation, body, value, candidates = []) {
   if (operation === "removeRoot") return !workspaceRoots(value.setup.workspace).some(r => r.rootId === body.rootId);
   if (operation === "addExplicitFolder") return (value.setup.workspace.explicitFolders ?? []).some(f => f.rootId === body.rootId && f.relativePath === body.relativePath);
   if (operation === "removeExplicitFolder") return !(value.setup.workspace.explicitFolders ?? []).some(f => f.rootId === body.rootId && f.relativePath === body.relativePath);
-  if (operation === "registerAllCheckouts") return unique(value.registered) && value.registered.every(v => value.setup.bindings.some(b => b.bindingId === v));
   if (operation === "stageExternal") return value.setup.provider.desired?.mode === "external" && value.setup.provider.desired.catalogueDirectory === body.catalogueDirectory;
   if (operation === "stageProvider") return value.setup.provider.desired?.mode === body.mode && (body.mode === "external" ? stagedDirectoryMatches(body.catalogueDirectory, value.setup.provider.desired.catalogueDirectory) : value.setup.provider.desired.catalogueDirectory === null)
     && (body.mode !== "bundled" || value.setup.provider.desired.rootId === value.setup.workspace.root?.rootId);
@@ -233,12 +227,9 @@ export function confirmsOperation(operation, body, value, candidates = []) {
     return Boolean(target && target.state === "resolved" && target.main === true
       && (target.projectId === null || !value.setup.bindings.some(b => b.bindingId !== target.bindingId && b.projectId === target.projectId && b.main === true)));
   }
-  if (operation === "migrateOrganization") return value.organization.legacyMigration === "completed" && value.created.length === body.namespaces.length
-    && value.created.every(n => body.namespaces.some(p => p.collection === n.collection && value.organization.namespaces.some(s => s.id === n.namespaceId && s.label === p.label)))
-    && value.skipped.every(s => body.bindingIds.includes(s.bindingId));
   return false;
 }
-const refusedCodes = new Set(["bad-request", "unexpected-host", "unexpected-origin", "origin-required", "method-not-allowed", "body-limit", "unsupported-media-type", "revision-limit", "root-refused", "confirmation-mismatch", "root-exists", "root-unknown", "root-changed", "root-limit", "root-overlap", "folder-exists", "folder-unknown", "folder-limit", "binding-limit", "title-invalid", "provider-invalid", "root-required", "catalogue-refused", "organization-invalid", "label-invalid", "label-duplicate", "namespace-limit", "assignment-limit", "binding-unknown", "binding-retired", "binding-not-retired", "binding-referenced", "already-bound", "record-absent", "namespace-unknown", "migration-unavailable", "candidate-unknown", "cursor-unknown", "path-invalid", "candidate-refused"]);
+const refusedCodes = new Set(["bad-request", "unexpected-host", "unexpected-origin", "origin-required", "method-not-allowed", "body-limit", "unsupported-media-type", "revision-limit", "root-refused", "confirmation-mismatch", "root-exists", "root-unknown", "root-changed", "root-limit", "root-overlap", "folder-exists", "folder-unknown", "folder-limit", "binding-limit", "title-invalid", "provider-invalid", "root-required", "catalogue-refused", "organization-invalid", "label-invalid", "label-duplicate", "namespace-limit", "assignment-limit", "binding-unknown", "binding-retired", "binding-not-retired", "binding-referenced", "already-bound", "record-absent", "namespace-unknown", "candidate-unknown", "cursor-unknown", "path-invalid", "candidate-refused"]);
 export function setupOutcome(status, code) {
   if (status === 409 && code === "revision-conflict") return "conflict";
   if (status === 503 && ["setup-unavailable", "setup-write-failed", "work-organization-unavailable", "work-organization-write-failed"].includes(code)) return "failed";
@@ -256,7 +247,7 @@ export const bindingWords = {
 };
 const SKIPS = {
   "record-absent": "not in the project list", "record-ambiguous": "listed more than once", "already-bound": "already added", "candidate-unknown": "selection out of date",
-  "outside-root": "outside the workspace folder", unresolved: "not matched to a folder", "collection-unmapped": "collection not selected", "already-assigned": "already in a group"
+  "outside-root": "outside the workspace folder"
 };
 const OMISSIONS = { symlink: "symbolic links", "not-directory": "files", "not-owned": "folders of other accounts", "mount-point": "other volumes", unreadable: "unreadable folders", missing: "folders that are gone" };
 const counted = (counts, words) => Object.entries(counts).map(([code, count]) => `${count} ${said(words, code)}`).join(", ");

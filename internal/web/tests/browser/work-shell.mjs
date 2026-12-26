@@ -254,7 +254,7 @@ export const mountWork = (root, client, options = {}) => mount(root, client, { .
     else same([actualRuntimeResponse.status,actualRuntime],[503,{error:"runtime-unavailable"}],"the actual fixture backend can refuse runtime proof without a browser-manufactured substitute");
     same((await fetch(`${base}/api/v1/setup/runtime`)).status,401,"the actual runtime route refuses an unauthenticated read");
     // Production headers on the shell and the new assets.
-    for (const path of ["/", "/directory.js", "/directory.css", "/work.css", "/work-view.js", "/work-model.js", "/work-store.js", "/work-preferences.js", "/work-covers.js", "/work-thumbnails.js", "/work-local.js", "/setup-model.js", "/setup-view.js", "/work-organization.js"]) {
+    for (const path of ["/", "/directory.js", "/directory.css", "/work.css", "/work-view.js", "/work-model.js", "/work-store.js", "/work-preferences.js", "/work-covers.js", "/work-thumbnails.js", "/work-local.js", "/setup-model.js", "/setup-view.js", "/setup-groups.js", "/work-organization.js"]) {
       const response = await fetch(base + path);
       same([response.status, response.headers.get("content-security-policy")], [200, CSP], `production CSP on ${path}`);
     }
@@ -2090,7 +2090,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const candidate = (n, display, record = null, markers = []) => ({candidateId:iid("cd",n),display,record,markers});
       const folders = [candidate(1,"one",{recordKey:records[0].record_key,projectId:"same"},["git","project-yml"]),candidate(2,"missing"),candidate(3,"nested",null,["git"]),candidate(4,"incomplete",{recordKey:"project:incomplete",projectId:null},["git"])];
       let expireCursor=false, expireCandidate=false, delayedFolder=null, delayedResolve=null, delayedValidation=null;
-      let unavailableStore = null;
+      let unavailableStore = null, delayedSettings = null;
       await context.route(url=>url.pathname==="/api/v1/work/refresh",route=>route.fulfill(json({error:"refresh-unavailable"},503)));
       // The whole U4 setup API below is authored synthetic state, including this
       // legacy external selection. Actual backend runtime/Work/control proofs
@@ -2107,6 +2107,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
           const envelope = path === "/api/v1/setup" ? { ...s, setup: null } : { ...o, organization: null, bindings: [] };
           return route.fulfill(json({ ...envelope, available: false, reason: "unreadable", revision: 0 }));
         }
+        if (path === "/api/v1/setup" && delayedSettings) await delayedSettings;
         if(request.method()==="GET")return route.fulfill(json(path==="/api/v1/setup"?s:o));
         const b=request.postDataJSON();posts.push({path,body:b});
         if (path.endsWith("/root/validate")) {
@@ -2159,10 +2160,6 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         else if(path.endsWith("/namespaces/create")){
           const created=iid("ns",serial++);o.organization.namespaces.push({id:created,label:b.label});return route.fulfill(json({...o,created}));
         }
-        else if(path.endsWith("/migrate")){
-          const created=[];for(const preset of b.namespaces){const namespaceId=iid("ns",serial++);o.organization.namespaces.push({id:namespaceId,label:preset.label});created.push({collection:preset.collection,namespaceId});}
-          o.organization.legacyMigration="completed";return route.fulfill(json({...o,created,skipped:b.bindingIds.map(bindingId=>({bindingId,reason:"collection-unmapped"}))}));
-        }
         else if(path.endsWith("/save"))o.organization=b.organization;
         return route.fulfill(json(target));
       });
@@ -2172,6 +2169,12 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         await setupButton("Settings").click();
         await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Setup walkthrough" }).click();
       };
+      // Before setup is ready the details say what the edit needs.
+      const editButton = setupButton("Edit group / name"), needed = page.getByText(/choose a workspace folder and confirm the source of the project list before you change the group, name or main folder/);
+      await page.locator(".dir-title:visible").first().click();
+      same([await editButton.isDisabled(), await needed.count(), await page.getByText(/before you change the main folder/).count()], [true, 1, 0], "one sentence says what a group, name or main folder needs");
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the explanation fits the window");
+      await page.getByRole("button", { name: "Close details" }).click();
       for (const [path, message] of [["/api/v1/setup", "The workspace settings are not available"], ["/api/v1/work/organization", "The groups and names are not available"]]) {
         unavailableStore = path;
         await openWalkthrough();
@@ -2249,10 +2252,12 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       s.setup.provider.state="in-sync";s.revision++;
       await login(page);await page.getByRole("button",{name:"Work settings",exact:true}).click();
       await page.getByRole("heading",{name:"Groups",exact:true}).waitFor();
-      same(await page.locator(".setup-suggestion > input[type=checkbox]:checked").count(),0,"all starter suggestions are unchecked");
-      await page.getByRole("button",{name:"Skip",exact:true}).click();
-      await page.getByRole("heading",{name:"Projects",exact:true}).waitFor();
-      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
+      await setupButton("Continue to projects").click();
+      const folderPosts=()=>posts.filter(p=>p.path.includes("/directory/"));
+      await setupButton("Browse workspace").waitFor();
+      same(folderPosts().length,0,"entering Projects never starts folder discovery");
+      const editFolder = async () => { await setupButton("Browse workspace").click(); await page.getByLabel("Select folder one",{exact:true}).check(); await setupButton("Edit group and name of one").click(); };
+      await editFolder();
       check(await page.evaluate(()=>document.querySelector('.setup-dialog').contains(document.activeElement)),"personal choices dialog receives keyboard focus");
       await page.keyboard.press('Shift+Tab');
       check(await page.evaluate(()=>document.querySelector('.setup-dialog').contains(document.activeElement)),"native dialog contains keyboard focus");
@@ -2264,9 +2269,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       same(o.organization.assignments[0].displayName,"Personal alias","explicit assignment retry preserves alias draft");
       // U6: chooser is explicit, bounded and leaves absent records pending.
-      const folderPosts=()=>posts.filter(p=>p.path.includes("/directory/"));
-      same(folderPosts().length,0,"entering Projects never starts folder discovery");
-      await page.getByRole("button",{name:"Browse workspace",exact:true}).click();
+      await setupButton("Deselect one").click();
       await page.getByText(/This list is incomplete/).waitFor();
       check(await page.getByText(/has more than 4,096 entries/).count()===1,"truncation remains visible");
       check(await page.getByText(/Not listed: 1 unreadable folders, 2 symbolic links/).count()===1,"closed omission counts remain visible");
@@ -2381,8 +2384,9 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
         await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
         same(await page.getByText(/This source is in use and matches your workspace folder/).count(),label==="confirmed explicit"?1:0,`${label}: confirmation copy follows current explicit proof`);
         if(label==="legacy")check(await page.getByText(/The project list from another program is in use/).count()===1,"valid legacy proof is described separately from explicit registration");
-        await page.getByRole("button",{name:"Projects",exact:true}).click();
-        same(await page.getByRole("button",{name:"Add selected projects",exact:true}).isDisabled(),!available,`${label}: checkout action follows current proof`);
+        same(await page.getByText("aid setup --apply",{exact:true}).count(),available?0:1,`${label}: only a source that is not in use asks for the Terminal step`);
+        await page.getByRole("button",{name:"Groups",exact:true}).click();
+        same([await page.locator(".setup-projects").count(),await setupButton("Go to Source").count()],available?[1,0]:[0,1],`${label}: moving projects follows current proof`);
         await page.getByRole("button",{name:"Source",exact:true}).click();
       }
       // Slice 2: cag-project/2 authoring form is removed from core UI; Projects offers
@@ -2392,9 +2396,14 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Projects",exact:true}).click();
       await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
       await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
-      same(await page.getByRole("button",{name:"Search folders",exact:true}).count(),1,"recursive folder search is available in Projects");
-      same(await page.getByRole("button",{name:"Add all projects",exact:true}).count(),1,"one-click register-all is available in Projects");
-
+      const folderActions = async () => [await setupButton("Search folders").count(), await setupButton("Remove included notes").count()];
+      const reloadSettings = async () => { await setupButton("Reload settings").click(); await page.waitForFunction(() => !document.querySelector(".setup-body").textContent.includes("Reading settings and checking")); };
+      same(await folderActions(), [0, 0], "an external project list offers no folders without Git");
+      s.setup.workspace.explicitFolders = [{ rootId: s.setup.workspace.root.rootId, relativePath: "notes", path: "/synthetic/projects/notes" }];
+      await reloadSettings();
+      same(await folderActions(), [0, 1], "folders included earlier can still be removed");
+      delete s.setup.workspace.explicitFolders;
+      await reloadSettings();
       await page.getByRole("button",{name:"Projects",exact:true}).click();
       await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
       await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
@@ -2419,6 +2428,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Projects",exact:true}).click();
       await page.getByLabel("Path inside the workspace folder",{exact:true}).fill("missing");
       await page.getByRole("button",{name:"Select this folder",exact:true}).click();await page.getByText(/Folder selected\. Choose Add selected folders/).waitFor();
+      same(await folderActions(), [1, 0], "folder search is offered without an external list");
       check(await page.getByRole("button",{name:"Add selected folders",exact:true}).isDisabled(),"none can select an exact folder but cannot fabricate bindings");
       s.setup.provider.applied=appliedBefore;s.setup.provider.desired=desiredBefore;s.setup.provider.state="in-sync";s.revision++;runtimeAnswer=legacyRuntime();
       const reloadBtn = page.getByRole("button",{name:"Reload settings",exact:true});
@@ -2447,13 +2457,20 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       const space=o.organization.namespaces[0].id;
       await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
+      await editFolder();
       await page.getByLabel("Group",{exact:true}).selectOption(space);
       await page.locator(".setup-dialog button[type=submit]").click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       await page.getByRole("button",{name:"Pause setup",exact:true}).click();
       await workTab(page,"Projects");
       same(await names(page),["same"],"same-ID copies stay one neutral project until main is chosen");
+      let releaseSettings;
+      delayedSettings = new Promise(resolve => { releaseSettings = resolve; });
+      await setupButton("Reload").click();
       await page.locator('#work-view .dir-title').click();
+      check(await editButton.isDisabled(), "the edit waits while the settings are read");
+      releaseSettings(); delayedSettings = null;
+      await page.locator("dialog.dir-dialog[open]").getByText("Choose the main folder below before you change the group or name.", { exact: true }).waitFor();
+      same(await needed.count(), 0, "an open details dialog follows the finished settings read");
       await page.getByLabel("Main project folder",{exact:true}).selectOption("project:same@one");
       failMainOnce=true;
       await page.getByRole("button",{name:"Use as main folder",exact:true}).click();
@@ -2488,8 +2505,8 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const replacementB=addSpace("Replacement B"), replacementC=addSpace("Replacement C");
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
       await page.getByRole("button",{name:"Delete Replacement C",exact:true}).waitFor();
-      await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
+      const editRow = page.getByRole("button",{name:/^Edit group and name of/});
+      await editRow.click();
       await page.getByLabel("Personal name",{exact:true}).fill("Alias draft after conflict");
       await page.getByLabel("Group",{exact:true}).selectOption(replacementB);
       const beforeProjectConflict=posts.length, projectRevision=o.revision;
@@ -2514,7 +2531,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const refreshSpace=addSpace("Refresh choice");
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
       await page.waitForFunction(()=>!document.querySelector('.setup-body').textContent.includes('Reading settings and checking'));
-      await page.getByRole("button",{name:"Edit group and name of Declared one",exact:true}).click();
+      await editRow.click();
       await page.getByLabel("Personal name",{exact:true}).fill("Alias draft after refresh");
       await page.getByLabel("Group",{exact:true}).selectOption(refreshSpace);
       dropSpace(refreshSpace);o.revision++;
@@ -2536,7 +2553,7 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await page.getByRole("button",{name:"Delete Agency customer",exact:true}).click();
       check(await page.locator('.setup-dialog').textContent().then(t=>t.includes('1 project will move')),"deletion shows exact assignment count");
       await page.keyboard.press('Escape');
-      same(await page.evaluate(()=>document.activeElement.textContent),"Delete Agency customer","native dialog cancellation restores focus");
+      same(await page.evaluate(()=>document.activeElement.getAttribute("aria-label")),"Delete Agency customer","native dialog cancellation restores focus");
       await page.getByRole("button",{name:"Delete Agency customer",exact:true}).click();
       await page.getByLabel("Move its projects to",{exact:true}).selectOption(deleteB);
       await page.getByLabel("Delete this group and move",{exact:false}).check();
@@ -2559,18 +2576,6 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       const deleteRetryRevision=o.revision;
       await page.locator('.setup-dialog button[type=submit]').click();await page.waitForFunction(()=>!document.querySelector('.setup-dialog').open);
       same(posts.at(-1).body,{ifRevision:deleteRetryRevision,organization:{namespaces:[],assignments:[{bindingId:s.setup.bindings[0].bindingId,namespaceId:null,displayName:"Alias draft after refresh"}],legacyMigration:"available"}},"explicit delete Unassigned retry atomically reassigns with fresh revision and retains alias");
-      await page.getByRole("button",{name:"Projects",exact:true}).click();
-      await page.getByLabel("Select Declared one (/synthetic/projects/one)",{exact:true}).check();
-      await page.getByText("Optional: create groups from older collections",{exact:true}).click();
-      await page.getByLabel("Create a group from customers",{exact:true}).check();
-      await page.getByRole("button",{name:"Preview",exact:true}).click();
-      check(await page.locator('.setup-migration').textContent().then(t=>t.includes('are skipped.')),"migration discloses skips before confirmation");
-      check(await page.getByRole("button",{name:"Do not offer this again",exact:true}).isVisible(),"previewing legacy migration keeps the Skip button");
-      await page.getByRole("button",{name:"Preview",exact:true}).click();
-      check(await page.getByRole("button",{name:"Do not offer this again",exact:true}).isVisible() && await page.locator('.setup-migration .setup-migration-preview').count() === 1,"re-previewing legacy migration replaces only the preview box and keeps the Skip button");
-      await page.getByRole("button",{name:"Create these groups",exact:true}).click();
-      await page.waitForFunction(()=>document.querySelector('.setup-body').textContent.includes(' created; '));
-      same(o.organization.legacyMigration,"completed","migration is explicit and one-time");
       s.setup.bindings[0].state="unresolved";s.setup.bindings[0].reason="identity-changed";
       await page.getByRole("button",{name:"Reload settings",exact:true}).click();
       await page.getByRole("heading",{name:"Saved projects that need attention",exact:true}).waitFor();
@@ -2591,6 +2596,146 @@ Synthetic details state: ${JSON.stringify(await detail.evaluate(() => ({ receipt
       await context.close();
     }
 
+  });
+
+  await feature("Group management", async () => {
+    // Synthetic projects from another program's list, over typed setup answers. No real workspace is read.
+    const iid = (prefix, n = 0) => { const bytes = Buffer.alloc(16); bytes.writeUInt32BE(n); return `${prefix}_${bytes.toString("base64url")}`; };
+    const project = (n, collection, folder = `site-${n}`) => ({ id: `site-${n}`, record_key: `project:site-${n}@${folder}`, kind: "project", name: `Site ${String(n).padStart(2, "0")}`, repository: `/synthetic/projects/${folder}`, collection });
+    for (const viewport of [DESKTOP, { width: 390, height: 844 }]) {
+      await seed(prefs([], "compact", "projects"));
+      const context = await session({ viewport }), posts = [];
+      // Sites 1 to 12 are customers, 13 to 16 internal. Site 12 is gone, and site 16 has two folders without a main one.
+      const records = [...Array.from({ length: 16 }, (_, i) => project(i + 1, i < 12 ? "customers" : "internal")), project(16, "internal", "site-16-next")];
+      const root = { rootId: iid("rt"), path: "/synthetic/projects", identity: "matched" };
+      const s = { schema: "aid.setup/1", available: true, persistent: true, reason: null, revision: 0, setup: { workspace: { title: null, root: null }, provider: { desired: null, applied: { mode: "external", catalogueDirectory: "/synthetic/catalogue", workspaceRoot: null }, state: "none-staged" }, bindings: [], progress: { lastStep: "workspace" } } };
+      const o = { schema: "aid.work-organization/1", available: true, persistent: true, reason: null, revision: 0, organization: { namespaces: [], assignments: [], legacyMigration: "available" }, bindings: [] };
+      let serial = 1, other = null, failSave = "", added = null, unusable = false;
+      await context.route(url => url.pathname === "/api/v1/work", route => route.fulfill(json({ schema: "aid.work/v1", sourceContext: fixtureContext, status: "ok", reason: null, connection: { state: "connected", message: "" }, directory: { schema: "cag-directory/1", metadata_at: "2026-10-15T12:00:00Z", generated_at: "2026-10-15T12:00:00Z", projects: records } })));
+      await context.route(url => url.pathname.startsWith("/api/v1/setup") || url.pathname.startsWith("/api/v1/work/organization"), route => {
+        const request = route.request(), path = new URL(request.url()).pathname, target = path.startsWith("/api/v1/work/") ? o : s;
+        const proof = () => { o.bindings = s.setup.bindings.map(({ bindingId, recordKey, projectId, state }) => ({ bindingId, recordKey, projectId, state })); };
+        proof();
+        if (path === "/api/v1/setup/runtime") return route.fulfill(json({ schema: "aid.setup-runtime/1", mode: "external", producerId: null, registrationDigest: null, catalogueContext: fixtureContext, registrationConfirmed: false, workerOwned: false }));
+        if (request.method() === "GET") return route.fulfill(json(target === o && unusable ? { ...o, available: false, reason: "unreadable", revision: 0, organization: null, bindings: [] } : target));
+        const body = request.postDataJSON(); posts.push({ path: path.split("/").at(-1), body });
+        if (path.endsWith("/save") && other) { other(); other = null; o.revision++; }
+        if (body.ifRevision !== target.revision) return route.fulfill(json({ error: "revision-conflict" }, 409));
+        if (path.endsWith("/save") && failSave) { const error = failSave; failSave = ""; return route.fulfill(json({ error }, 503)); }
+        target.revision++;
+        if (path.endsWith("/create")) { const created = iid("ns", serial++); o.organization.namespaces.push({ id: created, label: body.label }); return route.fulfill(json({ ...o, created })); }
+        if (path.endsWith("/save")) { o.organization = body.organization; return route.fulfill(json(o)); }
+        assert.ok(path.endsWith("/register-records"), path);
+        const registered = [], skipped = [];
+        for (const key of body.recordKeys) {
+          const row = records.find(r => r.record_key === key), bindingId = iid("bd", serial++);
+          if (key.includes("@site-12")) { skipped.push({ recordKey: key, reason: "outside-root" }); continue; }
+          s.setup.bindings.push({ bindingId, recordKey: key, projectId: row.id, path: row.repository, state: "resolved", reason: null }); registered.push(bindingId);
+        }
+        proof(); added?.(); added = null;
+        return route.fulfill(json({ ...s, registered, skipped }));
+      });
+      const page = await tab(context); await login(page);
+      const button = name => page.getByRole("button", { name, exact: true }), field = name => page.getByLabel(name, { exact: true });
+      const shown = () => page.evaluate(() => [...document.querySelectorAll("li.setup-project")].filter(n => !n.hidden).length);
+      const ticks = () => page.evaluate(() => document.querySelectorAll("li.setup-project input:checked").length);
+      const moved = text => page.locator(".setup-move-status").getByText(text).waitFor();
+      const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      const manage = async () => { await workTab(page, "Projects"); await page.locator(".dir-filter-button").click(); await page.getByRole("option", { name: "Manage groups", exact: true }).click(); await page.getByRole("heading", { name: "Groups", exact: true }).waitFor(); };
+
+      // Nothing is set up: one sentence and one button, and groups can be created already.
+      await manage();
+      same([await page.getByText("To put projects into groups, choose your workspace folder first.", { exact: true }).count(), await page.locator(".setup-projects").count()], [1, 0], "a missing workspace folder is named instead of a page of disabled controls");
+      await button("Create group").click(); await page.locator(".setup-dialog").getByLabel("Group name", { exact: true }).fill("Archive"); await page.keyboard.press("Enter");
+      await button("Rename Archive").waitFor();
+      s.setup.workspace.root = root;
+      await button("Reload settings").click(); await button("Go to Source").click();
+      await page.getByRole("heading", { name: "Source", exact: true }).waitFor();
+      s.setup.provider = { ...s.setup.provider, desired: { producerId: iid("pr"), mode: "external", catalogueDirectory: "/synthetic/catalogue", rootId: null }, state: "in-sync" };
+      await button("Check again").click(); await page.getByText(/is in use and matches your workspace folder/).waitFor();
+      await button("Continue to groups").click(); await page.locator(".setup-projects").waitFor();
+      same(await shown(), 16, "every project is one row, also one with two folders");
+
+      // Filter by collection, select all, move to a new group: one click saves it all.
+      await field("Collection").selectOption("customers");
+      same(await shown(), 12, "the collection narrows the list");
+      await button("Select all shown").click();
+      await field("Collection").selectOption("internal");
+      check((await page.locator(".setup-pick").first().textContent()).startsWith("12 selected, 12 not shown"), "ticks survive a filter and the hidden ones are counted");
+      await button("Show selected").click();
+      same(await shown(), 0, "selected rows still follow the collection filter");
+      await field("Collection").selectOption(""); same(await shown(), 12, "the selection can be shown on its own");
+      await field("Move to").selectOption({ label: "New group…" }); await field("New group name").fill("Studio clients");
+      posts.length = 0;
+      await button("Move 12 projects").focus(); await page.keyboard.press("Enter");
+      await moved("11 projects moved to Studio clients. 1 not moved.");
+      same(posts.map(p => p.path), ["create", "register-records", "save"], "a new group, unknown folders and all choices are three writes, each sent once");
+      same([posts[2].body.organization.assignments.length, o.organization.legacyMigration], [11, "available"], "the whole move is one save and keeps the stored migration state");
+      check(/AID cannot open the folder.*Site 12/.test(await page.locator(".setup-projects > .setup-notice").textContent()), "each project that did not move is named with its reason");
+      same([await ticks(), await page.evaluate(() => document.activeElement.textContent)], [0, "Move"], "a finished move clears the ticks and keeps the keyboard focus");
+      check(await fits(), `the list fits ${viewport.width}px`);
+      const studio = o.organization.namespaces.at(-1).id;
+
+      // A project without a main folder moves, and both the row and the result say what Work shows.
+      await field("Find a project").fill("site-16"); same(await shown(), 1, "search finds a folder");
+      await field("Select Site 16 (/synthetic/projects/site-16, /synthetic/projects/site-16-next)").check();
+      await field("Move to").selectOption(studio); await button("Move 1 project").click(); await moved("1 project moved to Studio clients.");
+      check(/under Unassigned until you choose a main folder.*Site 16/.test(await page.locator(".setup-projects > .setup-notice").textContent()) && await page.getByText(/No main folder yet/).count() === 1, "the missing main folder is explained in the row and in the result");
+      await button("Choose main folder of Site 16").click();
+      await field("Main project folder").waitFor();
+      same([await button("Edit group / name").isDisabled(), await page.getByText("Choose the main folder below before you change the group or name.", { exact: true }).count()], [true, 1], "the group and name wait for the main folder, and one sentence says so");
+      await button("Close details").click();
+
+      // Work filters by the new group; a group's row opens its projects.
+      await page.locator(".dir-filter-button").click(); await page.getByRole("option", { name: /^Studio clients/ }).click();
+      same((await names(page)).length, 11, "Work shows the group");
+      await manage();
+      await page.getByRole("button", { name: "Show projects in Studio clients: 12", exact: true }).click();
+      same([await shown(), await field("In group").inputValue(), await page.evaluate(() => document.activeElement.textContent)], [12, studio, "Projects"], "one click shows the projects of a group");
+
+      // Another browser saves first: ticks and target stay, nothing is half saved, and the second try works.
+      await button("Select all shown").click(); await field("Move to").selectOption({ label: "Unassigned" });
+      const before = structuredClone(o.organization.assignments); other = () => { o.organization.namespaces[0].label = "Archive 2026"; };
+      await button("Move 12 projects").click(); await moved(/Another change was saved first.*No project was moved/);
+      same([await ticks(), await field("Move to").inputValue(), o.organization.assignments], [12, "unassigned", before], "a conflict keeps the ticks and the target and saves nothing");
+      await button("Move 12 projects").click(); await moved("12 projects moved to Unassigned.");
+      same([o.organization.assignments, o.organization.namespaces[0].label], [[], "Archive 2026"], "the second try moves them back and keeps the other browser's change");
+
+      // Folders are saved before their group. A group save that fails says so, and a removed target must be chosen again.
+      await field("In group").selectOption(""); await field("Find a project").fill("Site 13"); await button("Select all shown").click(); await field("Move to").selectOption(studio);
+      const words = () => page.locator(".setup-move-status").textContent(), added13 = "1 project folder was added to AID";
+      // Takes the folder out again, as if it had never been added.
+      const forget = async () => { s.setup.bindings.pop(); s.revision++; await button("Reload settings").click(); await page.waitForFunction(() => !document.querySelector(".setup-body").textContent.includes("Reading settings and checking")); };
+      posts.length = 0; unusable = false; added = () => { unusable = true; };
+      await button("Move 1 project").click(); await page.locator(".setup-body > .setup-notice").getByText(`${added13}, but no project was moved.`, { exact: true }).waitFor();
+      same([posts.map(p => p.path), await page.locator(".setup-projects").count()], [["register-records"], 0], "unusable groups stop the move after the folders, and the page still says what was saved");
+      unusable = false; await forget();
+      same([await ticks(), await field("Move to").inputValue()], [1, studio], "the tick and the target are there again with the groups");
+      const spaces = structuredClone(o.organization.namespaces);
+      posts.length = 0; added = () => { o.organization.namespaces = spaces.filter(n => n.id !== studio); o.revision++; };
+      await button("Move 1 project").click(); await moved(/The group you chose no longer exists/);
+      same([await words(), posts.map(p => p.path), await ticks(), await field("Move to").inputValue()], [`${added13}, but no project was moved. The group you chose no longer exists. Choose another one. Your selection is kept.`, ["register-records"], 1, ""], "a group removed between the two steps stops the move before its save");
+      o.organization.namespaces = spaces; o.revision++; await forget(); await field("Move to").selectOption(studio);
+      failSave = "work-organization-write-uncertain"; await button("Move 1 project").click(); await moved(/may have been saved/);
+      same(await words(), `AID did not confirm the change. It may have been saved. Check the current settings before you try again. ${added13}.`, "an unconfirmed group save never claims that nothing moved");
+      await forget();
+      failSave = "work-organization-write-failed"; await button("Move 1 project").click(); await moved(/no project was moved/);
+      same(await words(), `${added13}, but no project was moved.`, "a failed group save never claims that nothing was changed");
+      same([await ticks(), o.organization.assignments.length], [1, 0], "a half finished move is disclosed and keeps the tick");
+      other = () => { o.organization.namespaces = o.organization.namespaces.filter(n => n.id !== studio); };
+      await button("Move 1 project").click(); await moved(/The group you chose no longer exists/);
+      same([await ticks(), await field("Move to").inputValue()], [1, ""], "a group removed elsewhere is never replaced silently");
+      await button("Pause setup").click();
+
+      // The details can name a new group as well.
+      await workTab(page, "Projects"); await page.locator(".dir-title", { hasText: "Site 14" }).click();
+      await button("Edit group / name").click();
+      await page.locator(".setup-dialog").getByLabel("Group", { exact: true }).selectOption({ label: "New group…" }); await page.locator(".setup-dialog").getByLabel("New group name", { exact: true }).fill("Lab");
+      await page.locator(".setup-dialog button[type=submit]").click(); await page.waitForFunction(() => !document.querySelector(".setup-dialog").open);
+      const lab = o.organization.namespaces.find(n => n.label === "Lab").id, site14 = s.setup.bindings.find(b => b.projectId === "site-14").bindingId;
+      same(o.organization.assignments, [{ bindingId: site14, namespaceId: lab, displayName: null }], "the project is in the group that was just named");
+      await context.close();
+    }
   });
 
   await feature("Bundled catalogue refresh", async () => {

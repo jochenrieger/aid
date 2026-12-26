@@ -1071,21 +1071,30 @@ func (o *Operator) verifyPayloadMetadataAccess(ctx context.Context, view release
 
 func parsePayloadCapabilities(r Result, name, revision string) (Capabilities, error) {
 	var caps Capabilities
-	if !success(r) || r.Stderr != "" || strictJSON([]byte(r.Stdout), &caps) != nil || caps.Schema != "aid.capabilities/1" || caps.Binary != name || caps.Revision == nil || *caps.Revision != revision || !caps.OptionalTailscale || len(caps.DefinitionVersions) == 0 || len(caps.DefinitionVersions) > 3 || len(caps.CatalogueModes) == 0 || len(caps.CatalogueModes) > 3 {
+	if !success(r) || r.Stderr != "" || strictJSON([]byte(r.Stdout), &caps) != nil || caps.Schema != "aid.capabilities/1" || caps.Binary != name || caps.Revision == nil || *caps.Revision != revision || !caps.OptionalTailscale || !validCapabilities(caps) {
 		return caps, refusal("invalid release capability response")
 	}
-	for i, v := range caps.DefinitionVersions {
-		if v < 1 || v > 3 || slices.Contains(caps.DefinitionVersions[:i], v) {
-			return caps, refusal("invalid definition capabilities")
-		}
-	}
-	for i, v := range caps.CatalogueModes {
-		if (v != "none" && v != "external" && v != "bundled") || slices.Contains(caps.CatalogueModes[:i], v) {
-			return caps, refusal("invalid catalogue capabilities")
-		}
-	}
-	if slices.Contains(caps.DefinitionVersions, 3) && (!slices.Equal(caps.DefinitionVersions, []int{1, 2, 3}) || !slices.Equal(caps.CatalogueModes, []string{"none", "external", "bundled"})) {
-		return caps, refusal("incomplete version 3 capability promise")
-	}
 	return caps, nil
+}
+
+func selectedVersions(versions []int, modes []string) bool {
+	return (slices.Equal(versions, []int{1, 2, 3}) || slices.Equal(versions, []int{1, 2, 3, 4})) &&
+		slices.Equal(modes, []string{"none", "external", "bundled"})
+}
+
+func validCapabilities(c Capabilities) bool {
+	if slices.Contains(c.DefinitionVersions, 3) || slices.Contains(c.DefinitionVersions, 4) {
+		return selectedVersions(c.DefinitionVersions, c.CatalogueModes)
+	}
+	for i, v := range c.DefinitionVersions {
+		if v < 1 || v > 2 || slices.Contains(c.DefinitionVersions[:i], v) {
+			return false
+		}
+	}
+	for i, v := range c.CatalogueModes {
+		if (v != "none" && v != "external" && v != "bundled") || slices.Contains(c.CatalogueModes[:i], v) {
+			return false
+		}
+	}
+	return len(c.DefinitionVersions) != 0 && len(c.CatalogueModes) != 0
 }

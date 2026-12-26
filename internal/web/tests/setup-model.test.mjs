@@ -56,9 +56,6 @@ test("operation extras use exact API shapes and confirm only the requested resul
   const created = {...value,created:ID("ns")}; assert.equal(validateOperationAnswer("createNamespace",created),created);
   assert.equal(confirmsOperation("createNamespace",{ifRevision:0,label:"Work",afterId:null},created),true);
   assert.equal(confirmsOperation("createNamespace",{ifRevision:0,label:"Other",afterId:null},created),false);
-  const migrated = { ...value, organization: { ...value.organization, legacyMigration: "completed" }, created: [{ collection: "customers", namespaceId: ID("ns") }], skipped: [{bindingId:ID("bd"),reason:"unresolved"}] };
-  assert.equal(validateOperationAnswer("migrateOrganization",migrated),migrated);
-  const wrong = structuredClone(migrated); wrong.created[0] = { collection: "customers", id: ID("ns") }; assert.throws(()=>validateOperationAnswer("migrateOrganization",wrong));
   assert.equal(confirmsOperation("saveOrganization",{ifRevision:0,organization:value.organization},value),true);
   assert.equal(confirmsOperation("saveOrganization",{ifRevision:0,organization:organization().organization},value),false);
   assert.equal(setupOutcome(409,"revision-conflict"),"conflict"); assert.equal(setupOutcome(503,"setup-write-uncertain"),"unknown"); assert.equal(setupOutcome(422,"revision-conflict"),"unknown"); assert.equal(setupOutcome(503,"work-organization-write-failed"),"failed");
@@ -196,12 +193,10 @@ test("every SETUP_OPERATIONS key is handled by confirmsOperation and every setup
     addExplicitFolder: [{ ifRevision: 0, rootId, relativePath: "notes" }, s],
     removeExplicitFolder: [{ ifRevision: 0, rootId, relativePath: "notes" }, sRemovedFolder],
     registerCheckouts: [{ ifRevision: 0, rootId, candidateIds: [candId] }, { ...s, registered: [bindId], skipped: [] }, [candidate]],
-    registerAllCheckouts: [{ ifRevision: 0 }, { ...s, registered: [bindId], skipped: [] }],
     registerRecords: [{ ifRevision: 0, rootId, recordKeys: ["project:a@one"] }, { ...s, registered: [bindId], skipped: [] }],
     selectMain: [{ ifRevision: 0, bindingId: bindId }, s],
     saveOrganization: [{ ifRevision: 0, organization: o.organization }, o],
-    createNamespace: [{ ifRevision: 0, label: "Work", afterId: null }, { ...o, created: nsId }],
-    migrateOrganization: [{ ifRevision: 0, namespaces: [{ collection: "customers", label: "Work" }], bindingIds: [bindId] }, { ...o, created: [{ collection: "customers", namespaceId: nsId }], skipped: [] }]
+    createNamespace: [{ ifRevision: 0, label: "Work", afterId: null }, { ...o, created: nsId }]
   };
   assert.deepEqual(Object.keys(cases).sort(), Object.keys(SETUP_OPERATIONS).sort(), "every SETUP_OPERATIONS key must have a confirmation case");
   for (const [op, [body, answer, cands]] of Object.entries(cases)) {

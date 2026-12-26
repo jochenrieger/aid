@@ -35,9 +35,6 @@ const (
 // Migrations is the closed set of legacy migration states.
 var Migrations = []string{MigrationAvailable, MigrationCompleted, MigrationDismissed, MigrationNotApplicable}
 
-// Collections are the legacy catalogue collections a migration maps.
-var Collections = []string{"customers", "internal", "personal", "friends"}
-
 // Namespace is one flat, private group. Its ID is stable across renaming.
 type Namespace struct {
 	ID    string `json:"id"`
@@ -79,8 +76,8 @@ func (o Organization) clone() Organization {
 }
 
 // Empty is an organization without namespaces or assignments.
-func Empty(migration string) Organization {
-	return Organization{Namespaces: []Namespace{}, Assignments: []Assignment{}, LegacyMigration: migration}
+func Empty() Organization {
+	return Organization{Namespaces: []Namespace{}, Assignments: []Assignment{}, LegacyMigration: MigrationNotApplicable}
 }
 
 func list(raw json.RawMessage) ([]json.RawMessage, bool) {
@@ -146,19 +143,18 @@ func Decode(raw json.RawMessage) (Organization, bool) {
 
 // The refusals of an organization write. Their texts are the API's codes.
 var (
-	ErrInvalid              = newError("organization-invalid")
-	ErrLabelInvalid         = newError("label-invalid")
-	ErrLabelDuplicate       = newError("label-duplicate")
-	ErrNamespaceLimit       = newError("namespace-limit")
-	ErrAssignmentLimit      = newError("assignment-limit")
-	ErrBindingUnknown       = newError("binding-unknown")
-	ErrNamespaceUnknown     = newError("namespace-unknown")
-	ErrMigrationUnavailable = newError("migration-unavailable")
-	ErrConflict             = newError("revision-conflict")
-	ErrRevisionLimit        = newError("revision-limit")
-	ErrUnavailable          = newError("work-organization-unavailable")
-	ErrWriteFailed          = newError("work-organization-write-failed")
-	ErrWriteUncertain       = newError("work-organization-write-uncertain")
+	ErrInvalid          = newError("organization-invalid")
+	ErrLabelInvalid     = newError("label-invalid")
+	ErrLabelDuplicate   = newError("label-duplicate")
+	ErrNamespaceLimit   = newError("namespace-limit")
+	ErrAssignmentLimit  = newError("assignment-limit")
+	ErrBindingUnknown   = newError("binding-unknown")
+	ErrNamespaceUnknown = newError("namespace-unknown")
+	ErrConflict         = newError("revision-conflict")
+	ErrRevisionLimit    = newError("revision-limit")
+	ErrUnavailable      = newError("work-organization-unavailable")
+	ErrWriteFailed      = newError("work-organization-write-failed")
+	ErrWriteUncertain   = newError("work-organization-write-uncertain")
 )
 
 type codeError string

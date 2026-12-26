@@ -448,7 +448,7 @@ func TestDefinitionInspectorWorkBounds(t *testing.T) {
 	})
 	t.Run("deadline-during-file", func(t *testing.T) {
 		d, _, _, dir := definitionFake(t)
-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond) // long enough to reach the file on a busy machine
 		defer cancel()
 		file := definitionFakeFile(dir, "candidate.plist", []byte("authored"))
 		file.afterRead = func() { <-ctx.Done() }

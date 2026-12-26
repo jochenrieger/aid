@@ -18,7 +18,9 @@ still return errors. A green mark means "this was observed just now", not
 | **Forwards** | Tailscale Serve routes, their target and the local listener that fits. A **Public** label means the route is configured for Funnel. |
 | **Processes** | Your processes that listen on a port, with address and working directory |
 | **Containers** | Containers with the state, health and ports their engine reports |
-| **Scheduled work** | Job definitions in `~/Library/LaunchAgents` with their declared schedule and reported state |
+| **Scheduled work** | Job definitions in `~/Library/LaunchAgents` with their declared schedule, target checks and reported state |
+
+In **Scheduled work**, AID also checks (read-only, without running any job) whether each job's declared program file exists and is executable, whether declared `PATH` folders exist, and whether `launchctl` last reported exit code `78` (`EX_CONFIG`, configuration or missing program) without a running process. Missing or non-executable programs and exit `78` failures appear with a red mark; missing `PATH` folders appear with an amber warning.
 
 The search field covers all sections: names, ports, folders and IDs. Cmd+K
 opens the command palette, which can jump to a row or copy its address or

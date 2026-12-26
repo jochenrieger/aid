@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -532,10 +533,58 @@ func TestCapabilitiesArePublicMetadataOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c production.Capabilities
-	if json.Unmarshal(out.Bytes(), &c) != nil || c.Schema != "aid.capabilities/1" || c.Binary != "dashboard" || strings.Join(c.CatalogueModes, ",") != "none,external,bundled" || len(c.DefinitionVersions) != 3 || !c.OptionalTailscale {
+	if json.Unmarshal(out.Bytes(), &c) != nil || c.Schema != "aid.capabilities/1" || c.Binary != "dashboard" || strings.Join(c.CatalogueModes, ",") != "none,external,bundled" || !slices.Equal(c.DefinitionVersions, []int{1, 2, 3, 4}) || !c.OptionalTailscale {
 		t.Fatal(out.String())
 	}
 	if err := run(context.Background(), []string{"capabilities", "--state-dir", "/must-not-open"}, io.Discard, io.Discard); err == nil {
 		t.Fatal("capability flags accepted")
+	}
+}
+
+func TestServeSocketNeverFallsBack(t *testing.T) {
+	for _, name := range []string{"", "NotAnActivatedSocket"} {
+		if _, err := serveConfig([]string{"--launchd-socket", name, "--port", "43140"}, io.Discard); err == nil {
+			t.Fatal("accepted unavailable socket", name)
+		}
+	}
+}
+
+func TestServeConfigChecksToolsOnlyForAnActualRun(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("the root account is not checked")
+	}
+	open := filepath.Join(t.TempDir(), "open")
+	if err := os.Mkdir(open, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0777); err != nil {
+		t.Fatal(err)
+	}
+	tool := filepath.Join(open, "tailscale")
+	if err := os.WriteFile(tool, []byte("synthetic"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := open + ":/usr/bin"
+	for name, tc := range map[string]struct {
+		args    []string
+		checked bool
+	}{
+		"job":        {nil, true},
+		"fixture":    {[]string{"--fixture", "healthy"}, false},
+		"dev reload": {[]string{"--dev-reload", strings.Repeat("a", 32)}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("PATH", path)
+			var errout bytes.Buffer
+			config, err := serveConfig(append(tc.args, "--tailscale-path", tool), &errout)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kept := config.TailscalePath == tool && os.Getenv("PATH") == path && errout.Len() == 0
+			scrubbed := config.TailscalePath != tool && os.Getenv("PATH") == "/usr/bin" && strings.Contains(errout.String(), "Tailscale CLI")
+			if tc.checked && !scrubbed || !tc.checked && !kept {
+				t.Fatalf("path %q, tailscale %q, log %s", os.Getenv("PATH"), config.TailscalePath, errout.String())
+			}
+		})
 	}
 }

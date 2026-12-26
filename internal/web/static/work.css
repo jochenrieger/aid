@@ -140,6 +140,7 @@
 #work-view .dir-menu [aria-disabled="true"] { opacity: .5; cursor: default; }
 #work-view .dir-menu [aria-disabled="true"]:hover { background: transparent; outline: 0; }
 #work-view .dir-menu-section { margin-top: 4px; padding: 10px 10px 4px; border-top: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--muted); }
+#work-view .dir-menu-action { margin-top: 6px; border-top: 1px solid var(--line) !important; }
 #work-view .dir-menu-section:first-child { margin-top: 0; border-top: 0; }
 
 /* Tabs: AID's segmented control, six buttons with aria-pressed; the strip scrolls in place instead of wrapping, and the compact/cards toggle follows it as an icon button. */
@@ -538,10 +539,10 @@
   #work-view .dir-card, #work-view .dir-rows, #work-view .dir-empty, #work-view .dir-dialog, #work-view .dir-menu, #work-view .dir-connection details > div, #work-view .dir-groups { border-color: CanvasText; }
   #work-view .dir-row[data-selected], #work-view .dir-card[data-selected], #work-view .dir-card[data-over] { outline: 2px solid Highlight; outline-offset: -2px; box-shadow: none; }
   #work-view .directory .dir-find input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-  #work-view .setup-sheet, #work-view .setup-list, #work-view .setup-notice, #work-view .setup-migration, #work-view .setup-dialog { border-color: CanvasText; }
+  #work-view .setup-sheet, #work-view .setup-list, #work-view .setup-notice, #work-view .setup-dialog { border-color: CanvasText; }
   #work-view .setup-steps [aria-current="step"] { outline: 2px solid Highlight; outline-offset: -2px; }
   #work-view .setup-sheet :focus-visible, #work-view .setup-dialog :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-  #work-view .setup-sheet button:disabled, #work-view .setup-dialog button:disabled { color: GrayText; border-color: GrayText; opacity: 1; }
+  #work-view .setup-sheet button:disabled, #work-view .setup-sheet button[aria-disabled="true"], #work-view .setup-dialog button:disabled { color: GrayText; border-color: GrayText; opacity: 1 !important; }
 }
 /* Print: the list on white, no controls, every card and row intact. */
 @media print {
@@ -558,7 +559,7 @@
 #work-view .setup-sheet button:hover, #work-view .setup-dialog button:hover, #work-view .work-settings-bar button:hover { color: var(--accent); border-color: var(--accent); }
 #work-view .setup-sheet button:disabled, #work-view .setup-dialog button:disabled { opacity: .5; cursor: default; }
 #work-view .setup-sheet :focus-visible, #work-view .setup-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#work-view .setup-sheet { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+#work-view .setup-sheet { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: clip; }
 #work-view .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 #work-view .setup-layout { display: grid; grid-template-columns: 176px minmax(0, 1fr); }
 #work-view .setup-steps { display: block; border: 0; border-radius: 0; background: var(--surface-2); padding: 18px 12px; border-right: 1px solid var(--line); }
@@ -576,10 +577,9 @@
 #work-view .setup-field input[aria-invalid="true"] { --field-line: var(--red); }
 #work-view .setup-sheet input:not([type="checkbox"]):not([type="radio"]), #work-view .setup-sheet select, #work-view .setup-dialog input, #work-view .setup-dialog select, #work-view .dir-project-folders select { width: 100%; min-width: 0; border: 1px solid var(--field-line); background: var(--surface); color: var(--ink); padding: 9px 10px; border-radius: 8px; font: inherit; margin-top: 6px; }
 #work-view .setup-check { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; overflow-wrap: anywhere; }
-#work-view .setup-check input[type="radio"], #work-view .setup-check input[type="checkbox"], #work-view .setup-suggestion > input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; flex: none; accent-color: var(--accent); margin-top: 3px; padding: 0; }
+#work-view .setup-check input[type="radio"], #work-view .setup-check input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; flex: none; accent-color: var(--accent); margin-top: 3px; padding: 0; }
 #work-view .setup-notice { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
 #work-view .setup-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 24px; border-top: 1px solid var(--line); padding-top: 18px; }
-#work-view .setup-suggestion { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 8px; max-width: 460px; }
 #work-view .setup-list { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 #work-view .setup-item { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-height: 54px; padding: 12px 14px; }
 #work-view .setup-item + .setup-item { border-top: 1px solid var(--line); }
@@ -621,9 +621,46 @@
 #work-view .setup-sheet .setup-names button:hover { text-decoration: underline; }
 #work-view .setup-grow { flex: 1 1 220px; min-width: 0; }
 #work-view .setup-muted { color: var(--muted); font-size: 12px; }
-#work-view .setup-migration { border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); padding: 14px; }
-#work-view .setup-migration > * + * { margin-top: 12px; }
-#work-view .setup-migration > button { margin-right: 10px; }
+/* Work settings > Groups: the groups, and the project list with its move bar. */
+#work-view .setup-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#work-view .setup-title h3 { margin: 0; }
+#work-view .setup-item > .setup-grow > strong, #work-view .setup-item > .setup-grow > span:first-child { margin-right: 10px; }
+#work-view .setup-sheet .setup-count { border: 0; background: transparent; box-shadow: none; color: var(--accent); min-height: 28px; padding: calc(4px + var(--label-trim)) 6px; font-variant-numeric: tabular-nums; }
+#work-view .setup-sheet .setup-count:hover { text-decoration: underline; }
+#work-view .setup-blocked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#work-view .setup-blocked p { margin: 0; }
+#work-view .setup-projects > * + * { margin-top: 12px; }
+#work-view .setup-projects [hidden] { display: none; }
+#work-view .setup-projects h3 { margin: 0; scroll-margin-top: 12px; }
+#work-view .setup-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+#work-view .setup-one-collection .setup-filters { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+#work-view .setup-move { position: sticky; top: 0; z-index: 2; margin-inline: -24px; padding: 10px 24px; border-block: 1px solid var(--line); background: var(--surface); }
+#work-view .setup-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+#work-view .setup-pick + .setup-pick { margin-top: 10px; }
+#work-view .setup-pick > strong { min-width: 90px; font-variant-numeric: tabular-nums; }
+#work-view .setup-pick .setup-field { display: flex; align-items: center; gap: 10px; flex: 0 1 300px; }
+#work-view .setup-pick .setup-field > span { flex: none; }
+#work-view .setup-sheet .setup-pick .setup-field > :is(input, select) { margin-top: 0; }
+#work-view .setup-sheet .setup-pick button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+#work-view .setup-move-status { margin: 8px 0 0; }
+#work-view .setup-move-status:empty { display: none; }
+#work-view .setup-projects > .setup-notice p { margin: 2px 0 0; }
+#work-view .setup-projects > .setup-notice p + strong { display: block; margin-top: 10px; }
+#work-view .setup-projects ul { margin-bottom: 0; padding: 0; list-style: none; }
+#work-view .setup-project { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px 160px; align-items: center; gap: 4px 14px; padding: 9px 14px; }
+#work-view .setup-one-collection .setup-project { grid-template-columns: minmax(0, 1fr) 150px 160px; }
+#work-view .setup-one-collection .setup-project > :nth-child(3) { display: none; }
+/* Rows outside the window cost no layout, so that a long list stays quick. */
+#work-view li.setup-project { content-visibility: auto; contain-intrinsic-size: auto 58px; }
+#work-view .setup-project + .setup-project { border-top: 1px solid var(--line); }
+#work-view .setup-project strong { font-weight: 550; }
+#work-view .setup-project small { display: block; color: var(--muted); font-size: 12px; }
+#work-view .setup-project small.setup-project-note { color: var(--ink); }
+#work-view .setup-project > button { justify-self: end; }
+#work-view .setup-fact { overflow-wrap: anywhere; }
+#work-view .setup-fact > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#work-view .setup-columns { padding-block: 0; color: var(--muted); font-size: 12px; }
+#work-view .setup-columns > :first-child { padding-left: 34px; }
 #work-view .setup-dialog { position: fixed; inset: 0; margin: auto; width: min(580px, calc(100% - 32px)); height: fit-content; max-height: min(85dvh, calc(100dvh - 32px)); overflow: auto; overscroll-behavior: contain; padding: 24px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); }
 #work-view .setup-dialog::backdrop { background: rgb(8 20 35 / 36%); }
 #work-view .setup-dialog input[type="checkbox"] { width: 17px; height: 17px; min-height: 0; padding: 0; }
@@ -634,6 +671,19 @@
   #work-view .setup-body { padding: 18px; min-height: 0; }
   #work-view .setup-head { padding: 14px 18px; }
   #work-view .setup-item > .setup-check { flex-basis: 100%; }
+  #work-view .setup-filters, #work-view .setup-one-collection .setup-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #work-view .setup-filters > :first-child { grid-column: 1 / -1; }
+  #work-view .setup-move { margin-inline: -18px; padding-inline: 18px; }
+  #work-view .setup-pick > strong { flex-basis: 100%; }
+  #work-view .setup-pick + .setup-pick { margin-top: 8px; }
+  #work-view .setup-sheet .setup-pick button { padding-inline: 9px; }
+  #work-view .setup-pick .setup-field { flex: 1 1 200px; }
+  #work-view .setup-columns { display: none; }
+  #work-view .setup-project, #work-view .setup-one-collection .setup-project { grid-template-columns: minmax(0, 1fr) auto; }
+  #work-view .setup-project > .setup-check { grid-column: 1; grid-row: 1; }
+  #work-view .setup-project > button { grid-column: 2; grid-row: 1 / span 3; }
+  #work-view .setup-fact { grid-column: 1; padding-left: 34px; color: var(--muted); font-size: 12px; }
+  #work-view .setup-fact > span { position: static; width: auto; height: auto; clip-path: none; }
 }
 
 #work-view .setup-item > code { min-width: 0; max-width: 100%; }

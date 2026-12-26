@@ -437,11 +437,7 @@ func (o *Operator) buildSourceStageInto(ctx context.Context, revision string, st
 
 func (o *Operator) resolveSourceGo() (string, error) {
 	h := o.Host
-	forbidden := append([]string{h.Paths.Runtime}, h.TemporaryRoots...)
-	if h.SourceRootVerified && h.Root != "" {
-		forbidden = append(forbidden, h.Root)
-	}
-	resolvedForbidden := resolveForbiddenRoots(forbidden)
+	resolvedForbidden := resolveForbiddenRoots(h.forbiddenRoots(false))
 	trustedGo := func(candidate string) string {
 		resolvedDir, problem, _ := inspectPathEntry(filepath.Dir(candidate), h.Account.UID, resolvedForbidden)
 		if problem != "" {

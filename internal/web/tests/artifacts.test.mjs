@@ -80,6 +80,11 @@ test('envelope rejects incompatible schema and duplicate identities', () => {
   assert.throws(() => validateArtifacts(v3));
   assert.throws(() => validateArtifacts(envelope({ schema: 'other' })));
   const invalid = envelope(); invalid.inventory.bundles.push(bundle()); assert.throws(() => validateArtifacts(invalid));
+  const shortened = envelope(); shortened.inventory.bundles[0].members_truncated = true;
+  assert.equal(validateArtifacts(shortened).status, 'ok');
+  shortened.inventory.bundles[0].members_truncated = 'true';
+  assert.throws(() => validateArtifacts(shortened));
+  assert.throws(() => validateArtifacts(envelope({ scan: { state: 'failed', detail: {} } })));
 });
 test('inventory is lazy, authenticated and cleared on logout; late answers cannot restore it', async () => {
   const h = harness(); h.client.showArtifacts(true); assert.equal(h.requests.length, 0);
@@ -108,9 +113,12 @@ test('status explains bounded failures and distinguishes a later saved inventory
   view.inventory.scan.completed_at = '2026-10-02T10:00:00Z';
   const message = artifactStatus(view);
   assert.match(message, /The last scan failed at/);
-  assert.match(message, /reached its time limit/);
+  assert.match(message, /reached its time limit.*exclusions.*one project at a time/);
   assert.match(message, /Newer results from/);
   assert.doesNotMatch(message, /scan-timeout/);
+  const explained = artifactStatus(envelope({ scan: { state: 'failed', error: 'scan-failed', detail: 'JSON size limit exceeded. Add exclusions' } }));
+  assert.match(explained, /^The last scan failed\. The scanner reported: JSON size limit exceeded\. Add exclusions\./);
+  assert.doesNotMatch(explained, /did not finish/);
   const missing = { status: 'missing', inventory: null, canScan: false };
   assert.match(artifactStatus(envelope({ ...missing, scanBlocker: 'config-missing' })), /Review the suggested folders/);
   assert.match(artifactStatus(envelope({ ...missing, scanBlocker: 'git-unavailable' })), /scanner needs Git/);

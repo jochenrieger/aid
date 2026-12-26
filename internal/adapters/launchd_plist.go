@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/xml"
 	"io"
+	"path"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jochenrieger/aid/internal/model"
 )
@@ -18,7 +20,15 @@ const (
 	LaunchdMaxTokens          = 16384
 	LaunchdMaxLabelBytes      = 256
 	LaunchdMaxCalendarEntries = 64
+	LaunchdMaxPathEntries     = 64
 )
+
+// launchdTargets holds bounded, clean local paths extracted transiently from a
+// parsed plist for read-only stat verification. It is never serialized.
+type launchdTargets struct {
+	programs    []string
+	pathEntries []string
+}
 
 type launchdValue struct {
 	kind, text string
@@ -420,4 +430,159 @@ func projectLaunchdCalendar(v *launchdValue) (model.LaunchdCalendar, bool) {
 		*dest = model.Pointer(int(*n))
 	}
 	return out, true
+}
+
+func cleanLocalLaunchdPath(raw string) (string, bool) {
+	if raw == "" || len(raw) > 4096 || !utf8.ValidString(raw) {
+		return "", false
+	}
+	if strings.ContainsAny(raw, "\x00\r\n") || !strings.HasPrefix(raw, "/") {
+		return "", false
+	}
+	for _, segment := range strings.Split(raw, "/") {
+		if segment == ".." {
+			return "", false
+		}
+	}
+	cleaned := path.Clean(raw)
+	// Skip macOS autofs/network mount points and device nodes to avoid blocking
+	// or triggering automounts during read-only stat checks.
+	for _, prefix := range []string{"/net", "/Network", "/dev", "/home", "/System/Volumes/Data/home"} {
+		if cleaned == prefix || strings.HasPrefix(cleaned, prefix+"/") {
+			return "", false
+		}
+	}
+	return cleaned, true
+}
+
+func launchdStringArray(v *launchdValue) ([]string, bool) {
+	if v == nil || v.kind != "array" {
+		return nil, false
+	}
+	out := make([]string, 0, len(v.array))
+	for _, item := range v.array {
+		if item == nil || item.kind != "string" {
+			return nil, false
+		}
+		out = append(out, item.text)
+	}
+	return out, true
+}
+
+func parseEnvInvocation(args []string) (clearEnv bool, envPath string, hasPath bool, invoked string) {
+	i := 0
+	for i < len(args) {
+		arg := args[i]
+		if arg == "--" {
+			i++
+			break
+		}
+		if arg == "-i" {
+			clearEnv = true
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			return false, "", false, ""
+		}
+		break
+	}
+	for i < len(args) {
+		arg := args[i]
+		eq := strings.IndexByte(arg, '=')
+		if eq <= 0 || strings.HasPrefix(arg, "/") {
+			break
+		}
+		if arg[:eq] == "PATH" {
+			envPath = arg[eq+1:]
+			hasPath = true
+		}
+		i++
+	}
+	if i < len(args) {
+		invoked = args[i]
+	}
+	return clearEnv, envPath, hasPath, invoked
+}
+
+func extractLaunchdTargets(v *launchdValue) launchdTargets {
+	var out launchdTargets
+	seenPrograms := map[string]bool{}
+	addProgram := func(raw string) {
+		cleaned, ok := cleanLocalLaunchdPath(raw)
+		if !ok || seenPrograms[cleaned] {
+			return
+		}
+		seenPrograms[cleaned] = true
+		out.programs = append(out.programs, cleaned)
+	}
+	seenPaths := map[string]bool{}
+	addPathValue := func(raw string) {
+		if raw == "" {
+			return
+		}
+		for _, segment := range strings.Split(raw, ":") {
+			if len(out.pathEntries) >= LaunchdMaxPathEntries {
+				return
+			}
+			cleaned, ok := cleanLocalLaunchdPath(segment)
+			if !ok || seenPaths[cleaned] {
+				continue
+			}
+			seenPaths[cleaned] = true
+			out.pathEntries = append(out.pathEntries, cleaned)
+		}
+	}
+
+	envClearedOrOverridden := false
+	inspectArgv := func(program string, args []string) {
+		execPath := program
+		if execPath == "" && len(args) > 0 {
+			execPath = args[0]
+		}
+		if execPath == "" {
+			return
+		}
+		cleaned, ok := cleanLocalLaunchdPath(execPath)
+		if ok && cleaned == "/usr/bin/env" {
+			if len(args) <= 1 {
+				addProgram(cleaned)
+				return
+			}
+			clearEnv, envPath, hasPath, invoked := parseEnvInvocation(args[1:])
+			if clearEnv || hasPath {
+				envClearedOrOverridden = true
+			}
+			if hasPath {
+				addPathValue(envPath)
+			}
+			if invoked != "" {
+				addProgram(invoked)
+			}
+			return
+		}
+		addProgram(execPath)
+	}
+
+	var program string
+	if field := v.dict["Program"]; field != nil && field.kind == "string" {
+		program = field.text
+	}
+	programArgs, _ := launchdStringArray(v.dict["ProgramArguments"])
+	inspectArgv(program, programArgs)
+
+	if aidArgs, ok := launchdStringArray(v.dict["AIDArguments"]); ok && len(aidArgs) > 0 {
+		inspectArgv("", aidArgs)
+	}
+
+	// Only inspect EnvironmentVariables.PATH; never retain or expose any other
+	// environment variable names or values.
+	if !envClearedOrOverridden {
+		if env := v.dict["EnvironmentVariables"]; env != nil && env.kind == "dict" {
+			if pathField := env.dict["PATH"]; pathField != nil && pathField.kind == "string" {
+				addPathValue(pathField.text)
+			}
+		}
+	}
+	return out
 }

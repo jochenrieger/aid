@@ -68,16 +68,16 @@ AID_TEST_ARTIFACT_BROWSER=1 AID_TEST_ARTIFACT_BINARY="$fixture/agent-artifacts" 
   ./scripts/go.sh test -count=1 -run '^TestArtifactsNativeBrowser$' ./internal/api
 ```
 
-`node --test scripts/install.test.mjs` runs `scripts/install.sh` against a
-synthetic bundle on a loopback server, only with `--dry-run` or
-`--download-only`. It is safe on a developer Mac.
+`node --test scripts/install.test.mjs` runs `scripts/install.sh` with temporary
+homes and synthetic bundles. The loopback `--update` test runs a shell stub.
+It is safe on a developer Mac.
 
 On manual dispatch, a separate step packs the prepared bundle and installs it
 into the hosted runner's account with `scripts/install.sh`: once piped into
 `sh` in a pseudo-terminal, answering the confirmation, and once with `--yes`.
 Each time it verifies both LaunchAgents, requests a one-time sign-in link on
-port 43140 and removes the service. The second round also updates to a
-second local revision from a `--download-only` bundle. Each round then verifies that both jobs and their
+port 43140 and removes the service. The second round uses `--update` to
+install a second local revision. Each round then verifies that both jobs and their
 definition files are gone. The link is discarded. Do not run this step on a
 Mac where you use AID.
 
@@ -96,6 +96,11 @@ pushed. It builds the bundles, packs them as
 three files to a GitHub Release. A version with a suffix, such as
 `v1.2.3-rc.1`, becomes a prerelease. The [installer](../scripts/install.sh)
 skips prereleases unless a version is given.
+
+`scripts/release-notes.mjs` takes the release text from the tag's section in the
+[changelog](../CHANGELOG.md). A prerelease without its own section uses the final
+version's. Release pages show line breaks and do not resolve relative links, so
+keep each changelog entry on one line and use absolute links.
 
 - **Architectures:** `aid release prepare` runs the binaries it verifies and
   accepts only the architecture of its host. The arm64 bundle is built on
@@ -118,8 +123,8 @@ The workflow runs for any pushed `v*` tag, whatever commit it names, and does
 not repeat the CI checks. Push a tag only from the verified release commit on
 `main` of the public repository, after CI has passed for it.
 
-A manual run is a dry run: it uploads the same files as workflow artifacts and
-creates no release.
+A manual run is a dry run: it uploads the same files as workflow artifacts, shows
+the release notes in the run summary and creates no release.
 
 ```sh
 gh workflow run release.yml --ref <branch>

@@ -1,7 +1,8 @@
 // Work-owned setup and organization UI. Drafts remain in session memory.
 import { bindingWords, editable, omittedWords, optionalText, providerReady, resumeWalkthrough, rootWords, skipReasons, sourceName, storeWords, trimText, validRelativePath, validText, walkthroughSteps, workspaceRoots } from "./setup-model.js";
 import { artifactsChoice, artifactsWords, projectsWords, servicesChoice, servicesWords, surveyWords } from "./setup-summary-model.js";
-import { LEGACY_PRESETS, assign, assignmentCount, assignmentFor, migrationPreview, organizationAdapters, removeNamespace, rename, reorder } from "./work-organization.js";
+import { NEW_GROUP, UNASSIGNED, applyMove, createProjectList, movePlan, moveResult, projectRows, skipWords } from "./setup-groups.js";
+import { assign, assignmentCount, assignmentFor, organizationAdapters, removeNamespace, rename, reorder } from "./work-organization.js";
 
 const counted = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -100,8 +101,8 @@ export function mountSetup(root, client, { directory = () => null, presentation 
   // Outside the redrawn panel, so that a screen reader hears each change once.
   const live = el("p", "", "visually-hidden"); live.setAttribute("role", "status");
   top.append(title, walkthrough, settings); root.append(top, panel, live, dialog);
-  let opener = null, dialogBackdropPress = false, modalSaving = false, pendingFocusControl = "";
-  const modalBusy = () => pending || modalSaving;
+  let opener = null, dialogBackdropPress = false, modalSaving = false, moving = false, pendingFocusControl = "";
+  const modalBusy = () => pending || modalSaving || moving;
   const outsideRect = (target, event) => {
     const rect = target.getBoundingClientRect();
     return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
@@ -114,7 +115,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
   dialog.addEventListener("cancel", event => { if (modalBusy()) event.preventDefault(); });
   dialog.addEventListener("close", () => {
     modalKind = ""; modalDraft = null; dialog.replaceChildren();
-    if (active) (opener?.isConnected ? opener : [...panel.querySelectorAll("button")].find(b => b.textContent === opener?.textContent) || settings).focus();
+    if (active) (opener?.isConnected ? opener : [...panel.querySelectorAll("button")].find(b => (b.dataset.control || b.textContent) === (opener?.dataset.control || opener?.textContent)) || settings).focus();
   });
   const mainNotices = new Map();
   const mainState = () => ({ ready: Boolean(!readProblem && setup?.available && sourceContext() !== null && runtime?.catalogueContext === sourceContext()), bindings: setup?.setup?.bindings ?? [] });
@@ -122,7 +123,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
   const payload = () => setup?.setup;
   const org = () => organization?.organization;
   const can = member => !pending && !reading && !readProblem && !chooserRequest && editable(member === "setup" ? setup : organization);
-  function freshDraft() { return { path: "", title: "", validated: null, confirmed: false, folderError: "", mode: null, catalogue: "", suggestions: ["Work", "Internal", "Personal"].map(label => ({ label, selected: false })), selected: new Set(), migration: LEGACY_PRESETS.map(p => ({ ...p, selected: false })) }; }
+  function freshDraft() { return { path: "", title: "", validated: null, confirmed: false, folderError: "", mode: null, catalogue: "", selected: new Set() }; }
   function notify() { adapters.refresh(); title.textContent = payload()?.workspace.title || "My workspace"; changed(); }
   // Private settings and current runtime reads, no polling. A revision conflict keeps the draft but cannot replay
   // it. Failed reads hide the overlay, rather than showing stale names as current.
@@ -148,11 +149,11 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     try { return await run; }
     finally { if (readPromise === run) readPromise = null; }
   }
-  async function mutate(operation, values, { preserveModal = false } = {}) {
-    const member = ["saveOrganization", "createNamespace", "migrateOrganization"].includes(operation) ? "organization" : "setup";
+  async function mutate(operation, values, { preserveModal = false, quiet = false } = {}) {
+    const member = ["saveOrganization", "createNamespace"].includes(operation) ? "organization" : "setup";
     if (!active || !can(member)) return null;
     const version = generation;
-    pending = true; note = "Saving…"; render();
+    pending = true; note = quiet ? "" : "Saving…"; render();
     const result = await client.setupOperation(operation, { ifRevision: (member === "setup" ? setup : organization).revision, ...values });
     if (!active || version !== generation) return null;
     pending = false;
@@ -162,7 +163,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       const before = sourceIdentity();
       if (member === "setup") setup = envelope; else organization = envelope;
       if (before !== sourceIdentity()) invalidateScope();
-      note = (envelope.persistent ? "Saved." : "Saved in memory for this AID session only.");
+      note = quiet ? "" : (envelope.persistent ? "Saved." : "Saved in memory for this AID session only.");
       if (!preserveModal && dialog.open) dialog.close();
       notify(); render();
       return result.envelope;
@@ -202,12 +203,11 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       throw error;
     }
   };
+  adapters.manageGroups = () => { void open(2); };
+  const canEdit = binding => can("organization") && Boolean(binding || ready() && can("setup"));
+  adapters.canEditProject = item => active && item?.kind === "project" && canEdit(adapters.binding(item));
   adapters.editProject = (item, invoking) => {
-    if (!active || !item || item.kind === "tool") return;
-    if (!can("organization")) return;
-    const b = adapters.binding(item);
-    if (!b && (!ready() || !can("setup"))) return;
-    projectEdit(item, b, invoking);
+    if (adapters.canEditProject(item)) projectEdit(item, adapters.binding(item), invoking);
   };
   const saveOrg = (value, options) => mutate("saveOrganization", { organization: value }, options);
   function go(step) {
@@ -255,13 +255,14 @@ export function mountSetup(root, client, { directory = () => null, presentation 
   }
   function notice(text) { const n = el("p", text, "setup-notice"); n.setAttribute("role", "status"); return n; }
   function actions(...children) { const n = el("div", null, "setup-actions"); n.append(...children); return n; }
-  function namespaceSelect(value = null, omit = "", choiceRequired = false) {
+  function namespaceSelect(value = null, omit = "", choiceRequired = false, create = false) {
     const n = el("select");
     if (choiceRequired) {
       const placeholder = new Option("Choose a group again", "choice-required"); placeholder.disabled = true; n.append(placeholder);
     }
     n.append(new Option("Unassigned", ""));
     for (const ns of org()?.namespaces ?? []) if (ns.id !== omit) n.append(new Option(ns.label, ns.id));
+    if (create) n.append(new Option("New group…", NEW_GROUP));
     n.value = choiceRequired ? "choice-required" : value || ""; return n;
   }
   // Keep the stale ID in the draft as evidence, never as an invisible pending
@@ -271,7 +272,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     if (!d || !org()) return;
     if (modalKind === "delete" || modalKind === "project") {
       const value = modalKind === "delete" ? d.replacement : d.namespaceId;
-      if (value !== null && !org().namespaces.some(n => n.id === value)) {
+      if (value !== null && value !== NEW_GROUP && !org().namespaces.some(n => n.id === value)) {
         d.namespaceChoiceRequired = true;
         if (modalKind === "delete") d.confirm = false;
       }
@@ -302,11 +303,15 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       content.append(paragraph(`Original name: ${d.declared}`), code(d.path || "AID checks the folder when you add it."));
       if (d.unresolved) content.append(notice("AID cannot match this project to a folder right now. Your choices are kept, but they are not applied to another folder."));
       const name = input(d.name, value => { d.name = value; }); name.setAttribute("data-focus", "name");
-      const select = namespaceSelect(d.namespaceId, "", d.namespaceChoiceRequired); select.setAttribute("data-focus", "namespace"); select.addEventListener("change", () => {
+      const select = namespaceSelect(d.namespaceId, "", d.namespaceChoiceRequired, true); select.setAttribute("data-focus", "namespace"); select.addEventListener("change", () => {
         if (select.value === "choice-required") return;
         d.namespaceId = select.value || null; d.namespaceChoiceRequired = false; renderModal();
       });
-      content.append(field("Personal name", name, "Optional. Leave it blank to use the original name."), field("Group", select), paragraph("These choices are private to AID. They do not rename folders, change project files or turn on server controls."));
+      content.append(field("Personal name", name, "Optional. Leave it blank to use the original name."), field("Group", select));
+      if (d.namespaceId === NEW_GROUP) {
+        const label = input(d.newLabel, value => { d.newLabel = value; }); label.setAttribute("data-focus", "new-label"); content.append(field("New group name", label));
+      }
+      content.append(paragraph("These choices are private to AID. They do not rename folders, change project files or turn on server controls."));
       if (d.registered) content.append(notice("The folder was added, but its group and name are not saved yet. Check them and choose Save again."));
     } else {
       const name = input(d.label, value => { d.label = value; }); name.setAttribute("data-focus", "label"); content.append(field("Group name", name, "Up to 80 letters (accented letters and emoji count more than once). AID ignores case when it looks for duplicates."));
@@ -335,11 +340,13 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       modalSaving = true;
       try {
         if (d.id) await saveOrg(rename(org(), d.id, label));
-        else await mutate("createNamespace", { label, afterId: org().namespaces.at(-1)?.id ?? null });
+        else await createGroup(label);
       } finally { if (version === generation) { modalSaving = false; if (active && dialog.open) renderModal(); } }
     } else if (modalKind === "project") {
       const name = optionalText(d.name);
       if (name !== null && !validText(name, 160)) { note = "Enter a name of up to 160 letters (accented letters and emoji count more than once)."; renderModal(); return; }
+      const newLabel = trimText(d.newLabel);
+      if (d.namespaceId === NEW_GROUP && !validText(newLabel, 80)) { note = refusalWords["label-invalid"]; renderModal(); return; }
       if (!d.bindingId && (!ready() || !can("organization"))) { note = "Confirm the source of the project list before you add a folder."; renderModal(); return; }
       modalSaving = true;
       try {
@@ -355,6 +362,12 @@ export function mountSetup(root, client, { directory = () => null, presentation 
           if (!active || version !== generation) return;
         }
         if (!can("organization") || !org()) { note = "The folder was added, but its group and name cannot be saved now. Reload the settings, then try again."; render(); return; }
+        if (d.namespaceId === NEW_GROUP) {
+          const created = await createGroup(newLabel, { preserveModal: true });
+          if (!active || version !== generation) return;
+          if (!created) { if (d.registered) { note = `The folder was added, but the group was not created. ${note}`; render(); } return; }
+          d.namespaceId = created; d.newLabel = "";
+        }
         reconcileModalNamespaces();
         if (d.namespaceChoiceRequired) { renderModal(); return; }
         const saved = await saveOrg(assign(org(), d.bindingId, d.namespaceId, name), { preserveModal: true });
@@ -373,7 +386,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     const choice = assignmentFor(org(), binding?.bindingId);
     note = "";
     showModal("project", { candidateId: candidate?.candidateId ?? null, recordKey: candidate?.record?.recordKey || item?.record_key || binding?.recordKey, bindingId: binding?.bindingId ?? null,
-      declared: item?.name || candidate?.display || "Not in the current project list", path: binding?.path || item?.repository || "", name: choice.displayName || "", namespaceId: choice.namespaceId, unresolved: binding && binding.state !== "resolved", registered: false }, invoking);
+      declared: item?.name || candidate?.display || "Not in the current project list", path: binding?.path || item?.repository || "", name: choice.displayName || "", namespaceId: choice.namespaceId, newLabel: "", unresolved: binding && binding.state !== "resolved", registered: false }, invoking);
   }
   function workspace(body) {
     const roots = workspaceRoots(payload()?.workspace);
@@ -482,7 +495,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       await read();
       if (!active || version !== generation) return;
       if (ready()) void refreshCatalogue({ reloadOnly: true });
-      note = "Workspace folder added. Projects are updating automatically.";
+      note = `Workspace folder added. ${externalList() ? "The project list still comes from the other program." : "Projects are updating automatically."}`;
       render();
     }, !can("setup")) : null;
     const confirmBtn = button("Confirm folder and continue", async () => {
@@ -508,7 +521,9 @@ export function mountSetup(root, client, { directory = () => null, presentation 
   }
   function connect(body) {
     const p = payload()?.provider;
-    body.append(paragraph("Choose where the project list in Work comes from. Your choice takes effect only after you confirm it in Terminal."));
+    // ready() proves that the saved source runs. No list is in use without one.
+    const off = p?.state === "in-sync" && p.desired?.mode === "none", inUse = ready() || off;
+    body.append(paragraph("Choose where the project list in Work comes from. A new choice takes effect only after you confirm it in Terminal."));
     const modes = [["bundled", "Find projects with AID", "AID looks for Git projects in your workspace folders."], ["external", "Use a project list from another program", "That program creates and updates the list. AID only reads it."], ["none", "No project list for now", "Work stays empty. Your groups and names are kept."]];
     for (const [value, label, hint] of modes) {
       const radio = input(); radio.type = "radio"; radio.name = "setupProvider"; radio.value = value; radio.checked = draft.mode === value;
@@ -523,51 +538,131 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       const mode = draft.mode, catalogueDirectory = mode === "external" ? draft.catalogue : null;
       if (!mode || mode === "external" && !catalogueDirectory) { note = "Choose a source. For another program, also enter the folder of its project list."; render(); return; }
       const saved = await mutate("stageProvider", { mode, catalogueDirectory });
-      if (saved) { note = "Choice saved. It takes effect after you confirm it in Terminal with the command below."; render(); }
+      if (saved) { note = ready() ? "Choice saved. This source is already in use." : "Choice saved. It takes effect after you confirm it in Terminal with the command below."; render(); }
     }, !can("setup") || !draft.mode || draft.mode === "bundled" && payload()?.workspace.root?.identity !== "matched"));
     body.append(paragraph(`In use now: ${sourceName(p?.applied.mode)}. Your saved choice: ${p?.desired?.mode ? sourceName(p.desired.mode) : "none"}.`));
     if (p?.desired?.catalogueDirectory) body.append(paragraph("Folder of the saved choice:"), code(p.desired.catalogueDirectory));
     if (p?.applied.catalogueDirectory) body.append(paragraph("Folder in use now:"), code(p.applied.catalogueDirectory));
     if (p?.applied.workspaceRoot) body.append(code(p.applied.workspaceRoot));
-    if (runtime) body.append(paragraph(`The running AID reports: ${sourceName(runtime.mode)}; settings ${runtime.registrationConfirmed ? "confirmed" : "not confirmed"}${runtime.mode === "bundled" ? `; project search ${runtime.workerOwned ? "active" : "not active"}` : ""}.`));
-    else body.append(notice("AID could not check which source is in use. Reload the settings to check again."));
+    if (runtime && !inUse) body.append(paragraph(`The running AID reports: ${sourceName(runtime.mode)}; settings ${runtime.registrationConfirmed ? "confirmed" : "not confirmed"}${runtime.mode === "bundled" ? `; project search ${runtime.workerOwned ? "active" : "not active"}` : ""}.`));
+    else if (!runtime) body.append(notice("AID could not check which source is in use. Reload the settings to check again."));
     if (ready()) body.append(notice(runtime.producerId === null
       ? "The project list from another program is in use and matches your workspace folder. This does not show whether that program keeps the list up to date."
       : "This source is in use and matches your workspace folder. This does not show whether the project list is up to date."));
-    else body.append(notice("Your choice is not in use yet. You can add project folders once it is."));
-    body.append(paragraph("To use your choice, run this in Terminal and confirm the change it shows:"), code("aid setup --apply"), paragraph("AID restarts when you confirm. Then come back here, log in again if needed and choose Check again."),
-      actions(button("Check again", () => { void read(); }, pending || reading), button("Log out to log in again", () => client.logout(), pending), button("Continue to groups", () => go(2), pending)));
+    else if (!off) body.append(notice("Your choice is not in use yet. You can put projects into groups once it is."));
+    if (!inUse) body.append(paragraph("To use your choice, run this in Terminal and confirm the change it shows:"), code("aid setup --apply"), paragraph("AID restarts when you confirm. Then come back here, log in again if needed and choose Check again."));
+    body.append(actions(button("Check again", () => { void read(); }, pending || reading), ...(inUse ? [] : [button("Log out to log in again", () => client.logout(), pending)]), button("Continue to groups", () => go(2), pending)));
   }
-  function namespaces(body) {
-    body.append(paragraph("Groups are optional labels for sorting your projects. They are private to AID and do not create folders. If you skip them, all projects are listed under Unassigned."));
-    if (!org()) return;
-    for (const suggestion of draft.suggestions) {
-      const row = el("div", null, "setup-suggestion");
-      const select = input(); select.type = "checkbox"; select.checked = suggestion.selected; select.setAttribute("aria-label", `Create ${suggestion.label || "suggested group"}`); select.addEventListener("change", () => { suggestion.selected = select.checked; });
-      const name = input(suggestion.label, value => { suggestion.label = value; }); name.setAttribute("aria-label", "Suggested group name"); row.append(select, name); body.append(row);
-    }
-    body.append(actions(button("Skip", () => { draft.suggestions.forEach(s => { s.selected = false; }); go(3); }), button("Create selected groups", async () => {
-      const version = generation; let saved = 0;
-      for (const { suggestion: s, label } of draft.suggestions.filter(s => s.selected).map(s => ({ suggestion: s, label: trimText(s.label) }))) {
-        if (!validText(label, 80)) { note = `${counted(saved, "group")} created. ${refusalWords["label-invalid"]}`; render(); return; }
-        if (!await mutate("createNamespace", { label, afterId: org().namespaces.at(-1)?.id ?? null })) { if (active && version === generation) { note = `${counted(saved, "group")} created before this change stopped. ${note}`; render(); } return; }
-        if (!active || version !== generation) return;
-        s.selected = false; saved++;
+  // Why projects cannot be put into groups now, with the one step that helps.
+  function groupsBlocked() {
+    if (payload()?.workspace.root?.identity !== "matched") return ["To put projects into groups, choose your workspace folder first.", "Choose workspace folder", () => go(0)];
+    if (!ready()) return ["To put projects into groups, confirm the source of your project list first.", "Go to Source", () => go(1)];
+    if (!mainState().ready || !directory()) return ["The project list is not available right now, so AID cannot show which project is in which group.", "Check again", async () => { await refreshCatalogue({ reloadOnly: true }); await read(); }];
+    return null;
+  }
+  let listed = { sources: [], rows: [] };
+  function currentRows() {
+    const sources = [setup, organization, runtime, directory(), presentation(), sourceContext()];
+    if (sources.some((source, index) => source !== listed.sources[index])) listed = { sources, rows: projectRows(adapters.projectGroups((directory()?.projects ?? []).filter(r => r.kind === "project")), adapters) };
+    return listed.rows;
+  }
+  const matchedRoots = () => workspaceRoots(payload()?.workspace).filter(r => r.identity === "matched");
+  const createGroup = async (label, options) => (await mutate("createNamespace", { label, afterId: org().namespaces.at(-1)?.id ?? null }, options))?.created ?? null;
+  // Up to three confirmed writes: the new group, the projects AID does not know
+  // yet, and then every group choice in one save. A step that fails ends the
+  // move, and the answer says what is already saved.
+  async function moveProjects(selected, choice, newLabel) {
+    if (modalBusy() || !can("organization") || !can("setup") || groupsBlocked()) return { text: notices.unavailable, reasons: [] };
+    const version = generation, current = () => active && version === generation, label = trimText(newLabel), done = [], quiet = { quiet: true };
+    if (choice === NEW_GROUP && !validText(label, 80)) return { text: refusalWords["label-invalid"], reasons: [] };
+    // Earlier steps stay saved, so a note such as "Nothing was changed." would be
+    // wrong after one. A last save without an answer may still have moved them.
+    const stopped = () => {
+      const saved = done.join(" and "), unsure = note.startsWith(notices.unknown) && saving;
+      const text = unsure ? [note, ...(saved ? [`${saved}.`] : [])].join(" ") : saved ? `${saved}, but no project was moved.` : [...(note ? [note] : []), "No project was moved."].join(" ");
+      // The list is not on the page while a settings file cannot be used.
+      note = !readProblem && payload() && org() ? "" : text;
+      return { text, reasons: [] };
+    };
+    let saving = false;
+    moving = true; note = ""; render();
+    try {
+      let to = choice === UNASSIGNED ? null : choice;
+      if (choice === NEW_GROUP) {
+        to = await createGroup(label, quiet);
+        if (!current()) return null;
+        if (!to) return stopped();
+        projectList.created(to); done.push(`The group ${label} was created`);
       }
-      note = `${counted(saved, "group")} created. You can change them below.`; render();
-    }, !can("organization") || org().namespaces.length >= 64)));
-    body.append(el("h3", "Your groups"));
-    body.append(button("Create group", event => { note = ""; showModal("namespace", { id: null, label: "" }, event.currentTarget); }, !can("organization") || org().namespaces.length >= 64));
+      const plan = movePlan(selected, to, matchedRoots(), adapters), skipped = [];
+      let added = 0;
+      for (const step of plan.register) {
+        const saved = await mutate("registerRecords", step, quiet);
+        if (!current()) return null;
+        if (!saved) return stopped();
+        added += saved.registered.length; skipped.push(...saved.skipped);
+        if (added) done.splice(choice === NEW_GROUP ? 1 : 0, 1, `${counted(added, "project folder")} ${added === 1 ? "was" : "were"} added to AID`);
+      }
+      // The organization answers for the new folders only after a fresh read.
+      if (plan.register.length) {
+        const fresh = await read();
+        if (!current()) return null;
+        // Another browser may have removed the group, or a file may be unusable now.
+        if (!fresh || !can("setup") || !can("organization") || to !== null && !org().namespaces.some(n => n.id === to)) return stopped();
+      }
+      const moved = plan.changed.filter(row => row.members.some(m => adapters.binding(m)));
+      const unmoved = plan.changed.filter(row => !moved.includes(row)).map(row => ({ row, reason: skipWords(row, skipped, matchedRoots()) }));
+      saving = true;
+      if (moved.length && !await saveOrg(applyMove(org(), moved, to, adapters), quiet)) return current() ? stopped() : null;
+      if (!current()) return null;
+      draft.selected.clear();
+      return moveResult({ selected: selected.length, moved, unmoved, label: org().namespaces.find(n => n.id === to)?.label ?? "Unassigned", shownAsUnassigned: to !== null });
+    } finally { if (current()) { moving = false; render(); } }
+  }
+  const projectList = createProjectList({
+    ticked: () => draft.selected, move: moveProjects,
+    edit: (row, invoking) => projectEdit(row.main, adapters.binding(row.main), invoking),
+    chooseMain: row => { close({ focus: false }); openProject(row.key); }
+  });
+  function namespaces(body) {
+    body.append(paragraph("Groups are optional labels for sorting your projects. They are private to AID and do not create folders. Projects without a group are listed under Unassigned."));
+    const blocked = groupsBlocked(), rows = blocked ? [] : currentRows(), spaces = org().namespaces;
+    const bound = new Set(rows.flatMap(row => row.members.map(m => adapters.binding(m)?.bindingId)));
+    const head = el("div", null, "setup-title");
+    head.append(el("h3", "Your groups"), button("Create group", event => { note = ""; showModal("namespace", { id: null, label: "" }, event.currentTarget); }, !can("organization") || spaces.length >= 64));
     const list = el("div", null, "setup-list");
-    org().namespaces.forEach((n, index) => {
-      const row = el("div", null, "setup-item"); row.append(el("strong", n.label), el("span", counted(assignmentCount(org(), n.id), "project"), "setup-muted"),
-        button(`Rename ${n.label}`, event => { note = ""; showModal("namespace", { id: n.id, label: n.label }, event.currentTarget); }, !can("organization")),
-        button(`Move ${n.label} up`, () => { void saveOrg(reorder(org(), n.id, -1)); }, !can("organization") || index === 0),
-        button(`Move ${n.label} down`, () => { void saveOrg(reorder(org(), n.id, 1)); }, !can("organization") || index === org().namespaces.length - 1),
-        button(`Delete ${n.label}`, event => { note = ""; showModal("delete", { ...n, replacement: null, confirm: false }, event.currentTarget); }, !can("organization"))); list.append(row);
+    const small = (text, label, run, disabled) => { const b = button(text, run, disabled); b.setAttribute("aria-label", label); b.dataset.control = label; return b; };
+    const count = (id, label) => {
+      if (blocked) return el("span", counted(id === UNASSIGNED ? 0 : assignmentCount(org(), id), "project"), "setup-muted");
+      const total = rows.filter(row => (row.group ?? UNASSIGNED) === id).length, lost = org().assignments.filter(a => a.namespaceId === id && !bound.has(a.bindingId)).length;
+      const show = small(counted(total, "project"), `Show projects in ${label}: ${total}`, () => projectList.show(id)); show.classList.add("setup-count");
+      if (!lost) return show;
+      const both = el("span"); both.append(show, el("small", `${lost} more ${lost === 1 ? "needs" : "need"} attention, see below`)); return both;
+    };
+    spaces.forEach((n, index) => {
+      const row = el("div", null, "setup-item"), locked = !can("organization"), name = el("span", null, "setup-grow"); name.append(el("strong", n.label), count(n.id, n.label));
+      row.append(name,
+        small("Rename", `Rename ${n.label}`, event => { note = ""; showModal("namespace", { id: n.id, label: n.label }, event.currentTarget); }, locked),
+        small("Up", `Move ${n.label} up`, () => { void saveOrg(reorder(org(), n.id, -1)); }, locked || index === 0),
+        small("Down", `Move ${n.label} down`, () => { void saveOrg(reorder(org(), n.id, 1)); }, locked || index === spaces.length - 1),
+        small("Delete", `Delete ${n.label}`, event => { note = ""; showModal("delete", { ...n, replacement: null, confirm: false }, event.currentTarget); }, locked)); list.append(row);
     });
-    if (!org().namespaces.length) list.append(paragraph("No groups. All projects are Unassigned."));
-    body.append(list, actions(button("Continue to projects", () => go(3))));
+    if (!blocked) { const row = el("div", null, "setup-item"), name = el("span", null, "setup-grow"); name.append(el("span", "Unassigned"), count(UNASSIGNED, "Unassigned")); row.append(name); list.append(row); }
+    body.append(head, list.childElementCount ? list : el("p", "No groups yet.", "setup-muted"));
+    if (blocked) { const [text, label, run] = blocked, box = el("div", null, "setup-notice setup-blocked"); box.append(paragraph(text), button(label, run, pending || reading)); body.append(box); }
+    else if (!rows.length) body.append(notice("No projects are listed right now."));
+    else {
+      projectList.update({ rows, namespaces: spaces, busy: moving || pending || reading, editable: row => canEdit(adapters.binding(row.main)) });
+      body.append(projectList.element);
+    }
+    const unresolved = payload()?.bindings.filter(b => b.state !== "resolved") ?? [];
+    if (unresolved.length) {
+      body.append(el("h3", "Saved projects that need attention"), paragraph("Their groups and names are kept. AID does not apply them to another folder by itself."));
+      for (const b of unresolved) {
+        const row = el("div", null, "setup-item"); row.append(code(b.path), el("span", b.reason ? bindingWords[b.reason] ?? "Folder not found or changed" : "Removed by you"), button("Edit group and name", event => projectEdit(null, b, event.currentTarget), !can("organization"))); body.append(row);
+      }
+    }
+    body.append(actions(button("Continue to projects", () => go(3))));
   }
   // Navigation validity and the client operation's lifetime are separate. An
   // edit, pause or stage change invalidates the answer without releasing the
@@ -606,10 +701,13 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     }
     render();
   }
+  // Folders without Git only reach the list that AID collects itself.
+  const externalList = () => payload()?.provider.applied.mode === "external";
   function searchFoldersView(body) {
     const roots = workspaceRoots(payload()?.workspace);
     const matchedRoots = roots.filter(r => r.identity === "matched");
     if (!matchedRoots.length) return;
+    if (externalList()) { includedFolders(body); return; }
     if (!matchedRoots.some(r => r.rootId === searchState.rootId)) searchState.rootId = matchedRoots[0].rootId;
     const locked = pending || reading || readProblem || Boolean(chooserRequest);
     body.append(el("h3", "Add folders without Git"), paragraph("Search your workspace folders for projects without Git and include them in Work."));
@@ -654,6 +752,10 @@ export function mountSetup(root, client, { directory = () => null, presentation 
       }
       body.append(list);
     }
+    includedFolders(body);
+  }
+  function includedFolders(body) {
+    const locked = pending || reading || readProblem || Boolean(chooserRequest);
     const explicitFolders = payload()?.workspace.explicitFolders ?? [];
     if (explicitFolders.length) {
       body.append(el("h4", "Included folders without Git"));
@@ -741,11 +843,11 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     for (const entry of chooser.selected.values()) {
       const row = el("div", null, "setup-item"), binding = entry.record && payload().bindings.find(b => b.recordKey === entry.record.recordKey && b.projectId === entry.record.projectId && b.state === "resolved");
       row.append(code(entry.relative || entry.display), el("span", binding ? "Added" : "Not added yet", "setup-muted"), button(`Deselect ${entry.display}`, () => { chooser.selected.delete(entry.candidateId); render(); }, pending));
-      if (!entry.record) row.append(paragraph("AID found no clear match for this folder in the project list yet. If it does not use Git, include it under Add folders without Git above."));
+      if (!entry.record) row.append(paragraph(`AID found no clear match for this folder in the project list yet.${externalList() ? "" : " If it does not use Git, include it under Add folders without Git above."}`));
       else row.append(button(`Edit group and name of ${entry.display}`, event => {
         const item = directory()?.projects?.find(r => r.record_key === entry.record.recordKey);
         projectEdit(item, binding, event.currentTarget, entry);
-      }, !can("organization") || !binding && (!ready() || !can("setup"))));
+      }, !canEdit(binding)));
       body.append(row);
     }
     body.append(button("Add selected folders", async () => {
@@ -761,71 +863,11 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     }, locked || !ready() || !can("setup")));
   }
   function projects(body) {
+    body.append(paragraph("Projects in the list need no extra step here. To give them a group or a name of your own, use Groups."));
     searchFoldersView(body);
-    body.append(paragraph("You can also browse your workspace folder or enter a path inside it. Selecting a folder does not add it yet."));
+    body.append(paragraph("You can browse your workspace folder or enter a path inside it. Selecting a folder does not add it yet."));
     chooserView(body);
-    body.append(el("h3", "Projects in the list"), paragraph("Add a project here to give it a group or a name of your own."));
-    if (!ready()) body.append(notice("Projects can be added once the source of the project list is in use. See Source. The projects already listed stay available in Work."));
-    const records = (directory()?.projects ?? []).filter(r => r.kind === "project");
-    if (!records.length) body.append(notice("No projects are listed right now."));
-    const rows = el("div", null, "setup-list");
-    for (const item of records.slice(0, 2048)) {
-      const b = adapters.binding(item), row = el("div", null, "setup-item"), context = el("div", null, "setup-grow");
-      context.append(el("strong", adapters.name(item)), el("small", `Original name: ${item.name}`), code(b?.path || item.repository || item.record_key));
-      row.append(check(`Select ${item.name} (${b?.path || item.repository || item.record_key})`, draft.selected.has(item.record_key), value => { if (value) draft.selected.add(item.record_key); else draft.selected.delete(item.record_key); }), context,
-        button(`Edit group and name of ${item.name}`, event => projectEdit(item, b, event.currentTarget), !can("organization") || !b && (!ready() || !can("setup")))); rows.append(row);
-    }
-    body.append(rows);
-    if (records.length > 2048) body.append(notice(`${records.length - 2048} more projects are not shown here. AID supports up to 2,048 projects with a group or name.`));
-    body.append(actions(
-      button("Add all projects", async () => {
-        const version = generation;
-        const saved = await mutate("registerAllCheckouts", {});
-        if (!saved || !active || version !== generation) return;
-        await read();
-        if (!active || version !== generation) return;
-        note = `${counted(saved.registered.length, "project")} added; ${saved.skipped.length} skipped.`;
-        render();
-      }, !ready() || !can("setup")),
-      button("Add selected projects", async () => {
-        const recordKeys = [...draft.selected];
-        if (!recordKeys.length) { note = "Select at least one project."; render(); return; }
-        const version = generation;
-        const saved = await mutate("registerRecords", { rootId: payload().workspace.root.rootId, recordKeys });
-        if (!saved || !active || version !== generation) return;
-        await read();
-        if (!active || version !== generation) return;
-        note = `${counted(saved.registered.length, "project")} added to Unassigned; ${saved.skipped.length} skipped. ${skipReasons(saved.skipped)}`; render();
-      }, !ready() || !can("setup"))
-    ));
-    const unresolved = payload()?.bindings.filter(b => b.state !== "resolved") ?? [];
-    if (unresolved.length) {
-      body.append(el("h3", "Saved projects that need attention"), paragraph("Their groups and names are kept. AID does not apply them to another folder by itself."));
-      for (const b of unresolved) {
-        const row = el("div", null, "setup-item"); row.append(code(b.path), el("span", b.reason ? bindingWords[b.reason] ?? "Folder not found or changed" : "Removed by you"), button("Edit group and name", event => projectEdit(null, b, event.currentTarget), !can("organization"))); body.append(row);
-      }
-    }
-    if (org()?.legacyMigration === "available") migration(body);
     body.append(actions(button("Continue to review", () => go(4))));
-  }
-  function migration(body) {
-    const disclosure = el("details", null, "setup-migration"); disclosure.append(el("summary", "Optional: create groups from older collections"), paragraph("Only the collections and projects you select get a group. Future projects are not affected. If you skip this, nothing changes."));
-    for (const preset of draft.migration) {
-      const row = el("div", null, "setup-suggestion");
-      const box = input(); box.type = "checkbox"; box.checked = preset.selected; box.setAttribute("aria-label", `Create a group from ${preset.collection}`); box.addEventListener("change", () => { preset.selected = box.checked; });
-      const label = input(preset.label, value => { preset.label = value; }); label.setAttribute("aria-label", `Group for ${preset.collection}`); row.append(box, field(preset.collection, label)); disclosure.append(row);
-    }
-    disclosure.append(button("Preview", event => {
-      const presets = draft.migration.filter(p => p.selected).map(({ collection, label }) => ({ collection, label: trimText(label) }));
-      if (!presets.length || presets.some(p => !validText(p.label, 80))) { note = "Select at least one collection with a valid group name first."; render(); return; }
-      const preview = migrationPreview(directory(), payload(), org(), presets.map(p => p.collection), [...draft.selected]);
-      const box = el("div", null, "setup-notice setup-migration-preview"); box.append(paragraph(`${counted(preview.bindingIds.length, "project")} will get a group; ${Object.values(preview.skipped).reduce((total, count) => total + count, 0)} are skipped.`), paragraph("The selected groups are created, and this option is not offered again."), button("Create these groups", async () => {
-        const saved = await mutate("migrateOrganization", { namespaces: presets, bindingIds: preview.bindingIds });
-        if (saved) { note = `${counted(saved.created.length, "group")} created; ${counted(saved.skipped.length, "project")} skipped. ${skipReasons(saved.skipped)}`; render(); }
-      }, !can("organization")));
-      disclosure.querySelector(".setup-migration-preview")?.remove(); event.currentTarget.after(box);
-    }, !can("organization")), button("Do not offer this again", () => { void saveOrg({ ...org(), legacyMigration: "dismissed" }); }, !can("organization")));
-    body.append(disclosure);
   }
   function review(body) {
     body.append(paragraph("These settings are private to AID. They do not change your project files or running servers."),
@@ -1153,7 +1195,7 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     const labels = guided ? walkthroughSteps.map(step => step.label) : steps;
     labels.forEach((label, index) => { const b = button(label, () => go(index), pending || guided && index > 0 && payload()?.workspace.root?.identity !== "matched"); b.dataset.control = `step-${index}`; if (index === currentStep) b.setAttribute("aria-current", "step"); nav.append(b); });
     const body = el("div", null, "setup-body setup-stack"), heading = el("h3", !guided ? labels[currentStep] : switching ? (payload()?.workspace.root?.path === switching.confirmed ? "Use this folder again?" : "Switch project folder?") : walkthroughSteps[currentStep].heading); heading.tabIndex = -1; body.append(heading);
-    if (reading && (!guided || !setup)) body.append(notice("Reading settings and checking your folders…"));
+    if (reading && !moving && (!guided || !setup)) body.append(notice("Reading settings and checking your folders…"));
     if (readProblem || !setup || !organization) body.append(notice("AID could not read your setup. Your projects remain available and no settings were reset."));
     if (setup && !setup.available) body.append(notice(`The workspace settings are not available (${storeWords(setup.reason)}). The file was not changed.`));
     if (organization && !organization.available) body.append(notice(`The groups and names are not available (${storeWords(organization.reason)}). The file was not changed.`));
@@ -1169,7 +1211,8 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     layout.append(nav, body); panel.replaceChildren(head, layout);
     void runSurvey();
     if (dialog.open) renderModal();
-    if (focusHeading || headingWasFocused) heading.focus({ preventScroll: !focusHeading });
+    if (!focusHeading && !headingWasFocused && panel.contains(focused)) focused.focus({ preventScroll: true });
+    else if (focusHeading || headingWasFocused) heading.focus({ preventScroll: !focusHeading });
     else if (inputName) { const next = panel.querySelector(`[name="${inputName}"]:checked`) || panel.querySelector(`[name="${inputName}"]`); next?.focus(); if (typeof selection === "number" && next?.type === "text") next.setSelectionRange(selection, typeof selectionEnd === "number" ? selectionEnd : selection); }
     else if (controlTarget) {
       const replacement = [...panel.querySelectorAll("button")].find(b => (b.dataset.control || b.textContent) === controlTarget);
@@ -1183,8 +1226,8 @@ export function mountSetup(root, client, { directory = () => null, presentation 
     adapters,
     begin() {
       try { guideStep = localStorage.getItem(progressKey); } catch { /* Use session progress. */ }
-      walkthrough.disabled = false; active = true; generation++; draft = freshDraft(); chooser = freshChooser(); searchState = freshSearch(); modalSaving = false; pendingFocusControl = ""; settings.disabled = false; settings.setAttribute("aria-expanded", "false"); top.hidden = false; },
-    end() { endGuide(); mainNotices.clear(); active = false; generation++; readTurn++; pending = reading = isOpen = modalSaving = false; pendingFocusControl = ""; setup = organization = runtime = null; chooserRequest = null; chooser = { ...freshChooser(), turn: chooser.turn + 1 }; searchState = freshSearch(); note = ""; readProblem = false; modalKind = ""; modalDraft = null; opener = null; draft = freshDraft(); if (dialog.open) dialog.close(); dialog.replaceChildren(); panel.replaceChildren(); panel.hidden = true; settings.disabled = false; settings.setAttribute("aria-expanded", "false"); title.textContent = "My workspace"; top.hidden = true; },
+      walkthrough.disabled = false; active = true; generation++; draft = freshDraft(); chooser = freshChooser(); searchState = freshSearch(); modalSaving = moving = false; projectList.reset(); pendingFocusControl = ""; settings.disabled = false; settings.setAttribute("aria-expanded", "false"); top.hidden = false; },
+    end() { endGuide(); mainNotices.clear(); active = false; generation++; readTurn++; pending = reading = isOpen = modalSaving = moving = false; pendingFocusControl = ""; setup = organization = runtime = null; chooserRequest = null; chooser = { ...freshChooser(), turn: chooser.turn + 1 }; searchState = freshSearch(); note = ""; readProblem = false; modalKind = ""; modalDraft = null; opener = null; draft = freshDraft(); listed = { sources: [], rows: [] }; projectList.reset(); if (dialog.open) dialog.close(); dialog.replaceChildren(); panel.replaceChildren(); panel.hidden = true; settings.disabled = false; settings.setAttribute("aria-expanded", "false"); title.textContent = "My workspace"; top.hidden = true; },
     read,
     open,
     close,

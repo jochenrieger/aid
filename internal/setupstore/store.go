@@ -46,10 +46,9 @@ type Running struct {
 
 // Record is one project row of the running catalogue projection.
 type Record struct {
-	Key        string
-	ProjectID  *string
-	Path       string
-	Collection string
+	Key       string
+	ProjectID *string
+	Path      string
 }
 
 // Records is the running projection's project rows. Available means the rows
@@ -1257,9 +1256,8 @@ const (
 
 // BindingState is the checked state of one binding.
 type BindingState struct {
-	State      string
-	Reason     *string
-	Collection string
+	State  string
+	Reason *string
 }
 
 // Check is the outcome of one bounded binding check.
@@ -1374,7 +1372,6 @@ func (s *Store) checkBinding(b Binding, keyed []Record) BindingState {
 		return state
 	}
 	record := keyed[0]
-	state.Collection = record.Collection
 	if !equalString(record.ProjectID, b.ProjectID) {
 		state.Reason = reason(ReasonProjectIDChanged)
 		return state
@@ -1876,19 +1873,6 @@ func (s *Store) Search(ctx context.Context, rootID, query string) (SearchResult,
 		Entries:   results,
 		Truncated: truncated,
 	}, nil
-}
-
-// LegacyRecords reports whether the applied external provider has records in
-// the legacy collections: the condition for offering a migration when the
-// organization is first created.
-func (s *Store) LegacyRecords(view View) bool {
-	if view.Setup == nil || view.Setup.AppliedProvider == nil || view.Setup.AppliedProvider.Mode != ModeExternal {
-		return false
-	}
-	_, rows, ok := s.currentRecords(*view.Setup)
-	return ok && slices.ContainsFunc(rows, func(r Record) bool {
-		return slices.Contains([]string{"customers", "internal", "personal", "friends"}, r.Collection)
-	})
 }
 
 // List reads one page of the registered root or of a candidate below it. It

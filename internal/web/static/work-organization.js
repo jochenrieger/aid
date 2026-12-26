@@ -21,23 +21,6 @@ export function removeNamespace(organization, id, replacement) {
   return { ...organization, namespaces: organization.namespaces.filter(n => n.id !== id), assignments: organization.assignments
     .map(a => a.namespaceId === id ? { ...a, namespaceId: replacement } : a).filter(a => a.namespaceId !== null || a.displayName !== null) };
 }
-export const LEGACY_PRESETS = Object.freeze([
-  { collection: "customers", label: "Clients" }, { collection: "internal", label: "Internal" },
-  { collection: "personal", label: "Personal" }, { collection: "friends", label: "Shared" }
-]);
-export function migrationPreview(directory, setup, organization, selectedCollections, selectedKeys) {
-  const rows = directory?.projects ?? [], bindings = setup?.bindings ?? [];
-  const eligible = [], skipped = { unregistered: 0, unresolved: 0, "collection-unmapped": 0, "already-assigned": 0 };
-  for (const key of selectedKeys) {
-    const records = rows.filter(r => r.kind === "project" && r.record_key === key), bs = bindings.filter(b => b.recordKey === key && b.state === "resolved");
-    if (records.length !== 1 || bs.length !== 1) { skipped[bindings.some(b => b.recordKey === key) ? "unresolved" : "unregistered"]++; continue; }
-    const b = bs[0];
-    if (!selectedCollections.includes(records[0].collection)) { skipped["collection-unmapped"]++; continue; }
-    if (assignmentFor(organization, b.bindingId).namespaceId !== null) { skipped["already-assigned"]++; continue; }
-    eligible.push(b.bindingId);
-  }
-  return { bindingIds: eligible, skipped };
-}
 // Both authenticated reads must agree. A saved browser catalogue alone never
 // establishes continuity, and old or unresolved choices never attach by key alone.
 export function organizationAdapters(readSetup, readOrganization, readPresentation = () => null, readMainState = () => ({ ready: Boolean(readSetup()?.available), bindings: readSetup()?.setup?.bindings ?? [] })) {

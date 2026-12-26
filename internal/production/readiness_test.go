@@ -34,7 +34,7 @@ func TestRuntimeRequestIsFixedBoundedAuthenticatedAndHasNoProxyOrRedirect(t *tes
 	if !ok || transport.Proxy != nil || client.Timeout != 2*time.Second || client.CheckRedirect(&http.Request{}, nil) == nil {
 		t.Fatal("runtime HTTP policy changed")
 	}
-	for _, scenario := range []string{"valid", "unauthorized", "bad-proof", "redirect", "too-large", "malformed", "transport"} {
+	for _, scenario := range []string{"valid", "tampered-launch", "unauthorized", "bad-proof", "redirect", "too-large", "malformed", "transport"} {
 		t.Run(scenario, func(t *testing.T) {
 			calls := 0
 			client.Transport = runtimeRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -84,6 +84,9 @@ func TestRuntimeRequestIsFixedBoundedAuthenticatedAndHasNoProxyOrRedirect(t *tes
 				hdr := http.Header{}
 				hdr.Set("Location", "https://example.invalid/")
 				hdr.Set("X-AID-Auth-Proof", replyProof)
+				if scenario == "tampered-launch" {
+					hdr.Set("X-AID-Launch", "aaaaaaaaaaaa.123")
+				}
 				return &http.Response{
 					StatusCode: status,
 					Body:       io.NopCloser(strings.NewReader(string(raw))),

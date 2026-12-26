@@ -213,3 +213,22 @@ func TestProbeOutputStaysBoundedThroughCopy(t *testing.T) {
 		t.Fatal("io.Copy bypassed the limit", n, err, output.buffer.Len())
 	}
 }
+
+func TestDoctorReadsV4DashboardArguments(t *testing.T) {
+	content := plistHeader + `<dict>
+    <key>AIDDefinitionVersion</key><integer>4</integer>
+    <key>ProgramArguments</key><array><string>/usr/bin/env</string><string>-i</string><string>/runtime/definitions/dashboard</string><string>launch</string></array>
+    <key>AIDArguments</key><array><string>/usr/bin/env</string><string>-i</string><string>PATH=/opt/tools/bin:/usr/bin</string><string>/release/bin/dashboard</string><string>serve</string><string>--port</string><string>43140</string><string>--launchd-socket</string><string>Listeners</string></array>
+    </dict></plist>`
+	args, err := NewSystem().ReadDefinition(writeFile(t, "job.plist", content))
+	if err != nil || flagValue(args, "--port") != "43140" {
+		t.Fatal(args, err)
+	}
+	host := installedMac()
+	host.Definitions[home+"/Library/LaunchAgents/"+DashboardLabel+".plist"] = args
+	in := inspection{host: host, ctx: t.Context()}
+	paths, _ := in.searchPath()
+	if strings.Join(paths, ":") != "/opt/tools/bin:/usr/bin" {
+		t.Fatal(paths)
+	}
+}

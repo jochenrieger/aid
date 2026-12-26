@@ -724,6 +724,7 @@ test('DashboardClient.purgeArtifacts enforces confirm, scan-running hygiene, 503
   assert.equal(formatPurgeReceiptSummary(1, 1024 * 1024), 'Moved 1 item (1 MiB) to Trash');
   assert.doesNotMatch(formatPurgeReceiptSummary(3, 5 * 1024 * 1024), /\bfreed\b|\breclaimed\b/i);
   assert.match(purgeRefusalLabel('recently-modified'), /5 minutes/);
+  assert.match(purgeRefusalLabel('bundle-too-large'), /more files than AID can check.*Finder/);
   assert.match(purgeRefusalLabel('target-in-use'), /running process is using it/);
   assert.match(purgeRefusalLabel('process-check-unavailable'), /could not check whether a process is using it/);
   assert.match(purgeErrorMessage({ errorCode: 'scan-running' }), /scan is currently running/i);

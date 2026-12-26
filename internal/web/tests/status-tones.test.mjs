@@ -220,6 +220,8 @@ test("nothing read past its freshness limit or from an unrefreshed page keeps gr
   data.projects[0].state = "running";
   data.containers[0].reportedHealth = "unhealthy";
   data.launchdDisabled[0].overrideState = "enabled";
+  data.launchdRuntime[2].lastExit = 78;
+  data.launchdDefinitions[1].issues = ["definition-program-missing"];
   validateSnapshot(data);
   const [route] = overview(data, "", context()).allRoutes;
   const tones = ctx => {
@@ -232,7 +234,7 @@ test("nothing read past its freshness limit or from an unrefreshed page keeps gr
       ...data.sources.flatMap(source => [sourceTone(source, ctx), ...Object.values(sourceTones(source, ctx))]),
       ...data.launchdDefinitions.flatMap(definition => {
         const observed = scheduledObservation(definition, data, ctx);
-        return [observed.status.tone, observed.overrideTone, ...(observed.gui ? [observed.gui.tone] : [])];
+        return [observed.status.tone, observed.overrideTone, ...(observed.gui ? [observed.gui.tone] : []), ...(observed.lastExitTone ? [observed.lastExitTone] : []), observed.issuesTone];
       }),
       traced.tone, traced.evidenceTone, ...evidenceTones(data, route, ctx)
     ];

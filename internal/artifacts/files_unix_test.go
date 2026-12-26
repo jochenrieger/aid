@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -122,6 +123,40 @@ func TestRunCommandInterruptAndWaitDelayEscalation(t *testing.T) {
 				}
 			} else if !os.IsNotExist(err) {
 				t.Fatal("Interrupt did not allow owned temp cleanup")
+			}
+		})
+	}
+}
+
+func TestFailedScanReportsTheCollectorsExplanation(t *testing.T) {
+	long := strings.Repeat("x", 600)
+	for name, c := range map[string]struct{ stderr, want string }{
+		"size limit":     {"agent-artifacts: JSON size limit exceeded in inventory.json. Add exclusions\n", "JSON size limit exceeded in inventory.json. Add exclusions"},
+		"unsafe text":    {"warning\nagent-artifacts: Cannot read \x1b[31ma\xffb\u202ec\nnext\n", "Cannot read [31ma b c"},
+		"long":           {strings.Repeat("noise\n", 5000) + "agent-artifacts: " + long + "\n", long[:500] + "..."},
+		"not for people": {"panic: private agent-artifacts: detail\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := syntheticConfig(t)
+			output := filepath.Join(config.StateDirectory, "stderr")
+			if err := os.WriteFile(output, []byte(c.stderr), 0600); err != nil {
+				t.Fatal(err)
+			}
+			config.run = func(ctx context.Context, _ string, _ []string) error {
+				return runCommandEnvironment(ctx, "/bin/sh", []string{"-c", `/bin/cat "$1" >&2; exit 1`, "sh", output}, nil)
+			}
+			s := New(config)
+			defer s.Close()
+			if _, err := s.StartScan(); err != nil {
+				t.Fatal(err)
+			}
+			s.mu.Lock()
+			done := s.done
+			s.mu.Unlock()
+			<-done
+			scan := s.View().Scan
+			if scan.State != "failed" || scan.Error == nil || *scan.Error != "scan-failed" || scan.Detail != c.want {
+				t.Fatalf("%+v", scan)
 			}
 		})
 	}

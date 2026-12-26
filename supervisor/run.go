@@ -237,6 +237,7 @@ var (
 
 func serveSupervisor(stateDir, catalogue string, stderr io.Writer, manifest *Manifest) int {
 	log := func(line string) { fmt.Fprintln(stderr, time.Now().UTC().Format(time.RFC3339), line) }
+	production.CheckStartupPath(log)
 	config, err := control.SystemConfig(stateDir, log)
 	if err != nil {
 		fmt.Fprintln(stderr, "aid-control:", err)

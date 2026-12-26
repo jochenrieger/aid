@@ -264,7 +264,7 @@ await sleep(400);
 await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
 await sleep(5200);
 await demo('card', `${logo}<h1>Install in one line</h1>
-  <div class="term"><div class="tb"><span class="lights"></span>Terminal</div><pre><b>$</b> curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v0.9.0-rc.3
+  <div class="term"><div class="tb"><span class="lights"></span>Terminal</div><pre><b>$</b> curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1
 <i>Checksum verified · AID lists what it will install and asks first</i>
 <em>AID opens in your browser, already signed in.</em></pre></div><small>No sudo, Go or Xcode needed</small>`);
 await sleep(6400);

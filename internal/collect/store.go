@@ -700,6 +700,14 @@ func (s *Store) finishDefinitionsRefresh() {
 	}
 }
 
+// endDefinitionRefresh releases waiting definition-selection readers if a
+// scheduled definitions refresh is abandoned before Store.apply runs.
+func (s *Store) endDefinitionRefresh() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finishDefinitionsRefresh()
+}
+
 // LaunchdSelection waits once for an overlapping definitions publication. It
 // never holds the Store lock during a wait and never collects or polls. The
 // injected clock is read after completion, under the lock, so new observations

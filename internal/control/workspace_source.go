@@ -58,7 +58,7 @@ func (s *WorkspaceSource) current(ctx context.Context) (*catalogueSource, error)
 		if selected != nil {
 			reg := selected.Registration()
 			s.selected = selected
-			s.reader = s.config.sourceForReader(work.New(work.Config{Directory: reg.CatalogueDirectory, CatalogueEvidence: &reg.CatalogueEvidence}))
+			s.reader = s.config.sourceForReader(work.New(work.Config{Directory: reg.CatalogueDirectory, CatalogueEvidence: &reg.CatalogueEvidence}), false)
 		}
 	}
 	return s.reader, nil

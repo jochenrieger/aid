@@ -789,6 +789,7 @@ func runRegister(ctx context.Context, a arguments, c config, state string, inven
 	} else {
 		scanOpts.fs = newAnchoredCandidateFS(groupBaseDir, targetAnchor)
 	}
+	defer closeFS(scanOpts.fs)
 	sc := newScanner(ctx, c, scanOpts)
 	defer sc.git.Close()
 
@@ -1089,24 +1090,9 @@ func runRegister(ctx context.Context, a arguments, c config, state string, inven
 		return pyLess(text(a["id"]), text(b["id"]))
 	})
 
-	physTotal := map[string]any{}
-	protectedTotal := 0
-	for _, v := range updatedBundles {
-		b := obj(v)
-		if flag(b["protected"]) {
-			protectedTotal++
-		}
-		for _, mv := range arr(b["members"]) {
-			m := obj(mv)
-			physTotal[physicalKey(m)] = m["size"]
-		}
-	}
 	inventory["bundles"] = updatedBundles
-	inventory["totals"] = object{
-		"files":             num(len(physTotal)),
-		"bytes":             physicalSum(physTotal),
-		"bundles":           num(len(updatedBundles)),
-		"protected_bundles": num(protectedTotal),
+	if err := setTotals(ctx, inventory); err != nil {
+		return err
 	}
 
 	// Write explicit tool-event assessment + declared provenance into decisions.json.

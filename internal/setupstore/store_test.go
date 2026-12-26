@@ -160,8 +160,8 @@ func (f *fixture) setRecords(rows ...Record) {
 	f.records = Records{Available: true, Version: time.Now().String(), Rows: rows}
 }
 
-func record(key, project, path, collection string) Record {
-	r := Record{Key: key, Path: path, Collection: collection}
+func record(key, project, path string) Record {
+	r := Record{Key: key, Path: path}
 	if project != "" {
 		r.ProjectID = &project
 	}
@@ -417,7 +417,7 @@ func TestRootAndCatalogueChecks(t *testing.T) {
 func TestProviderStagingKeepsTheAppliedRegistration(t *testing.T) {
 	f := newFixture(t)
 	f.platform.child(testRoot, "site", 201)
-	f.setRecords(record("project:site", "site", testRoot+"/site", ""))
+	f.setRecords(record("project:site", "site", testRoot+"/site"))
 	revision := f.connected(t)
 	view := f.store.View()
 	registered := must(f.store.RegisterRecords(revision, view.Setup.Workspace.Root.RootID, []string{"project:site"}))
@@ -503,8 +503,8 @@ func TestCheckoutRegistrationBindsExactRecordsAndTwoCheckouts(t *testing.T) {
 	f := newFixture(t)
 	root := f.platform.dir(testRoot, 100)
 	root.children = []Child{f.platform.child(testRoot, "site-a", 201), f.platform.child(testRoot, "site-b", 202), f.platform.child(testRoot, "loose", 203), f.platform.child(testRoot, "twin", 204)}
-	f.setRecords(record("project:site@site-a", "site", testRoot+"/site-a", "customers"), record("project:site@site-b", "site", testRoot+"/site-b", "personal"),
-		record("project:twin-1", "twin", testRoot+"/twin", ""), record("project:twin-2", "twin", testRoot+"/twin", ""))
+	f.setRecords(record("project:site@site-a", "site", testRoot+"/site-a"), record("project:site@site-b", "site", testRoot+"/site-b"),
+		record("project:twin-1", "twin", testRoot+"/twin"), record("project:twin-2", "twin", testRoot+"/twin"))
 	revision := f.connected(t)
 	rootID := f.store.View().Setup.Workspace.Root.RootID
 	a, b, loose, twin := f.candidateFor(t, "site-a"), f.candidateFor(t, "site-b"), f.candidateFor(t, "loose"), f.candidateFor(t, "twin")
@@ -535,7 +535,7 @@ func TestCheckoutRegistrationBindsExactRecordsAndTwoCheckouts(t *testing.T) {
 		}
 	}
 	// A candidate whose directory changed since it was listed is not bound.
-	f.setRecords(append(f.records.Rows, record("project:loose", "loose", testRoot+"/loose", ""))...)
+	f.setRecords(append(f.records.Rows, record("project:loose", "loose", testRoot+"/loose"))...)
 	f.platform.dir(testRoot+"/loose", 299)
 	drift, err := f.store.RegisterCheckouts(result.View.Revision, rootID, []string{loose})
 	if err != nil || len(drift.Registered) != 0 || drift.Skipped[0].Reason != SkipCandidateUnknown {
@@ -552,7 +552,7 @@ func TestBindingStatesFollowRecordsAndDirectoryIncarnation(t *testing.T) {
 	f := newFixture(t)
 	root := f.platform.dir(testRoot, 100)
 	root.children = []Child{f.platform.child(testRoot, "a", 201), f.platform.child(testRoot, "b", 202), f.platform.child(testRoot, "c", 203), f.platform.child(testRoot, "d", 204)}
-	f.setRecords(record("project:a", "a", testRoot+"/a", ""), record("project:b", "b", testRoot+"/b", ""), record("project:c", "c", testRoot+"/c", ""), record("project:d", "d", testRoot+"/d", ""))
+	f.setRecords(record("project:a", "a", testRoot+"/a"), record("project:b", "b", testRoot+"/b"), record("project:c", "c", testRoot+"/c"), record("project:d", "d", testRoot+"/d"))
 	revision := f.connected(t)
 	rootID := f.store.View().Setup.Workspace.Root.RootID
 	result := must(f.store.RegisterCheckouts(revision, rootID, []string{f.candidateFor(t, "a"), f.candidateFor(t, "b"), f.candidateFor(t, "c"), f.candidateFor(t, "d")}))
@@ -560,7 +560,7 @@ func TestBindingStatesFollowRecordsAndDirectoryIncarnation(t *testing.T) {
 	// a: same path, new directory. b: path gone. c: record gone. d: declared ID changed.
 	f.platform.dir(testRoot+"/a", 301)
 	delete(f.platform.dirs, testRoot+"/b")
-	f.setRecords(record("project:a", "a", testRoot+"/a", ""), record("project:b", "b", testRoot+"/b", ""), record("project:d", "d2", testRoot+"/d", ""))
+	f.setRecords(record("project:a", "a", testRoot+"/a"), record("project:b", "b", testRoot+"/b"), record("project:d", "d2", testRoot+"/d"))
 	view := must(f.store.Retire(result.View.Revision, ids[3]))
 	check := f.store.Check(view)
 	for i, want := range []string{ReasonIdentityChanged, ReasonPathMissing, ReasonRecordAbsent} {
@@ -592,12 +592,12 @@ func TestReassociationPreservesTheBindingAndRetireForgetRules(t *testing.T) {
 	f := newFixture(t)
 	root := f.platform.dir(testRoot, 100)
 	root.children = []Child{f.platform.child(testRoot, "old", 201), f.platform.child(testRoot, "new", 202), f.platform.child(testRoot, "taken", 203)}
-	f.setRecords(record("project:old", "site", testRoot+"/old", ""), record("project:taken", "taken", testRoot+"/taken", ""))
+	f.setRecords(record("project:old", "site", testRoot+"/old"), record("project:taken", "taken", testRoot+"/taken"))
 	revision := f.connected(t)
 	rootID := f.store.View().Setup.Workspace.Root.RootID
 	result := must(f.store.RegisterCheckouts(revision, rootID, []string{f.candidateFor(t, "old"), f.candidateFor(t, "taken")}))
 	id := result.Registered[0]
-	f.setRecords(record("project:site", "site", testRoot+"/new", ""), record("project:taken", "taken", testRoot+"/taken", ""))
+	f.setRecords(record("project:site", "site", testRoot+"/new"), record("project:taken", "taken", testRoot+"/taken"))
 	if _, _, err := f.store.Reassociate(result.View.Revision, id, rootID, f.candidateFor(t, "taken")); !errors.Is(err, ErrAlreadyBound) {
 		t.Fatal("a binding moved onto another binding's record", err)
 	}
@@ -637,9 +637,9 @@ func TestRegisterRecordsStaysBelowTheRoot(t *testing.T) {
 	f.platform.dir(testRoot+"/other/site", 205)
 	f.platform.dir(testRoot+"/mounted", 206).proof.Device = 2
 	f.platform.dir("/Users/example/elsewhere", 207)
-	f.setRecords(record("project:inside", "inside", testRoot+"/inside", "internal"), record("project:deep", "deep", testRoot+"/deep/site", ""),
-		record("project:foreign", "foreign", testRoot+"/other/site", ""), record("project:mounted", "m", testRoot+"/mounted", ""),
-		record("project:elsewhere", "e", "/Users/example/elsewhere", ""), record("project:prefix", "p", testRoot+"x/site", ""))
+	f.setRecords(record("project:inside", "inside", testRoot+"/inside"), record("project:deep", "deep", testRoot+"/deep/site"),
+		record("project:foreign", "foreign", testRoot+"/other/site"), record("project:mounted", "m", testRoot+"/mounted"),
+		record("project:elsewhere", "e", "/Users/example/elsewhere"), record("project:prefix", "p", testRoot+"x/site"))
 	revision := f.connected(t)
 	rootID := f.store.View().Setup.Workspace.Root.RootID
 	result := must(f.store.RegisterRecords(revision, rootID, []string{"project:inside", "project:deep", "project:foreign", "project:mounted", "project:elsewhere", "project:prefix", "project:absent"}))
@@ -660,7 +660,7 @@ func TestRegisterRecordsStaysBelowTheRoot(t *testing.T) {
 func TestBindingLimitRefusesTheWholeRegistration(t *testing.T) {
 	f := newFixture(t)
 	f.platform.dir(testRoot+"/last", 201)
-	f.setRecords(record("project:last", "last", testRoot+"/last", ""))
+	f.setRecords(record("project:last", "last", testRoot+"/last"))
 	revision := f.connected(t)
 	view := f.store.View()
 	setup := view.Setup.clone()
@@ -759,7 +759,7 @@ func TestResolveChecksEveryComponent(t *testing.T) {
 func TestDocumentRoundTripIsStrict(t *testing.T) {
 	f := newFixture(t)
 	f.platform.dir(testRoot+"/a", 201)
-	f.setRecords(record("project:a", "", testRoot+"/a", ""))
+	f.setRecords(record("project:a", "", testRoot+"/a"))
 	revision := f.connected(t)
 	must(f.store.RegisterRecords(revision, f.store.View().Setup.Workspace.Root.RootID, []string{"project:a"}))
 	parsed, problem := parseDocument(f.file.data, testHost)
@@ -779,7 +779,7 @@ func TestMainFolderSelectionStaysBoundAndMigrates(t *testing.T) {
 	f := newFixture(t)
 	root := f.platform.dir(testRoot, 100)
 	root.children = []Child{f.platform.child(testRoot, "one", 201), f.platform.child(testRoot, "two", 202)}
-	f.setRecords(record("site@one", "site", testRoot+"/one", ""), record("site@two", "site", testRoot+"/two", ""))
+	f.setRecords(record("site@one", "site", testRoot+"/one"), record("site@two", "site", testRoot+"/two"))
 	revision := f.connected(t)
 	registered := must(f.store.RegisterRecords(revision, f.store.View().Setup.Workspace.Root.RootID, []string{"site@one", "site@two"}))
 	ids := registered.Registered
@@ -842,13 +842,13 @@ func TestMainFolderExplicitReassociation(t *testing.T) {
 		f := newFixture(t)
 		root := f.platform.dir(testRoot, 100)
 		root.children = []Child{f.platform.child(testRoot, "old", 201), f.platform.child(testRoot, "new", 202)}
-		f.setRecords(record("old", "site", testRoot+"/old", ""))
+		f.setRecords(record("old", "site", testRoot+"/old"))
 		revision := f.connected(t)
 		rootID := f.store.View().Setup.Workspace.Root.RootID
 		registered := must(f.store.RegisterRecords(revision, rootID, []string{"old"}))
 		id := registered.Registered[0]
 		view := must(f.store.SelectMain(registered.View.Revision, id))
-		f.setRecords(record("new", nextID, testRoot+"/new", ""))
+		f.setRecords(record("new", nextID, testRoot+"/new"))
 		view, _, err := f.store.Reassociate(view.Revision, id, rootID, f.candidateFor(t, "new"))
 		if err != nil {
 			t.Fatal(err)
@@ -925,7 +925,7 @@ func TestSelectMainChecksOnlyItsTarget(t *testing.T) {
 	first, second := testRoot+"/first", testRoot+"/second"
 	f.platform.dir(first, 201)
 	f.platform.dir(second, 202)
-	f.setRecords(record("project:first", "site", first, ""), record("project:second", "site", second, ""))
+	f.setRecords(record("project:first", "site", first), record("project:second", "site", second))
 	revision := f.connected(t)
 	rootID := f.store.View().Setup.Workspace.Root.RootID
 	result := must(f.store.RegisterRecords(revision, rootID, []string{"project:first", "project:second"}))
@@ -947,7 +947,7 @@ func TestRegistrationIndexesSeeBindingsAddedInTheSameCall(t *testing.T) {
 			path := testRoot + "/site"
 			f.platform.dir(path, 201)
 			key := "project:site"
-			f.setRecords(record(key, "site", path, ""))
+			f.setRecords(record(key, "site", path))
 			revision := f.connected(t)
 			rootID := f.store.View().Setup.Workspace.Root.RootID
 			var result Registration

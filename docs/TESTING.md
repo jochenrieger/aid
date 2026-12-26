@@ -126,6 +126,13 @@ changes:
 AID_TEST_COVERS_BROWSER=1 ./scripts/go.sh test ./internal/covers -run Browser -count=1 -v
 ```
 
+To see where a large Artifacts scan spends its time and bytes, profile a
+synthetic workspace of ten folders. It takes about a minute:
+
+```sh
+AID_TEST_ARTIFACT_SCALE=1 ./scripts/go.sh test ./internal/artifactscan -run LargeWorkspaceScanProfile -count=1 -v
+```
+
 ## Choosing a test to write
 
 Pick the cheapest check that reliably detects the failure. A new test must

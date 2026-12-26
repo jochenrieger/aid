@@ -15,12 +15,12 @@ func authoredLaunchdAnswer(text string) collect.CommandResult {
 	return collect.CommandResult{Stdout: []byte(text)}
 }
 func TestLaunchdListDocumentedTupleAndExactLabels(t *testing.T) {
-	out := ParseLaunchdList(context.Background(), authoredLaunchdAnswer("PID\tStatus\tLabel\n12\t0\tsynthetic.running\n-\t-15\tsynthetic.idle\n2147483647\t-2147483648\tliteral<name>\u202e\n-\t2147483647\t label with spaces \n"))
-	if out.Availability != model.OK || !out.Complete || len(out.Rows) != 4 || len(out.Issues) != 0 {
+	out := ParseLaunchdList(context.Background(), authoredLaunchdAnswer("PID\tStatus\tLabel\n12\t0\tsynthetic.running\n-\t-15\tsynthetic.idle\n-\t78\tsynthetic.exconfig\n2147483647\t-2147483648\tliteral<name>\u202e\n-\t2147483647\t label with spaces \n"))
+	if out.Availability != model.OK || !out.Complete || len(out.Rows) != 5 || len(out.Issues) != 0 {
 		t.Fatal("documented tuple rejected")
 	}
-	if out.Rows[0].PID == nil || *out.Rows[0].PID != 12 || out.Rows[1].PID != nil || out.Rows[1].LastExit != -15 || out.Rows[2].LastExit != -2147483648 || out.Rows[3].Label != " label with spaces " {
-		t.Fatal("PID, signal or literal label changed")
+	if out.Rows[0].PID == nil || *out.Rows[0].PID != 12 || out.Rows[1].PID != nil || out.Rows[1].LastExit != -15 || out.Rows[2].PID != nil || out.Rows[2].LastExit != 78 || out.Rows[3].LastExit != -2147483648 || out.Rows[4].Label != " label with spaces " {
+		t.Fatal("PID, signal, exit 78 or literal label changed")
 	}
 	for _, text := range []string{"PID\tStatus\tLabel\r\n-\t0\tsynthetic.idle\r\n", "PID\tStatus\tLabel\n"} {
 		value := ParseLaunchdList(context.Background(), authoredLaunchdAnswer(text))

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ARTIFACT_VIEW_KEY, readArtifactView, writeArtifactView, saveArtifactViewPatch, defaultArtifactView, decisionToastText, undoErrorMessage } from '../static/artifacts-model.js';
 import {
   SCOPES, FILTER_CHIPS, FILTER_GROUPS, SORT_OPTIONS,
-  effectiveLifecycle, stateLabel, scopeCounts, purgeQueueSummary, filterBundles,
+  effectiveLifecycle, stateLabel, scopeCounts, movableBundles, purgeQueueSummary, filterBundles,
   groupBundlesByProject, normalizeProjectPath, matchesFilterChip,
   scanStaleness, formatRelativeAge, formatExpiry, formatRevisit, staleWords, decisionReason,
   bundleTypeSummary, gitStatusBadge, decisionEligibility, decisionErrorMessage,
@@ -107,6 +107,15 @@ test('all 6 scopes, v1 fallback, purge queue summary and soonest-expiry task sor
   assert.equal(queue.bytes, 3 * 1024 * 1024);
   assert.match(queue.label, /2 items · 3 MiB queued for Trash/);
   assert.doesNotMatch(queue.label, /freed|reclaimed/i);
+  assert.equal(queue.tooLarge, 0);
+
+  // A bundle with a shortened file list stays in the queue but is never offered for the Trash.
+  const huge = { ...bundles[2], id: 'purge-huge', files: 6000, members_truncated: true };
+  const mixed = purgeQueueSummary([...bundles, huge], NOW);
+  assert.deepEqual([mixed.count, mixed.bytes, mixed.tooLarge], [2, 3 * 1024 * 1024, 1]);
+  assert.deepEqual(movableBundles([huge, bundles[2]], NOW).map(b => b.id), ['purge-ephemeral']);
+  assert.equal(scopeCounts([huge], NOW).purge, 1);
+  assert.equal(stateLabel(huge, NOW), 'Too large to move');
 
   assert.equal(effectiveLifecycle(bundles[3], NOW), 'purge_ready');
   assert.equal(formatExpiry('2026-11-23T00:00:00Z', NOW), 'Expires in 12h');

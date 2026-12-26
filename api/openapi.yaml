@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AID cached local API",
-    "version": "0.9.0",
-    "description": "Provisional v1. IPv4 loopback only. Host must equal the actual bound authority. Supplied Origin must be the same HTTP origin. Bearer token is never accepted from a URL. API reads do not collect: artifact reads lazily load a bounded private metadata inventory, never source files or report HTML. Work reads load the catalogue producer's saved projection and the covers it names from one configured directory; they collect nothing and write nothing. The three names edits change saved names alone. The preferences save (/api/v1/work/preferences/save) replaces Work's favourites, their order, the list form and the opening tab in AID's private state alone; it stores no catalogue record, thumbnail, token or path, and the catalogue producer remains the only collector and writer of catalogue data. The work refresh POST queues the existing confirmed bundled worker asynchronously with one pending attempt; it never starts a provider and refuses external, none, fixture or unavailable modes. The artifact scan POST explicitly starts the native Go agent-artifacts collector asynchronously (all configured roots or one verified repository within a discover root). The artifact decide POST writes validated lifespan decisions atomically under the private agent-artifacts state lock without touching candidate files. Every POST needs the same-origin Origin header. Private responses are no-store. The local server route (/api/v1/work/local) reads the status of declared or legacy enrolled local servers from AID's separate control supervisor and forwards one strictly typed start or stop action to it; the API executes nothing itself and never starts a supervisor. Setup settings and organization POSTs write only AID's private setup.json and work-organization.json under one shared mutation lock. No setup route invokes launchd, the operator or a collector. Directory checks read only registered identities and bounded children of the registered root."
+    "version": "1.0.0",
+    "description": "v1.0 contract: public file and extension schemas (aid-directory/1, aid/v1 in .aid.yml, aid-tools/1 in TOOLS.yml, and agent-artifacts.roots/v1) are stable; the local loopback HTTP API (/api/v1/...) serves the bundled AID UI and CLI (aid open, aid workspace) and evolves additively within v1. IPv4 loopback only. Host must equal the actual bound authority. Supplied Origin must be the same HTTP origin. Bearer token is never accepted from a URL. API reads do not collect: artifact reads lazily load a bounded private metadata inventory, never source files or report HTML. Work reads load the catalogue producer's saved projection and the covers it names from one configured directory; they collect nothing and write nothing. The three names edits change saved names alone. The preferences save (/api/v1/work/preferences/save) replaces Work's favourites, their order, the list form and the opening tab in AID's private state alone; it stores no catalogue record, thumbnail, token or path, and the catalogue producer remains the only collector and writer of catalogue data. The work refresh POST queues the existing confirmed bundled worker asynchronously with one pending attempt; it never starts a provider and refuses external, none, fixture or unavailable modes. The artifact scan POST explicitly starts the native Go agent-artifacts collector asynchronously (all configured roots or one verified repository within a discover root). The artifact decide POST writes validated lifespan decisions atomically under the private agent-artifacts state lock without touching candidate files. Every POST needs the same-origin Origin header. Private responses are no-store. The local server route (/api/v1/work/local) reads the status of declared or legacy enrolled local servers from AID's separate control supervisor and forwards one strictly typed start or stop action to it; the API executes nothing itself and never starts a supervisor. Setup settings and organization POSTs write only AID's private setup.json and work-organization.json under one shared mutation lock. No setup route invokes launchd, the operator or a collector. Directory checks read only registered identities and bounded children of the registered root."
   },
   "servers": [
     {
@@ -3665,46 +3665,6 @@
         "parameters": [{ "name": "Origin", "in": "header", "required": true, "schema": { "type": "string" } }]
       }
     },
-    "/api/v1/setup/checkouts/register-all": {
-      "post": {
-        "operationId": "registerAllSetupCheckouts",
-        "description": "Registers bindings for every currently discovered, unbound, unambiguous project inside any registered workspace root.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetupRegisterAllRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The committed setup envelope and registration summary",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetupResponse"
-                }
-              }
-            }
-          },
-          "400": { "description": "bad-request", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "401": { "description": "Authentication required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "403": { "description": "Unexpected host or origin, or origin-required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "405": { "description": "Method refused, with Allow: POST", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "revision-conflict or revision-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "413": { "description": "body-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "415": { "description": "unsupported-media-type", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "root-required, root-unknown, root-changed, binding-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetupError" } } } },
-          "500": { "description": "encoding-failed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "setup-unavailable, setup-write-failed, setup-write-uncertain or response-limit", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
-        },
-        "security": [{ "bearerAuth": [] }],
-        "parameters": [{ "name": "Origin", "in": "header", "required": true, "schema": { "type": "string" } }]
-      }
-    },
     "/api/v1/setup/directory/list": {
       "post": {
         "operationId": "listSetupDirectory",
@@ -5341,149 +5301,6 @@
         ]
       }
     },
-    "/api/v1/work/organization/migrate": {
-      "post": {
-        "operationId": "migrateWorkOrganization",
-        "description": "Only while legacyMigration is available: creates the listed collections' namespaces, assigns each listed binding by its current record's collection and sets completed, in one write. Needs the bearer token, the same-origin Origin header, Content-Type application/json (optionally with charset=utf-8), no query and a body of at most 1048576 bytes without unknown, missing or repeated members. The token is checked before the body is read.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkOrganizationMigrateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The committed envelope with created and skipped",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkOrganizationMigrated"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "bad-request: a non-empty query, a body that is not one strict object, or at any level an unknown, missing or repeated member, a member of the wrong JSON type or a malformed identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Bearer token required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Unexpected host or origin, or origin-required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Method refused, with Allow: POST",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "revision-conflict (reload and keep the draft; never replay a removal or retirement) or revision-limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "body-limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "unsupported-media-type",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "organization-invalid, label-invalid, label-duplicate, namespace-limit, assignment-limit, binding-unknown, migration-unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "work-organization-unavailable, work-organization-write-failed, work-organization-write-uncertain or response-limit",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "encoding-failed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "Origin",
-            "in": "header",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      }
-    },
     "/api/v1/work/refresh": {
       "post": {
         "summary": "Queue a bundled catalogue refresh",
@@ -6984,7 +6801,7 @@
           },
           "reportedState": {
             "type": "string",
-            "description": "The DDEV status word. A live source derives it from DDEV's project registry and the local engine's container list by the rules DDEV 1.25.4 and 1.25.5 apply; it is not output of ddev list. Empty when the observer could not decide."
+            "description": "The DDEV status word. A live source derives it from DDEV's project registry and the local engine's container list by the rules DDEV 1.25.4, 1.25.5 and 1.25.6 apply; it is not output of ddev list. Empty when the observer could not decide."
           },
           "urls": {
             "type": "array",
@@ -7380,7 +7197,7 @@
           "version": {
             "type": "string",
             "enum": [
-              "0.9.0"
+              "1.0.0"
             ]
           },
           "revision": {
@@ -7868,6 +7685,9 @@
                 "definition-label-invalid",
                 "definition-malformed",
                 "definition-network-state-unimplemented",
+                "definition-path-missing",
+                "definition-program-missing",
+                "definition-program-not-executable",
                 "definition-run-at-load-invalid",
                 "definition-start-interval-invalid",
                 "definition-token-limit",
@@ -11577,6 +11397,11 @@
               }
             ]
           },
+          "detail": {
+            "type": "string",
+            "maxLength": 503,
+            "description": "One line of plain text in which the scanner explains why it failed. Present only when it printed one."
+          },
           "error": {
             "anyOf": [
               {
@@ -12372,6 +12197,9 @@
             "items": {
               "$ref": "#/components/schemas/ArtifactMember"
             }
+          },
+          "members_truncated": {
+            "type": "boolean"
           },
           "members_total": {
             "type": "integer",
@@ -14408,20 +14236,6 @@
           }
         }
       },
-      "SetupRegisterAllRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "ifRevision"
-        ],
-        "properties": {
-          "ifRevision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          }
-        }
-      },
       "SetupDesired": {
         "type": "object",
         "additionalProperties": false,
@@ -15536,7 +15350,8 @@
               "completed",
               "dismissed",
               "not-applicable"
-            ]
+            ],
+            "description": "Kept for files of an earlier version; a new file records not-applicable."
           }
         },
         "description": "Namespaces in display order; absence from assignments or a null namespaceId is Unassigned. An assignment with both values null is not stored."
@@ -15580,7 +15395,7 @@
         "description": "A binding as the organization sees it: no path."
       },
       "WorkOrganizationResponse": {
-        "description": "aid.work-organization/1 in the three states of WorkPreferencesResponse, plus the read-only bindings. Nothing saved: revision 0 and the empty organization with the legacy migration state a first write records.",
+        "description": "aid.work-organization/1 in the three states of WorkPreferencesResponse, plus the read-only bindings. Nothing saved: revision 0 and the empty organization.",
         "anyOf": [
           {
             "type": "object",
@@ -15709,120 +15524,6 @@
           }
         }
       },
-      "WorkOrganizationMigrated": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "schema",
-          "available",
-          "persistent",
-          "reason",
-          "revision",
-          "organization",
-          "bindings",
-          "created",
-          "skipped"
-        ],
-        "properties": {
-          "schema": {
-            "type": "string",
-            "enum": [
-              "aid.work-organization/1"
-            ]
-          },
-          "available": {
-            "type": "boolean"
-          },
-          "persistent": {
-            "type": "boolean",
-            "description": "False for a store that keeps its document in memory only: fixture mode and a platform without persistence."
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetupReason"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "revision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "organization": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkOrganization"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "bindings": {
-            "type": "array",
-            "maxItems": 2048,
-            "items": {
-              "$ref": "#/components/schemas/WorkOrganizationBinding"
-            }
-          },
-          "created": {
-            "type": "array",
-            "maxItems": 4,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection",
-                "namespaceId"
-              ],
-              "properties": {
-                "collection": {
-                  "type": "string",
-                  "enum": [
-                    "customers",
-                    "internal",
-                    "personal",
-                    "friends"
-                  ]
-                },
-                "namespaceId": {
-                  "type": "string",
-                  "pattern": "^ns_[A-Za-z0-9_-]{21}[AQgw]$"
-                }
-              }
-            }
-          },
-          "skipped": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "bindingId",
-                "reason"
-              ],
-              "properties": {
-                "bindingId": {
-                  "type": "string",
-                  "pattern": "^bd_[A-Za-z0-9_-]{21}[AQgw]$"
-                },
-                "reason": {
-                  "type": "string",
-                  "enum": [
-                    "unresolved",
-                    "collection-unmapped",
-                    "already-assigned"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      },
       "WorkOrganizationErrorCode": {
         "type": "string",
         "enum": [
@@ -15837,7 +15538,6 @@
           "assignment-limit",
           "binding-unknown",
           "namespace-unknown",
-          "migration-unavailable",
           "revision-conflict",
           "revision-limit",
           "work-organization-unavailable",
@@ -15845,7 +15545,7 @@
           "work-organization-write-uncertain",
           "response-limit"
         ],
-        "description": "The error codes of the organization routes besides the general ones. 422 organization-invalid (a shape or reference rule; Error carries no request value), label-invalid, label-duplicate, namespace-limit, assignment-limit, binding-unknown, namespace-unknown, migration-unavailable. 409 revision-conflict, revision-limit. 503 work-organization-unavailable, work-organization-write-failed, work-organization-write-uncertain and response-limit."
+        "description": "The error codes of the organization routes besides the general ones. 422 organization-invalid (a shape or reference rule; Error carries no request value), label-invalid, label-duplicate, namespace-limit, assignment-limit, binding-unknown, namespace-unknown. 409 revision-conflict, revision-limit. 503 work-organization-unavailable, work-organization-write-failed, work-organization-write-uncertain and response-limit."
       },
       "WorkOrganizationSaveRequest": {
         "type": "object",
@@ -15897,61 +15597,6 @@
                 "type": "null"
               }
             ]
-          }
-        }
-      },
-      "WorkOrganizationMigrateRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": [
-          "ifRevision",
-          "namespaces",
-          "bindingIds"
-        ],
-        "properties": {
-          "ifRevision": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991,
-            "description": "The store's revision the page holds: 0 while nothing is saved."
-          },
-          "namespaces": {
-            "type": "array",
-            "maxItems": 4,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "collection",
-                "label"
-              ],
-              "properties": {
-                "collection": {
-                  "type": "string",
-                  "enum": [
-                    "customers",
-                    "internal",
-                    "personal",
-                    "friends"
-                  ]
-                },
-                "label": {
-                  "type": "string",
-                  "minLength": 1,
-                  "x-max-utf8-bytes": 80,
-                  "description": "Valid UTF-8, no Cc/Cf, no U+FFFD, no surrounding White_Space; rejected, never trimmed. Duplicates compare with simple case folding without normalization."
-                }
-              }
-            }
-          },
-          "bindingIds": {
-            "type": "array",
-            "maxItems": 2048,
-            "uniqueItems": true,
-            "items": {
-              "type": "string",
-              "pattern": "^bd_[A-Za-z0-9_-]{21}[AQgw]$"
-            }
           }
         }
       },

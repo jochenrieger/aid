@@ -3,9 +3,14 @@ package adapters
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -14,19 +19,31 @@ import (
 	"github.com/jochenrieger/aid/internal/platform"
 )
 
-const LaunchdDefinitionsCoverage = "current-user-on-disk-launchagents; declarations-only; runtime-enablement-and-next-run-unknown"
+const (
+	LaunchdDefinitionsCoverage = "current-user-on-disk-launchagents; declarations-only; runtime-enablement-and-next-run-unknown"
+	launchdTargetStatTimeout   = 750 * time.Millisecond
+	launchdTargetStatMargin    = 250 * time.Millisecond
+)
 
 type LaunchdDefinitionsConfig struct {
-	Inspector    platform.DefinitionInspector
-	Identity     *model.Identity
-	Now          func() time.Time
-	BeginRefresh func()
+	Inspector platform.DefinitionInspector
+	Identity  *model.Identity
+	Now       func() time.Time
+	// Stat performs bounded, read-only existence and mode checks for declared
+	// program and PATH targets. Defaults to os.Stat when nil; tests inject a
+	// synthetic stat seam so unit tests never inspect the live host.
+	Stat func(string) (fs.FileInfo, error)
+	// TargetTimeout caps how long a collection waits for target stat checks
+	// before returning already-read definitions without target findings.
+	// Defaults to launchdTargetStatTimeout when <= 0.
+	TargetTimeout time.Duration
 }
 
 type launchdDefinitionsSource struct {
-	config LaunchdDefinitionsConfig
-	spec   collect.SourceSpec
-	busy   sync.Mutex
+	config   LaunchdDefinitionsConfig
+	spec     collect.SourceSpec
+	busy     sync.Mutex
+	statBusy atomic.Bool
 	// Only opaque fingerprints survive collection. A missing directory identity
 	// on a failed read is unknown, not evidence that the scope changed.
 	home, directory string
@@ -42,6 +59,12 @@ func LaunchdDefinitionsSource(c LaunchdDefinitionsConfig) collect.Source {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
+	if c.Stat == nil {
+		c.Stat = os.Stat
+	}
+	if c.TargetTimeout <= 0 {
+		c.TargetTimeout = launchdTargetStatTimeout
+	}
 	return &launchdDefinitionsSource{config: c, spec: spec}
 }
 func (s *launchdDefinitionsSource) Spec() collect.SourceSpec { return s.spec }
@@ -54,8 +77,97 @@ func LaunchdDefinitionIssueCodes() []string {
 		"definition-filename-invalid", "definition-depth-limit", "definition-disabled-invalid", "definition-duplicate-key", "definition-file-byte-limit",
 		"definition-file-changed", "definition-file-limit", "definition-file-not-regular", "definition-file-unavailable",
 		"definition-keep-alive-invalid", "definition-keep-alive-omitted", "definition-label-ambiguous", "definition-label-invalid",
-		"definition-malformed", "definition-network-state-unimplemented", "definition-run-at-load-invalid", "definition-start-interval-invalid",
+		"definition-malformed", "definition-network-state-unimplemented", "definition-path-missing", "definition-program-missing",
+		"definition-program-not-executable", "definition-run-at-load-invalid", "definition-start-interval-invalid",
 		"definition-token-limit", "definition-total-byte-limit",
+	}
+}
+
+type launchdTargetCheck struct {
+	index   int
+	targets launchdTargets
+}
+
+func isMissingTargetErr(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
+func inspectLaunchdTargets(ctx context.Context, targets launchdTargets, stat func(string) (fs.FileInfo, error)) []string {
+	var out []string
+	for _, prog := range targets.programs {
+		if ctx.Err() != nil {
+			return nil
+		}
+		info, err := stat(prog)
+		if err != nil {
+			if isMissingTargetErr(err) {
+				out = append(out, "definition-program-missing")
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			out = append(out, "definition-program-not-executable")
+		}
+	}
+	for _, dir := range targets.pathEntries {
+		if ctx.Err() != nil {
+			return nil
+		}
+		info, err := stat(dir)
+		if isMissingTargetErr(err) || (err == nil && !info.IsDir()) {
+			out = append(out, "definition-path-missing")
+			break
+		}
+	}
+	return out
+}
+
+func (s *launchdDefinitionsSource) applyTargetChecks(ctx context.Context, checks []launchdTargetCheck, rows []model.LaunchdDefinition) {
+	if len(checks) == 0 || ctx.Err() != nil {
+		return
+	}
+	budget := s.config.TargetTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining := time.Until(deadline) - launchdTargetStatMargin
+		if remaining <= 0 {
+			return
+		}
+		if remaining < budget {
+			budget = remaining
+		}
+	}
+	// Never spawn a second worker while an earlier stat call is wedged on a
+	// stalled mount; keep the already-read definitions intact instead.
+	if !s.statBusy.CompareAndSwap(false, true) {
+		return
+	}
+	statCtx, statCancel := context.WithTimeout(ctx, budget)
+	defer statCancel()
+	stat := s.config.Stat
+	done := make(chan [][]string, 1)
+	go func() {
+		defer s.statBusy.Store(false)
+		findings := make([][]string, len(checks))
+		for i, check := range checks {
+			if statCtx.Err() != nil {
+				return
+			}
+			findings[i] = inspectLaunchdTargets(statCtx, check.targets, stat)
+		}
+		done <- findings
+	}()
+	select {
+	case findings := <-done:
+		for i, check := range checks {
+			if len(findings[i]) == 0 {
+				continue
+			}
+			row := &rows[check.index]
+			if merged, valid := definitionIssues(append(row.Issues, findings[i]...)); valid {
+				row.Issues = merged
+			}
+		}
+	case <-statCtx.Done():
 	}
 }
 
@@ -108,9 +220,6 @@ func (s *launchdDefinitionsSource) Collect(parent context.Context) collect.Resul
 		return failure(model.Unavailable, "definitions-collection-overlap", false)
 	}
 	defer s.busy.Unlock()
-	if s.config.BeginRefresh != nil {
-		s.config.BeginRefresh()
-	}
 	ctx, cancel := context.WithTimeout(parent, platform.DefinitionTimeout)
 	defer cancel()
 	if ctx.Err() != nil {
@@ -168,6 +277,7 @@ func (s *launchdDefinitionsSource) Collect(parent context.Context) collect.Resul
 	}
 	names := map[string]bool{}
 	labels := map[string][]int{}
+	var targetChecks []launchdTargetCheck
 	total := 0
 	for _, entry := range inspection.Entries {
 		if ctx.Err() != nil {
@@ -186,8 +296,10 @@ func (s *launchdDefinitionsSource) Collect(parent context.Context) collect.Resul
 		}
 		parseStatus := "unparsed"
 		declaration := model.LaunchdDeclaration{Issues: issues}
+		var targets launchdTargets
 		if entry.Present != nil {
-			candidate := DecodeLaunchdCandidate(ctx, entry.Data)
+			var candidate LaunchdCandidate
+			candidate, targets = decodeLaunchdCandidateWithTargets(ctx, entry.Data)
 			parseStatus, declaration = candidate.ParseStatus, candidate.Declaration
 			parsed, valid := definitionIssues(append(issues, declaration.Issues...))
 			if !valid {
@@ -214,6 +326,9 @@ func (s *launchdDefinitionsSource) Collect(parent context.Context) collect.Resul
 			out.Availability = model.Partial
 			out.Complete = false
 		}
+		if parseStatus == "parsed" && (len(targets.programs) > 0 || len(targets.pathEntries) > 0) {
+			targetChecks = append(targetChecks, launchdTargetCheck{index: len(out.LaunchdDefinitions), targets: targets})
+		}
 		out.LaunchdDefinitions = append(out.LaunchdDefinitions, row)
 	}
 	for _, indexes := range labels {
@@ -226,6 +341,7 @@ func (s *launchdDefinitionsSource) Collect(parent context.Context) collect.Resul
 			}
 		}
 	}
+	s.applyTargetChecks(ctx, targetChecks, out.LaunchdDefinitions)
 	if ctx.Err() != nil {
 		return failure(model.Unavailable, "definition-canceled", discard)
 	}

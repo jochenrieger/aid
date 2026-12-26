@@ -33,7 +33,21 @@ git init -q -b gh-pages
 git config user.name "Jochen Rieger"
 git config user.email "jochenrieger@users.noreply.github.com"
 git add -A
-git commit -qm "Site update $(date -u +%Y-%m-%d)"
-# gh-pages holds one commit per deploy; replacing it keeps old videos out of the history.
-git push -q --force "$remote" gh-pages
+tree=$(git write-tree)
+# The published commit, without its files, tells git what GitHub already has. Only changed files are uploaded then,
+# not the film every time.
+git remote add origin "$remote"
+published=$(git ls-remote origin refs/heads/gh-pages)
+published=${published%%[!0-9a-f]*}
+if [ -n "$published" ]; then
+  git fetch -q --depth 1 --filter=blob:none origin "$published"
+  if [ "$(git rev-parse "$published^{tree}")" = "$tree" ]; then
+    echo "The page is already up to date. Nothing was published."
+    exit 0
+  fi
+fi
+# gh-pages holds one commit per deploy; replacing it keeps old videos out of the history. The lease refuses to replace
+# a deploy that arrived in the meantime.
+commit=$(git commit-tree "$tree" -m "Site update $(date -u +%Y-%m-%d)")
+git push -q --force-with-lease="gh-pages:$published" origin "$commit:refs/heads/gh-pages"
 echo "Published to gh-pages. The page: https://jochenrieger.github.io/aid/"

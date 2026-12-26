@@ -666,6 +666,11 @@ func TestDDEVVersionGateAndGlobalOmission(t *testing.T) {
 	if out := w.collect(); out.Availability != model.OK || byName(t, out, "webonly").State != "running" {
 		t.Fatal(out.Availability, codes(out))
 	}
+	// A reviewed release carries no version notice.
+	write(t, global, "omit_containers: [db]\nlast_started_version: v1.25.6\n")
+	if out := w.collect(); out.Availability != model.OK || !out.Complete || strings.Contains(codes(out), "ddev-version") || byName(t, out, "webonly").State != "running" {
+		t.Fatal(out.Availability, codes(out))
+	}
 	// Newer DDEV version above the supported floor: stays OK with an informational warning.
 	write(t, global, "omit_containers: [db]\nlast_started_version: v1.26.0\n")
 	out := w.collect()

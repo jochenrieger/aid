@@ -20,6 +20,7 @@ import (
 
 	"github.com/jochenrieger/aid/internal/adapters"
 	"github.com/jochenrieger/aid/internal/artifacts"
+	"github.com/jochenrieger/aid/internal/buildinfo"
 	"github.com/jochenrieger/aid/internal/catalogueprovider"
 	"github.com/jochenrieger/aid/internal/collect"
 	"github.com/jochenrieger/aid/internal/control"
@@ -38,6 +39,7 @@ import (
 
 type ApplicationConfig struct {
 	Port           int
+	Listener       net.Listener // Optional pre-bound IPv4 loopback socket for this exact port.
 	StateDirectory string
 	TokenFile      string
 	Fixture        string
@@ -201,11 +203,6 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 		}
 		return a.Store.LaunchdSelection(ctx, func() time.Time { return clock.Now().Wall.UTC() }, expectedScope)
 	}
-	beginRefresh := func() {
-		if a.Store != nil {
-			a.Store.BeginDefinitionRefresh()
-		}
-	}
 	mode := "live"
 	var sources []collect.Source
 	var correlate collect.Correlator
@@ -242,7 +239,7 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 		local := &adapters.LocalServeConfig{UID: os.Getuid(), Services: services, Peers: peers, ProbeUnixSockets: true}
 		sources = append(sources, adapters.Sources(adapters.Config{Runner: a.runner, Identity: private.Identity, Host: host, TailscalePath: config.TailscalePath, DDEV: ddev, TailscaleLocal: local})...)
 		sources = append(sources, adapters.ContainersSource(adapters.ContainerConfig{Identity: private.Identity, Home: home, UID: os.Getuid(), Peers: peers, PeersReason: reason, RuntimePreference: runtimePref}))
-		sources = append(sources, adapters.LaunchdDefinitionsSource(adapters.LaunchdDefinitionsConfig{Identity: private.Identity, Inspector: platform.NewDefinitionInspector(), BeginRefresh: beginRefresh}))
+		sources = append(sources, adapters.LaunchdDefinitionsSource(adapters.LaunchdDefinitionsConfig{Identity: private.Identity, Inspector: platform.NewDefinitionInspector()}))
 		runtimeConfig := adapters.LaunchdRuntimeConfig{Inspector: platform.NewSystemLaunchdRuntimeInspector(a.runner), Identity: private.Identity, CollectorInstance: instanceID, Selection: selection}
 		sources = append(sources, adapters.LaunchdRuntimeSource(runtimeConfig), adapters.LaunchdDisabledSource(runtimeConfig))
 	}
@@ -256,7 +253,15 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	)
 	// The loopback port is bound before the ledger opens, so a start that
 	// cannot serve leaves the ledger untouched.
-	a.listener, err = net.Listen("tcp4", "127.0.0.1:"+strconv.Itoa(config.Port))
+	address := "127.0.0.1:" + strconv.Itoa(config.Port)
+	if config.Listener != nil {
+		if config.Listener.Addr().Network() != "tcp" || config.Listener.Addr().String() != address {
+			return nil, errors.New("pre-bound listener does not match the loopback port")
+		}
+		a.listener = config.Listener
+	} else {
+		a.listener, err = net.Listen("tcp4", address)
+	}
 	if err != nil {
 		return nil, errors.New("loopback port unavailable; no alternative port was selected")
 	}
@@ -497,7 +502,13 @@ func NewApplication(config ApplicationConfig) (*Application, error) {
 	if mode != "fixture" {
 		sessions = openSessions(config.StateDirectory)
 	}
-	handler, err := New(Config{Sessions: sessions, Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, Covers: a.Covers, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
+	var launchIdentity string
+	if config.Listener != nil {
+		if build := buildinfo.Read(); build.Revision != nil && build.Modified != nil && !*build.Modified {
+			launchIdentity = *build.Revision + "." + strconv.Itoa(os.Getpid())
+		}
+	}
+	handler, err := New(Config{launchIdentity: launchIdentity, Sessions: sessions, Store: a.Store, History: a.History, Names: saved, Artifacts: a.Artifacts, Work: proxy, Covers: a.Covers, SetupRuntime: a.RuntimeStatus, WorkPreferences: a.WorkPreferences, ServicesSettings: a.ServicesSettings, OnServicesSettingsSaved: onServicesSaved, Setup: a.Setup, WorkRefresh: proxy, Controls: a.Controls, Token: private.Token, Authority: a.listener.Addr().String(), Assets: config.Assets})
 	if err != nil {
 		return nil, err
 	}

@@ -285,6 +285,12 @@ func (s *Scheduler) poll(ctx context.Context) time.Duration {
 			interval = 30 * time.Second
 		}
 		job.next = now.Monotonic + interval
+		// Arm the refresh barrier synchronously before the loop can spawn
+		// launchd-runtime or launchd-disabled so they always wait for the new
+		// definitions generation instead of racing with goroutine startup.
+		if spec.ID == "launchd-definitions" {
+			s.store.BeginDefinitionRefresh()
+		}
 		s.wg.Add(1)
 		go func(job *scheduled, spec SourceSpec, operation context.Context, cancel context.CancelFunc, startGen uint64, attempt time.Time, epoch uint64) {
 			defer s.wg.Done()
@@ -319,6 +325,8 @@ func (s *Scheduler) poll(ctx context.Context) time.Duration {
 					result = Result{Availability: model.Unavailable, DiscardPrevious: discard, Diagnostics: []model.Diagnostic{{Code: "collection-canceled", Message: "Source collection was canceled or exceeded its deadline."}}}
 				}
 				s.store.apply(spec.ID, result, attempt, duration, &epoch)
+			} else if spec.ID == "launchd-definitions" {
+				s.store.endDefinitionRefresh()
 			}
 			job.applyMu.Unlock()
 			s.mu.Lock()

@@ -4,7 +4,7 @@
 // authenticated previews with strict object-URL revocation.
 import {
   SCOPES, FILTER_GROUPS, SORT_OPTIONS,
-  scopeCounts, purgeQueueSummary, artifactStatus, bundleCount,
+  scopeCounts, movableBundles, purgeQueueSummary, artifactStatus, bundleCount,
   choices, recreations, evidenceKinds, branchStatuses, provenanceSources,
   currentRecord, bundleState, effectiveLifecycle, stateLabel, bundleName,
   bytes, date, ageDays, formatAge, decisionReason, formatExpiry, formatRevisit, staleWords, formatSignalHint, formatCompactHint,
@@ -988,8 +988,7 @@ export function mountArtifacts(root, client, {
 
   function purgeReadyBundles() {
     if (!inventory || !Array.isArray(inventory.bundles)) return [];
-    const curNow = now();
-    return inventory.bundles.filter(b => effectiveLifecycle(b, curNow) === 'purge_ready');
+    return movableBundles(inventory.bundles, now());
   }
 
   function drawPurgeReceipt() {
@@ -1108,19 +1107,13 @@ export function mountArtifacts(root, client, {
       const unavailable = !latestView?.canScan;
       purgeActionBtn.disabled = cappedCount === 0 || scanning || unavailable || purgeBusy;
       busy(purgeActionBtn, purgeBusy || scanning);
-      if (scanning) {
-        purgeBannerCue.textContent = 'Move to Trash is disabled while a scan is running.';
-        purgeBannerCue.hidden = false;
-      } else if (unavailable) {
-        purgeBannerCue.textContent = 'Move to Trash is not available for sample data or when AID cannot write its results.';
-        purgeBannerCue.hidden = false;
-      } else if (summaryData.count > 100) {
-        purgeBannerCue.textContent = 'Batches move up to 100 items at a time.';
-        purgeBannerCue.hidden = false;
-      } else {
-        purgeBannerCue.textContent = '';
-        purgeBannerCue.hidden = true;
-      }
+      const cues = [];
+      if (scanning) cues.push('Move to Trash is disabled while a scan is running.');
+      else if (unavailable) cues.push('Move to Trash is not available for sample data or when AID cannot write its results.');
+      else if (summaryData.count > 100) cues.push('Batches move up to 100 items at a time.');
+      if (summaryData.tooLarge > 0) cues.push(`${bundleCount(summaryData.tooLarge)} ${summaryData.tooLarge === 1 ? 'is' : 'are'} too large for AID to move. Use Finder instead.`);
+      purgeBannerCue.textContent = cues.join(' ');
+      purgeBannerCue.hidden = cues.length === 0;
       purgeBanner.hidden = false;
     } else {
       purgeBanner.hidden = true;
@@ -1666,7 +1659,7 @@ export function mountArtifacts(root, client, {
       utility('Copy review request', 'evidence', () => {
         void copyText(`Please review artifact bundle ${b.id} at ${b.path}. Explain its purpose, value, recreation options and supporting evidence before I choose a decision.`, copyStatus, copyStatus);
       }),
-      utility('Copy review request', 'note', () => {
+      utility('Copy review request for selected or listed bundles', 'note', () => {
         const target = bulk.size > 0 ? bulk.selectedBundles(inventory?.bundles || []) : filtered;
         void copyText(formatBatchTriagePrompt(target, {
           scopeLabel: currentScopeLabel(),
@@ -1763,6 +1756,10 @@ export function mountArtifacts(root, client, {
       const n = section('Protection');
       n.append(el('p', 'Protected. AID never moves it. Use the tool that created it to clean it up.'));
       for (const reason of b.protection_reasons || []) n.append(el('p', reason, 'artifact-muted'));
+    }
+
+    if (b.members_truncated && !b.protected) {
+      section('Too large to move').append(el('p', `This bundle holds ${fileCount(b.files)}, more than AID can check one by one. You can still decide on it, but AID does not move it to the Trash. Open it in Finder to move it yourself.`));
     }
 
     const purpose = section('Purpose and value'), a = b.assessment;

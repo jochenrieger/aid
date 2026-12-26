@@ -111,8 +111,8 @@ func TestMultiRootExplicitFoldersSearchAndRegisterAll(t *testing.T) {
 		t.Fatalf("ConfirmApplied: %v", err)
 	}
 	f.setRecords(
-		record("project:alpha@alpha", "alpha", rootA+"/alpha", "unclassified"),
-		record("project:beta@beta", "beta", rootB+"/beta", "unclassified"),
+		record("project:alpha@alpha", "alpha", rootA+"/alpha"),
+		record("project:beta@beta", "beta", rootB+"/beta"),
 	)
 	reg, err := f.store.RegisterAllDiscovered(f.store.View().Revision)
 	if err != nil {
@@ -135,8 +135,8 @@ func TestMultiRootExplicitFoldersSearchAndRegisterAll(t *testing.T) {
 
 	// Colliding duplicate record keys emit only one skip entry per key.
 	f.setRecords(
-		record("project:dup@app", "dup", rootA+"/alpha", "unclassified"),
-		record("project:dup@app", "dup", rootA+"/notes", "unclassified"),
+		record("project:dup@app", "dup", rootA+"/alpha"),
+		record("project:dup@app", "dup", rootA+"/notes"),
 	)
 	dupReg, err := f.store.RegisterAllDiscovered(f.store.View().Revision)
 	if err != nil {

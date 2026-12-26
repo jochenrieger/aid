@@ -34,7 +34,7 @@ type Host interface {
 	PrivateMetadata(path string) (Entry, error)
 	Stat(path string) (Entry, error)
 	Readlink(path string) (string, error)
-	// ReadDefinition returns a LaunchAgents definition's ProgramArguments.
+	// ReadDefinition returns the effective arguments, including AIDArguments for v4.
 	ReadDefinition(path string) ([]string, error)
 	// Probe runs one fixed version probe of an absolute executable and returns
 	// the first line of its standard output.

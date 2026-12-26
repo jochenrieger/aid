@@ -3,6 +3,7 @@ package adapters
 
 import (
 	"context"
+	"errors"
 	"github.com/jochenrieger/aid/internal/collect"
 	"github.com/jochenrieger/aid/internal/model"
 	"regexp"
@@ -43,6 +44,12 @@ type tailscale struct {
 	local             *localServe
 }
 
+const tailscaleBundledPath = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+func isTailscaleBundle(resolved string) bool {
+	return withinBundle(resolved, "io.tailscale.ipn.macsys") || withinBundle(resolved, "io.tailscale.ipn.macos")
+}
+
 func Sources(c Config) []collect.Source {
 	if c.Resolve == nil {
 		c.Resolve = collect.ResolveBinary
@@ -56,11 +63,13 @@ func Sources(c Config) []collect.Source {
 		name = "tailscale"
 	}
 	b, err := c.Resolve(name)
+	if err == nil && c.TailscalePath == tailscaleBundledPath && !isTailscaleBundle(b.ResolvedPath) {
+		b, err = collect.Binary{}, errors.New("tailscale bundle identifier mismatch")
+	}
 	// Standalone macOS Tailscale (io.tailscale.ipn.macsys) bundles its CLI
 	// inside /Applications/Tailscale.app when not symlinked onto PATH.
 	if err != nil && c.TailscalePath == "" {
-		if bundled, bErr := c.Resolve("/Applications/Tailscale.app/Contents/MacOS/Tailscale"); bErr == nil &&
-			(withinBundle(bundled.ResolvedPath, "io.tailscale.ipn.macsys") || withinBundle(bundled.ResolvedPath, "io.tailscale.ipn.macos")) {
+		if bundled, bErr := c.Resolve(tailscaleBundledPath); bErr == nil && isTailscaleBundle(bundled.ResolvedPath) {
 			b, err = bundled, nil
 		}
 	}

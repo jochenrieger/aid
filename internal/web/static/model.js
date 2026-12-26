@@ -106,6 +106,9 @@ export const DEFINITION_ISSUES = Object.freeze({
   "definition-label-invalid": "The job label is missing or invalid",
   "definition-malformed": "The job file could not be read as a property list",
   "definition-network-state-unimplemented": "NetworkState is set, but macOS does not implement it",
+  "definition-path-missing": "Declared PATH has missing folder(s)",
+  "definition-program-missing": "The declared program file does not exist",
+  "definition-program-not-executable": "The declared program exists, but is not an executable file",
   "definition-run-at-load-invalid": "The RunAtLoad setting is invalid",
   "definition-start-interval-invalid": "The interval is invalid",
   "definition-token-limit": "The file has more entries than AID reads",
@@ -116,6 +119,17 @@ export const DEFINITION_ISSUES = Object.freeze({
   "definition-file-byte-limit": "The file is larger than AID reads",
   "definition-label-ambiguous": "More than one job file uses this label",
   "definition-filename-invalid": "The filename is not supported"
+});
+const TARGET_DEFINITION_ISSUES = new Set([
+  "definition-program-missing",
+  "definition-program-not-executable",
+  "definition-path-missing"
+]);
+const TARGET_STATUS = Object.freeze({
+  missingProgram: "Declared program file does not exist",
+  notExecutable: "Declared program is not executable",
+  missingPath: "Declared PATH has missing folder(s)",
+  exit78: "Exited with code 78 (configuration or missing program)"
 });
 const unique = values => new Set(values).size === values.length;
 const exactRow = (value, fields) => row(value, fields) && Object.keys(value).length === Object.keys(fields).length;
@@ -667,31 +681,67 @@ export function scheduledObservation(definition, snapshot, context) {
   const historical = (item, format) => item.row ? `${item.current ? "" : "Last seen: "}${format(item.row)}` : "Not read";
   const empty = definition.parseStatus === "empty-dictionary";
   const readCurrent = definitionCurrent(definition, definitions, context);
+  const programMissing = definition.issues.includes("definition-program-missing");
+  const programNotExecutable = definition.issues.includes("definition-program-not-executable");
+  const programBroken = programMissing || programNotExecutable;
+  const pathMissing = definition.issues.includes("definition-path-missing");
+  const hasOtherIssues = definition.issues.some(code => !TARGET_DEFINITION_ISSUES.has(code));
+  const exit78 = !empty && runtime.current && runtime.row.listed === true && runtime.row.pid === null && runtime.row.lastExit === 78;
   const classification = empty ? "Empty file; no job" : definition.parseStatus === "unparsed" ? "The job file could not be read as a property list"
-    : definition.label === null ? "The job label is missing or invalid" : definition.issues.length ? "Read, with problems in the file" : "Read";
-  const captions = [empty ? `${readCurrent ? "" : "Last read: "}Empty file · no job` : runtime.current ? runtimeValue(runtime.row) : "Status unknown"];
+    : definition.label === null ? "The job label is missing or invalid"
+      : hasOtherIssues ? "Read, with problems in the file"
+        : definition.issues.length ? "Read; target problem found" : "Read";
+  const captions = [empty ? `${readCurrent ? "" : "Last read: "}Empty file · no job`
+    : exit78 ? TARGET_STATUS.exit78
+      : runtime.current ? runtimeValue(runtime.row) : "Status unknown"];
   if (!empty && disabled.current) captions.push(overrideValue(disabled.row));
-  if (definition.issues.length) captions.push("Problems in the job file");
-  // The row's badges. The first states the current caller-context report and
-  // nothing else: a PID is reported activity, a listed label without one is
-  // not disabled, and a last exit decides nothing. The second exists only for
-  // a current explicit GUI override and is never merged with the first: an
-  // enabled override is green for the override alone, never for the job.
+  if (!empty && readCurrent && definition.disabled === true && (!disabled.current || disabled.row.overrideState === "not-reported")) {
+    captions.push("Disabled in job file");
+  }
+  if (readCurrent && programMissing) captions.push(TARGET_STATUS.missingProgram);
+  if (readCurrent && programNotExecutable) captions.push(TARGET_STATUS.notExecutable);
+  if (readCurrent && pathMissing) captions.push(TARGET_STATUS.missingPath);
+  if (hasOtherIssues || (!readCurrent && definition.issues.length)) captions.push("Problems in the job file");
+  // The row's badges. The first surfaces current broken-target or exit-78
+  // failures before the caller-context launchctl state; neither red nor green
+  // survives once its source observation is dated or uncertain. The second
+  // exists only for a current explicit GUI override and is never merged with
+  // the first: an enabled override is green for the override alone, never for
+  // the job.
   const status = empty ? { label: `${readCurrent ? "" : "Last read: "}No job`, tone: readCurrent ? "off" : "unknown" }
-    : !runtime.current ? { label: "Status unknown", tone: "unknown" }
-      : runtime.row.listed === false ? { label: "Not listed (launchctl)", tone: "off" }
-        : runtime.row.pid === null ? { label: "Listed, no process ID", tone: "present" } : { label: "Running (launchctl)", tone: "ok" };
+    : readCurrent && programMissing ? { label: "Broken: missing program", tone: "bad" }
+      : readCurrent && programNotExecutable ? { label: "Broken: program not executable", tone: "bad" }
+        : exit78 ? { label: "Failed (exit 78)", tone: "bad" }
+          : readCurrent && pathMissing ? { label: "Warning: missing PATH", tone: "attention" }
+            : !runtime.current ? { label: "Status unknown", tone: "unknown" }
+              : runtime.row.listed === false ? { label: "Not listed (launchctl)", tone: "off" }
+                : runtime.row.pid === null ? { label: "Listed, no process ID", tone: "present" } : { label: "Running (launchctl)", tone: "ok" };
   const explicit = !empty && disabled.current && ["enabled", "disabled"].includes(disabled.row.overrideState);
   const overrideTone = empty ? status.tone : !disabled.current ? "unknown" : disabled.row.overrideState === "enabled" ? "ok" : "off";
   const gui = explicit ? { label: `macOS: ${disabled.row.overrideState}`, tone: overrideTone } : null;
+  const loaded = empty ? "Not applicable: the file defines no job" : runtime.current ? runtimeValue(runtime.row) : "Unknown: no current status for this job";
+  const withRuntime = detail => runtime.current ? `${runtimeValue(runtime.row)} · ${detail}` : detail;
+  const statusDetail = empty ? loaded
+    : readCurrent && programMissing ? withRuntime(TARGET_STATUS.missingProgram)
+      : readCurrent && programNotExecutable ? withRuntime(TARGET_STATUS.notExecutable)
+        : exit78 ? TARGET_STATUS.exit78
+          : readCurrent && pathMissing ? withRuntime(TARGET_STATUS.missingPath)
+            : loaded;
+  const lastExitValue = runtime.row?.lastExit;
+  const lastExit = lastExitValue === null || lastExitValue === undefined || !runtime.row ? "No last exit reported" :
+    `${lastExitValue < 0 ? `Signal ${-lastExitValue} (${lastExitValue})`
+      : lastExitValue === 78 ? "78 (EX_CONFIG: configuration error, missing program or bad permissions)"
+        : lastExitValue}, as launchctl last reported it; the time is not known${runtime.current ? "" : " (older reading)"}`;
   return {
-    runtime, disabled, status, gui, overrideTone, classification: `${readCurrent ? "" : "Last read: "}${classification}`, caption: captions.join(" · "),
-    loaded: empty ? "Not applicable: the file defines no job" : runtime.current ? runtimeValue(runtime.row) : "Unknown: no current status for this job",
+    runtime, disabled, status, statusDetail, gui, overrideTone,
+    lastExitTone: exit78 ? "bad" : null,
+    issuesTone: readCurrent && programBroken ? "bad" : "attention",
+    classification: `${readCurrent ? "" : "Last read: "}${classification}`, caption: captions.join(" · "),
+    loaded,
     runtimePID: runtime.current ? runtime.row.pid === null ? "No running process reported" : String(runtime.row.pid) : "Unknown",
     runtimeEvidence: historical(runtime, runtimeValue), overrideEvidence: historical(disabled, overrideValue),
     override: empty ? "Not applicable: the file defines no job" : disabled.current ? overrideValue(disabled.row) : "Unknown: no current on/off state for this job",
-    lastExit: runtime.row?.lastExit === null || !runtime.row ? "No last exit reported" :
-      `${runtime.row.lastExit < 0 ? `Signal ${-runtime.row.lastExit} (${runtime.row.lastExit})` : runtime.row.lastExit}, as launchctl last reported it; the time is not known${runtime.current ? "" : " (older reading)"}`
+    lastExit
   };
 }
 export function definitionIssueLabels(record) {
