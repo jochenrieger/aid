@@ -23,6 +23,7 @@ var ddevExternalStop = []string{"--skip-hooks", "stop"}
 
 const (
 	observeTimeout = 8 * time.Second
+	observeTries   = 3
 	// A stopped manager invocation gets this long to end after TERM.
 	managerGrace = 20 * time.Second
 	viteDeadline = 90 * time.Second
@@ -71,7 +72,9 @@ func (s *Supervisor) observeDDEV(record Installed) ddevObservation {
 	return s.observeProject(record.DDEV.Name, record.Root)
 }
 
-// observeProject observes one project by its manager name and root.
+// observeProject observes one project by its manager name and root. An engine
+// whose processes changed during the read is read again: one such moment must
+// not cost a run its ownership.
 func (s *Supervisor) observeProject(name, root string) ddevObservation {
 	if !s.acquireEngine(s.lifetime) {
 		return ddevObservation{Code: "engine-deadline"}
@@ -79,7 +82,17 @@ func (s *Supervisor) observeProject(name, root string) ddevObservation {
 	defer s.releaseEngine()
 	ctx, cancel := context.WithTimeout(s.lifetime, observeTimeout)
 	defer cancel()
-	return s.config.DDEV.Observe(ctx, name, root)
+	for tries := 1; ; tries++ {
+		seen := s.config.DDEV.Observe(ctx, name, root)
+		if seen.Code != "engine-listener-changed" || tries == observeTries {
+			return seen
+		}
+		select {
+		case <-ctx.Done():
+			return seen
+		case <-time.After(s.config.Poll):
+		}
+	}
 }
 
 func (s *Supervisor) acquireEngine(ctx context.Context) bool {

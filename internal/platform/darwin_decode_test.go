@@ -75,11 +75,11 @@ func TestKernelRowsDecode(t *testing.T) {
 	if process.PID != 12 || process.PPID != 1 || process.UID != 501 || string(process.Command) != "node" || !process.Start.Equal(time.Date(2026, 10, 2, 12, 34, 28, 111379000, time.UTC)) {
 		t.Fatalf("%+v", process)
 	}
-	full := kernelIdentity{UID: 501, Sec: 1790944468, Usec: 999999}
+	full := kernelIdentity{PPID: 1, UID: 501, Sec: 1790944468, Usec: 999999}
 	for i := range full.Name {
 		full.Name[i] = 'a'
 	}
-	if identity := full.raw(); len(identity.Name) != 33 || identity.Start.Nanosecond() != 999999000 {
+	if identity := full.raw(); identity.PPID != 1 || len(identity.Name) != 33 || identity.Start.Nanosecond() != 999999000 {
 		t.Fatalf("%+v", identity)
 	}
 	for _, invalid := range []struct {

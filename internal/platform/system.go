@@ -47,6 +47,7 @@ type RawListener struct {
 
 // RawIdentity is read again after the dependent reads of one process.
 type RawIdentity struct {
+	PPID  int
 	UID   int64
 	Start time.Time
 	Name  []byte // kernel-registered process name

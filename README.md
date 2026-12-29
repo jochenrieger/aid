@@ -32,11 +32,11 @@ a tool by its description and star it alongside the projects you use most.
 AID needs macOS 15 or later on Apple silicon or Intel. In Terminal, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2
 ```
 
 The commands here name the release candidate. Once `v1.0.0` is published, drop
-`--version v1.0.0-rc.1` to get the latest stable release.
+`--version v1.0.0-rc.2` to get the latest stable release.
 
 The [installer](scripts/install.sh) downloads the
 [release](https://github.com/jochenrieger/aid/releases) for your Mac, checks it
@@ -47,7 +47,7 @@ Put options after `sh -s --`. To see the steps without downloading or changing
 anything:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1 --dry-run
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2 --dry-run
 ```
 
 `--port`, `--workspace`, `--yes` and `--no-open` are passed to `aid setup`.
@@ -56,7 +56,7 @@ To update an existing installation, stop any servers you started through AID,
 then run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.1 --update
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2 --update
 ```
 
 The installer runs `aid service update` from the verified bundle without
@@ -261,7 +261,7 @@ reporting instructions.
 ## Contributing and roadmap
 
 - [Supply your own project list or server declarations](docs/EXTENSIONS.md)
-- [Roadmap](docs/ROADMAP.md): what the current release contains and what comes next
+- [Roadmap](docs/ROADMAP.md): what comes next
 - [Changelog](CHANGELOG.md): what changed in each release
 - [Contributing](CONTRIBUTING.md): build, test and pull-request guide
 - [Artifacts CLI](tools/agent-artifacts/README.md): standalone CLI usage

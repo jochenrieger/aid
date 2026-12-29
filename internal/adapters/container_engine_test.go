@@ -217,6 +217,151 @@ func TestContainerEngineChangedReconnectReturnsNewVerifiedReceipt(t *testing.T) 
 	}
 }
 
+// treePeers is an authored process table. Each peer read of a connection
+// takes the next PID of peers, and the last one repeats.
+type treePeers struct {
+	table map[int]treeProcess
+	peers []int
+	// onExecutable runs before the executable of a process is read.
+	onExecutable func(pid int)
+}
+
+type treeProcess struct {
+	ppid  int
+	uid   int64
+	start int64
+	path  string
+}
+
+func (p *treePeers) PeerPID(*net.UnixConn) (int, platform.Outcome) {
+	pid := p.peers[0]
+	if len(p.peers) > 1 {
+		p.peers = p.peers[1:]
+	}
+	return pid, platform.Found
+}
+
+func (p *treePeers) Identity(pid int) (platform.RawIdentity, platform.Outcome) {
+	row, found := p.table[pid]
+	if !found {
+		return platform.RawIdentity{}, platform.Gone
+	}
+	return platform.RawIdentity{PPID: row.ppid, UID: row.uid, Start: time.Unix(row.start, 0)}, platform.Found
+}
+
+func (p *treePeers) Executable(pid int) ([]byte, platform.Outcome) {
+	if p.onExecutable != nil {
+		p.onExecutable(pid)
+	}
+	row, found := p.table[pid]
+	if !found {
+		return nil, platform.Gone
+	}
+	return []byte(row.path), platform.Found
+}
+
+// OrbStack's main helper accepts a connection and its child, the network
+// helper, takes it over at any moment. Both are one engine.
+func TestEngineIdentityFollowsTheOwnerOfTheListener(t *testing.T) {
+	nativeContained(t)
+	const mainHelper, networkHelper, secondHelper = 100, 101, 102
+	f := newContainerEngineFixture(t)
+	root := f.Project("alpha", "name: alpha\n")
+	f.Registry(map[string]string{"alpha": root})
+	bundle := filepath.Join(f.Home, "Engine.app", "Contents", "Frameworks", "Helper.app", "Contents")
+	other := f.OtherBundle(plist("example.other.engine"))
+	uid := int64(os.Getuid())
+	observe := func(arrange func(*treePeers), peers ...int) ControlObservation {
+		t.Helper()
+		tree := &treePeers{peers: peers, table: map[int]treeProcess{
+			mainHelper:    {1, uid, 1000, filepath.Join(bundle, "MacOS", "Helper")},
+			networkHelper: {mainHelper, uid, 1001, filepath.Join(bundle, "Frameworks", "Network.app", "Contents", "MacOS", "Network")},
+			secondHelper:  {1, uid, 1002, filepath.Join(bundle, "MacOS", "Helper")},
+		}}
+		if arrange != nil {
+			arrange(tree)
+		}
+		observer := NewControlObserver(ControlObserverConfig{Home: f.Home, Getenv: f.Getenv, UID: os.Getuid(), Peers: tree, Products: []EngineProduct{testProduct}, DefaultSocket: f.DefaultSocket()})
+		return observer.Observe(t.Context(), "alpha", root)
+	}
+	set := func(pid int, change func(*treeProcess)) func(*treePeers) {
+		return func(p *treePeers) {
+			row := p.table[pid]
+			change(&row)
+			p.table[pid] = row
+		}
+	}
+	first := observe(nil, mainHelper)
+	if first.Code != "" || !first.Binding.Verified() {
+		t.Fatalf("baseline: %+v", first)
+	}
+	for name, test := range map[string]struct {
+		arrange func(*treePeers)
+		peers   []int
+		same    bool
+		code    string
+	}{
+		"handover before the first read": {nil, []int{networkHelper}, true, ""},
+		"handover between the reads":     {nil, []int{mainHelper, networkHelper}, true, ""},
+		"parent outside the bundle": {func(p *treePeers) {
+			set(mainHelper, func(p *treeProcess) { p.ppid = 50 })(p)
+			p.table[50] = treeProcess{1, uid, 900, other}
+		}, []int{networkHelper}, true, ""},
+		"parent of another user": {func(p *treePeers) {
+			set(mainHelper, func(p *treeProcess) { p.ppid = 50 })(p)
+			p.table[50] = treeProcess{1, uid + 1, 900, filepath.Join(bundle, "MacOS", "Helper")}
+		}, []int{networkHelper}, true, ""},
+		"engine restarted under the same PID": {set(mainHelper, func(p *treeProcess) { p.start++ }), []int{networkHelper}, false, ""},
+		"engine restarted":                    {nil, []int{secondHelper}, false, ""},
+		"handover to another engine process":  {nil, []int{mainHelper, secondHelper}, false, "engine-listener-changed"},
+		"handover to another product":         {set(networkHelper, func(p *treeProcess) { p.path = other }), []int{mainHelper, networkHelper}, false, "engine-listener-changed"},
+		"another product inside the tree":     {set(networkHelper, func(p *treeProcess) { p.path = other }), []int{networkHelper}, false, "engine-listener-unrecognised"},
+		"another user inside the tree":        {set(networkHelper, func(p *treeProcess) { p.uid++ }), []int{networkHelper}, false, "engine-listener-unrecognised"},
+		"connection never settles":            {nil, []int{mainHelper, networkHelper, mainHelper, networkHelper, mainHelper, networkHelper}, false, "engine-listener-changed"},
+		"owner exits while it is examined": {func(p *treePeers) {
+			p.onExecutable = func(pid int) {
+				if pid == mainHelper {
+					set(networkHelper, func(p *treeProcess) { p.ppid = 1 })(p)
+				}
+			}
+		}, []int{networkHelper}, false, "engine-listener-changed"},
+		"owner exits before the climb": {func(p *treePeers) {
+			p.onExecutable = func(int) { set(networkHelper, func(p *treeProcess) { p.ppid = 1 })(p) }
+		}, []int{networkHelper}, false, "engine-listener-changed"},
+		"parent is gone": {func(p *treePeers) { delete(p.table, mainHelper) }, []int{networkHelper}, false, "engine-listener-changed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := observe(test.arrange, test.peers...)
+			if got.Code != test.code || got.Binding.Verified() != (test.code == "") || (got.Binding == first.Binding) != test.same {
+				t.Fatalf("code %q, verified %v, same identity %v", got.Code, got.Binding.Verified(), got.Binding == first.Binding)
+			}
+		})
+	}
+}
+
+// A runtime recognised by its binary name stands for itself, also inside an
+// application bundle: a restart under a surviving parent is another engine.
+func TestEngineRecognisedByBinaryNameIsItsOwnOwner(t *testing.T) {
+	nativeContained(t)
+	f := newContainerEngineFixture(t)
+	root := f.Project("alpha", "name: alpha\n")
+	f.Registry(map[string]string{"alpha": root})
+	product := testProduct
+	product.BundleID, product.BinNames = "", "synthetic-proxy"
+	const bundle = "/opt/homebrew/aid-synthetic/Engine.app/Contents/MacOS/"
+	observe := func(start int64) ControlObservation {
+		tree := &treePeers{peers: []int{101}, table: map[int]treeProcess{
+			100: {1, int64(os.Getuid()), 1000, bundle + "manager"},
+			101: {100, int64(os.Getuid()), start, bundle + "synthetic-proxy"},
+		}}
+		return NewControlObserver(ControlObserverConfig{Home: f.Home, Getenv: f.Getenv, UID: os.Getuid(), Peers: tree, Products: []EngineProduct{product}, DefaultSocket: f.DefaultSocket()}).Observe(t.Context(), "alpha", root)
+	}
+	first, restarted := observe(1001), observe(1002)
+	if !first.Binding.Verified() || !restarted.Binding.Verified() || first.Binding == restarted.Binding {
+		t.Fatalf("codes %q and %q, same identity %v", first.Code, restarted.Code, first.Binding == restarted.Binding)
+	}
+}
+
 func TestContainerEngineMissingSocketPreservesSelectedScope(t *testing.T) {
 	f := newContainerEngineFixture(t)
 	before := f.engine.Plan()

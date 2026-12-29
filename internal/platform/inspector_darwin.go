@@ -39,6 +39,7 @@ typedef struct {
 	int32_t usec;
 	int64_t sec;
 	char name[2 * MAXCOMLEN + 1];
+	int32_t ppid;
 } aid_identity;
 
 enum {
@@ -146,6 +147,7 @@ static int aid_identity_read(int pid, aid_identity *out) {
 	if (n != (int)sizeof info) return n > 0 ? AID_ABI : (errno ? errno : ESRCH);
 	memset(out, 0, sizeof *out);
 	out->uid = info.pbi_uid;
+	out->ppid = (int32_t)info.pbi_ppid;
 	out->sec = (int64_t)info.pbi_start_tvsec;
 	out->usec = (int32_t)info.pbi_start_tvusec;
 	// lsof reports the registered name and falls back to the command name.

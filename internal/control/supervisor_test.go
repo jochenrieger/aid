@@ -816,6 +816,27 @@ func TestDDEVStopRefusesReplacedContainersAndEngine(t *testing.T) {
 	}
 }
 
+// One read during which the engine's processes changed says nothing about the
+// run: it is read again and costs neither the start nor the Stop.
+func TestDDEVReadsAChangedEngineAgain(t *testing.T) {
+	h := newHarness(t)
+	enrollment := h.ddevEnrollment()
+	enrollment.DDEV.Vite, enrollment.Readiness, enrollment.Inputs = false, enrollment.Readiness[:1], enrollment.Inputs[:1]
+	id := h.enroll(enrollment)
+	reads := 0
+	h.observer.project = func(_, _ string, o *ddevObservation) {
+		if reads++; reads%2 == 1 {
+			*o = ddevObservation{Code: "engine-listener-changed"}
+		}
+	}
+	h.supervise()
+	h.scriptedManager()
+	h.act(id, ActionStart)
+	h.await(id, "running", settled(StateRunning))
+	h.act(id, ActionStop)
+	h.await(id, "stopped", func(e Entry) bool { return e.State == StateStopped && e.CanStart })
+}
+
 func TestDDEVFailedStartGrantsNoAuthority(t *testing.T) {
 	h := newHarness(t)
 	id := h.enroll(h.ddevEnrollment())

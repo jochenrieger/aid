@@ -31,7 +31,8 @@ type kernelIdentity struct {
 	Usec int32
 	Sec  int64
 	Name [33]byte
-	_    [7]byte
+	_    [3]byte
+	PPID int32
 }
 
 func terminated(b []byte) []byte {
@@ -57,7 +58,7 @@ func (k kernelProcess) raw() RawProcess {
 	return RawProcess{PID: int(k.PID), PPID: int(k.PPID), UID: int64(k.UID), Start: startTime(k.Sec, k.Usec), Command: terminated(k.Command[:]), Defunct: k.State == darwinStateZombie}
 }
 func (k kernelIdentity) raw() RawIdentity {
-	return RawIdentity{UID: int64(k.UID), Start: startTime(k.Sec, k.Usec), Name: terminated(k.Name[:])}
+	return RawIdentity{PPID: int(k.PPID), UID: int64(k.UID), Start: startTime(k.Sec, k.Usec), Name: terminated(k.Name[:])}
 }
 
 // raw formats the bound address as the kernel stores it. A link-local scope

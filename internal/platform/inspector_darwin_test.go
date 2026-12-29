@@ -205,7 +205,7 @@ func TestPeerInspectorIdentifiesOwnListener(t *testing.T) {
 		t.Fatal(pid, outcome)
 	}
 	identity, outcome := inspector.Identity(pid)
-	if outcome != Found || identity.UID != int64(os.Getuid()) || identity.Start.IsZero() {
+	if outcome != Found || identity.PPID != os.Getppid() || identity.UID != int64(os.Getuid()) || identity.Start.IsZero() {
 		t.Fatal(identity, outcome)
 	}
 	path, outcome := inspector.Executable(pid)

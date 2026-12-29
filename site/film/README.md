@@ -5,7 +5,7 @@ refreshes the dark screenshots in `site/assets/` and `docs/images/`.
 It downloads the release named in the install command or the version you pass.
 
 ```sh
-site/film/record.sh v1.0.0-rc.1
+site/film/record.sh v1.0.0-rc.2
 ```
 
 It needs Node with this checkout's `npm install` (Playwright and Chromium) and

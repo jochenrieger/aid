@@ -158,8 +158,13 @@ func (e endpoint) refusal() refusal {
 
 type identity struct {
 	endpoint
+	owner
+}
+
+// owner is the process that stands for a running engine; see listener.
+type owner struct {
 	pid   int
-	start int64 // listener start, nanoseconds since the epoch
+	start int64 // nanoseconds since the epoch
 }
 
 // EnginePlan is the outcome of the checks that open no connection.
@@ -584,33 +589,27 @@ func (e *Engine) connect(ctx context.Context, target endpoint) (*connection, str
 	if outcome != platform.Found || pid <= 0 {
 		return refuse("engine-listener-unverified")
 	}
-	before, outcome := e.config.Peers.Identity(pid)
-	if outcome == platform.Gone {
+	served, code := e.listener(pid, target.product)
+	again, outcome := e.config.Peers.PeerPID(conn)
+	if code == "engine-listener-changed" || outcome != platform.Found || (code != "" && again != pid) {
 		return changed()
 	}
-	if outcome != platform.Found || before.Start.IsZero() || before.UID != int64(e.config.UID) {
-		return refuse("engine-listener-unrecognised")
+	if code != "" {
+		return refuse(code)
 	}
-	executable, outcome := e.config.Peers.Executable(pid)
-	if outcome == platform.Gone {
-		return changed()
-	}
-	if outcome != platform.Found {
-		return refuse("engine-listener-unrecognised")
-	}
-	after, outcome := e.config.Peers.Identity(pid)
-	if outcome == platform.Gone || (outcome == platform.Found && !after.Start.Equal(before.Start)) {
-		return changed()
-	}
-	if outcome != platform.Found || after.UID != before.UID {
-		return refuse("engine-listener-unrecognised")
-	}
-	// The connection must still name the process that was examined.
-	if again, outcome := e.config.Peers.PeerPID(conn); outcome != platform.Found || again != pid {
-		return changed()
-	}
-	if !servedBy(string(executable), target.product, e.resolvedHome()) {
-		return refuse("engine-listener-unrecognised")
+	// The connection must still name an examined process. An engine may hand
+	// it to another of its own processes meanwhile, so that one is examined
+	// too and must have the same owner.
+	for tries := 0; again != pid; tries++ {
+		if tries == 2 {
+			return changed()
+		}
+		pid = again
+		next, code := e.listener(pid, target.product)
+		again, outcome = e.config.Peers.PeerPID(conn)
+		if code != "" || next != served || outcome != platform.Found {
+			return changed()
+		}
 	}
 	deadline, ok := ctx.Deadline()
 	if !ok {
@@ -621,7 +620,64 @@ func (e *Engine) connect(ctx context.Context, target endpoint) (*connection, str
 	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
 	// Headers and bodies together are bounded per connection.
 	reader := bufio.NewReader(io.LimitReader(conn, maxConnectionBytes))
-	return &connection{conn: conn, reader: reader, stop: stop, who: identity{endpoint: target, pid: pid, start: before.Start.UnixNano()}}, EngineLocal, ""
+	return &connection{conn: conn, reader: reader, stop: stop, who: identity{endpoint: target, owner: served}}, EngineLocal, ""
+}
+
+// listener examines the process behind a connection and returns its owner: the
+// topmost ancestor of the same user inside the same verified application
+// bundle, or the process itself. OrbStack's main helper accepts a connection and its network
+// helper takes it over, so the peer alone does not identify a running engine.
+// The code is engine-listener-unrecognised for a process that is not the
+// product and engine-listener-changed when no stable answer was possible.
+func (e *Engine) listener(pid int, product EngineProduct) (owner, string) {
+	const unrecognised, changed = "engine-listener-unrecognised", "engine-listener-changed"
+	before, outcome := e.config.Peers.Identity(pid)
+	if outcome == platform.Gone {
+		return owner{}, changed
+	}
+	if outcome != platform.Found || before.Start.IsZero() || before.UID != int64(e.config.UID) {
+		return owner{}, unrecognised
+	}
+	executable, outcome := e.config.Peers.Executable(pid)
+	if outcome == platform.Gone {
+		return owner{}, changed
+	}
+	if outcome != platform.Found {
+		return owner{}, unrecognised
+	}
+	after, outcome := e.config.Peers.Identity(pid)
+	if outcome == platform.Gone || (outcome == platform.Found && (!after.Start.Equal(before.Start) || after.PPID != before.PPID)) {
+		return owner{}, changed
+	}
+	if outcome != platform.Found || after.UID != before.UID || !servedBy(string(executable), product, e.resolvedHome()) {
+		return owner{}, unrecognised
+	}
+	top := after
+	// Only a verified bundle vouches for the processes above the listener. A
+	// runtime recognised by its binary name stands for itself.
+	if bundle := outerBundle(string(executable)); product.BundleID != "" && withinBundle(string(executable), product.BundleID) {
+		for hops := 0; top.PPID > 1; hops++ {
+			parent, outcome := e.config.Peers.Identity(top.PPID)
+			path, pathOutcome := e.config.Peers.Executable(top.PPID)
+			// A child that still names this parent proves that the parent
+			// lived during both reads, so its PID was not reused.
+			child, childOutcome := e.config.Peers.Identity(pid)
+			if hops == maxLinkHops || outcome != platform.Found || parent.Start.IsZero() || childOutcome != platform.Found || !child.Start.Equal(top.Start) || child.PPID != top.PPID {
+				return owner{}, changed
+			}
+			if parent.UID != top.UID {
+				break
+			}
+			if pathOutcome != platform.Found {
+				return owner{}, changed
+			}
+			if outerBundle(string(path)) != bundle {
+				break
+			}
+			pid, top = top.PPID, parent
+		}
+	}
+	return owner{pid: pid, start: top.Start.UnixNano()}, ""
 }
 
 // servedBy reports whether the executable matches either the product's
@@ -657,20 +713,25 @@ func servedBy(executable string, product EngineProduct, home string) bool {
 	return false
 }
 
-// withinBundle reports whether the executable lies under Contents/ of the
-// outermost application bundle on its path and that bundle's Info.plist gives
-// exactly this CFBundleIdentifier.
-func withinBundle(executable, identifier string) bool {
-	if !filepath.IsAbs(executable) || identifier == "" {
-		return false
-	}
-	marker := ".app" + string(filepath.Separator)
-	end := strings.Index(executable, marker)
-	if end < 0 {
-		return false
+// outerBundle returns the outermost application bundle on the path of an
+// executable that lies under its Contents/, or "".
+func outerBundle(executable string) string {
+	end := strings.Index(executable, ".app"+string(filepath.Separator))
+	if !filepath.IsAbs(executable) || end < 0 {
+		return ""
 	}
 	bundle := executable[:end+len(".app")]
 	if !strings.HasPrefix(executable, filepath.Join(bundle, "Contents")+string(filepath.Separator)) {
+		return ""
+	}
+	return bundle
+}
+
+// withinBundle reports whether the Info.plist of the executable's outermost
+// application bundle gives exactly this CFBundleIdentifier.
+func withinBundle(executable, identifier string) bool {
+	bundle := outerBundle(executable)
+	if bundle == "" || identifier == "" {
 		return false
 	}
 	info, problem := ReadBounded(filepath.Join(bundle, "Contents", "Info.plist"), maxBundleInfo)

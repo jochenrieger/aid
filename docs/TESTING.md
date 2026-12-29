@@ -133,6 +133,53 @@ synthetic workspace of ten folders. It takes about a minute:
 AID_TEST_ARTIFACT_SCALE=1 ./scripts/go.sh test ./internal/artifactscan -run LargeWorkspaceScanProfile -count=1 -v
 ```
 
+## Live tests on your own Mac
+
+No gate and no CI job runs these. They need macOS and a cgo build, and print
+counts, timings and result codes, never names or paths. Keep `-v`: without its
+variable a test is skipped and the package still reports `ok`.
+
+After a change to Start, Stop or process identity, or on a new macOS version,
+run the tests that start and signal only their own child processes:
+
+```sh
+AID_LIVE_CONTROL_SESSION=1 AID_LIVE_EXTERNAL_STOP=1 AID_LIVE_NESTED_STOP=1 \
+  AID_LIVE_EXTERNAL_TREE_STOP=1 AID_LIVE_EXECUTABLE=1 \
+  ./scripts/go.sh test -p 1 ./internal/control ./internal/platform -run '^TestLive' -count=1 -v
+```
+
+The others read the real host and change nothing. Run the one whose source
+you changed, or whose tool was updated:
+
+```sh
+AID_LIVE_DDEV=1 ./scripts/go.sh test ./internal/adapters -run '^TestLive' -count=1 -v
+```
+
+| Variable | Package | What it checks |
+| --- | --- | --- |
+| `AID_LIVE_COMPARE=5` | `./internal/verify` | Processes and listeners match `ps` and `lsof`, in 5 rounds |
+| `AID_LIVE_COST=5` | `./internal/platform` | Time and CPU of 5 native scans |
+| `AID_LIVE_DDEV=1` | `./internal/adapters` | The DDEV registry and engine can be read |
+| `AID_LIVE_CONTAINERS=1` | `./internal/adapters` | Containers match a second read; one that changes in between fails it |
+| `AID_LIVE_TAILSCALE=1` | `./internal/adapters` | Tailscale's local API and the `tailscale` command agree |
+| `AID_LIVE_LAUNCHD=1` | `./internal/adapters` | Your LaunchAgent files match a second parser |
+| `AID_LIVE_LAUNCHD_RUNTIME=1` | `./internal/adapters` | `launchctl` output still parses |
+
+After a change to collection or scheduling, `verify-live` checks the whole
+dashboard. It starts its own instance with temporary state and compares it
+with `ps`, `lsof`, the `tailscale` command and a second DDEV reading:
+
+```sh
+./scripts/go.sh build -o bin/verify-live ./cmd/verify-live
+dir=$(cd "$(mktemp -d)" && pwd -P)
+bin/verify-live --live --state-dir "$dir/state" --summary "$dir/summary.json"
+```
+
+Read `verdict` in the summary. `native-tailscale-verified-ddev-consistent-unattended`
+with exit 2 is the best result without a DDEV file. Exit 0 also needs a fresh
+file from `ddev list --json-output`, passed as `--ddev-reference`. `--trial`
+adds about 12 minutes of load measurement.
+
 ## Choosing a test to write
 
 Pick the cheapest check that reliably detects the failure. A new test must

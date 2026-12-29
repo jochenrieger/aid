@@ -23,6 +23,7 @@ Changes since `v0.9.0-rc.4`.
 
 - Work settings has one place to create, rename and delete groups and to move several projects at once.
 - Setup actions appear only where they work and say what is missing.
+- A DDEV site started from AID on OrbStack no longer loses its Start and Stop controls a few minutes after it is ready.
 
 **Services**
 
