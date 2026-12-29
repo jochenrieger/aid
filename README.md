@@ -32,11 +32,11 @@ a tool by its description and star it alongside the projects you use most.
 AID needs macOS 15 or later on Apple silicon or Intel. In Terminal, run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.3
 ```
 
 The commands here name the release candidate. Once `v1.0.0` is published, drop
-`--version v1.0.0-rc.2` to get the latest stable release.
+`--version v1.0.0-rc.3` to get the latest stable release.
 
 The [installer](scripts/install.sh) downloads the
 [release](https://github.com/jochenrieger/aid/releases) for your Mac, checks it
@@ -47,7 +47,7 @@ Put options after `sh -s --`. To see the steps without downloading or changing
 anything:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2 --dry-run
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.3 --dry-run
 ```
 
 `--port`, `--workspace`, `--yes` and `--no-open` are passed to `aid setup`.
@@ -56,7 +56,7 @@ To update an existing installation, stop any servers you started through AID,
 then run:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.2 --update
+curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --version v1.0.0-rc.3 --update
 ```
 
 The installer runs `aid service update` from the verified bundle without
@@ -65,49 +65,35 @@ the update. To keep a verified bundle for inspection or a
 [manual update](docs/guides/troubleshooting.md#update), use `--download-only DIR`.
 
 **The binaries are not yet Developer ID signed or notarized.** Apple has not
-checked them, and macOS cannot show you who published them. The checksum
-detects a damaged or incomplete download; it does not prove who built the
-release, because it comes from the same place as the download. We expect the
-command above to work without a Gatekeeper warning: files fetched with `curl`
-do not carry the quarantine attribute, and the linker ad-hoc signs the Apple
-silicon binaries, which macOS requires. The Intel binaries have no signature;
-macOS does not require one there. This still needs confirmation on a fresh
-macOS account. An archive downloaded with a browser is quarantined, and macOS
-may block its binaries.
+checked them, and macOS cannot show you who published them.
 
-After installation, macOS shows a "Background Items Added" notice for AID's two
-LaunchAgents, without a verified developer name. A managed Mac may block
-unsigned binaries altogether.
+- The checksum detects a damaged or incomplete download. It does not prove who
+  built the release, because it comes from the same place as the download.
+- We expect the command above to work without a Gatekeeper warning, because
+  files fetched with `curl` are not quarantined. This still needs confirmation
+  on a fresh macOS account.
+- An archive downloaded with a browser is quarantined, and macOS may block its
+  binaries.
+- After installation, macOS shows a "Background Items Added" notice for AID's
+  two LaunchAgents, without a verified developer name.
+- A managed Mac may block unsigned binaries altogether.
 
 ### After installation
 
-For a fresh installation, setup opens **Setup walkthrough** in **Work**. AID
-suggests common project folders such as `~/Developer` and shows how many Git
-repositories each one holds. Choose one, or enter the path of another folder.
-The next screen shows the projects AID found, the apps listening on your Mac
-and whether an Artifacts scan is ready. Services and Artifacts start with
-default settings that you can change there or later in Settings. AID scans for
-artifacts only when you start a scan. Reopen the walkthrough from Settings. If
-you choose another source for the project list in Work settings, run
-`aid setup --apply` to review and confirm that change.
+For a fresh installation, setup opens **Setup walkthrough** in **Work**
+([first step](docs/images/setup.png), with sample data):
 
-AID uses port 3140 by default. For a new installation that needs another
-port, pass `--port 3145` to the installer. To change an existing
-installation, use `aid service restart dashboard --port 3145`.
+1. Choose a suggested project folder such as `~/Developer`, or enter the path of
+   another one.
+2. See the projects AID found, the apps listening on your Mac and whether an
+   Artifacts scan is ready.
 
-While the v4 dashboard LaunchAgent is loaded, macOS reserves its loopback
-port across crashes, restarts and same-port updates or rollbacks between
-v4 releases. Check `aid service status` for the configured definition.
-Upgrading to v4, rolling back to an older definition, changing the port or
-removing AID unloads the job and signs out saved browsers. Close old tabs
-first and use `aid open` to sign in again. Older definitions do not reserve
-the port. The reservation does not cover `aid demo` or
-`scripts/dev.sh`. Other loopback services can still receive cookies. See
-[Known limits of sign-in](SECURITY.md#known-limits-of-sign-in).
+Services and Artifacts start with default settings. AID scans for artifacts only
+when you start a scan. You can reopen the walkthrough from Settings.
 
-The [first step of the walkthrough](docs/images/setup.png) shows the suggested
-folders. AID saves your settings in its private state directory. All
-screenshots use sample data.
+AID uses port 3140 by default. For a new installation on another port, pass
+`--port 3145` to the installer. To change an existing installation, see
+[Change the port](docs/guides/troubleshooting.md#change-the-port).
 
 The `aid` command is `~/.local/bin/aid`. If that directory is not on your PATH,
 add it for future zsh sessions:
@@ -116,18 +102,16 @@ add it for future zsh sessions:
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 
-You can also run `~/.local/bin/aid` directly. To register a workspace during
-setup, run `aid setup --workspace ~/dev`. Add `--verbose` to list skipped
-PATH entries. To open the running dashboard already signed in (exchanging a short-lived,
-single-use loopback code for an `HttpOnly; SameSite=Strict` session cookie):
+You can also run `~/.local/bin/aid` directly. To open the running dashboard
+already signed in:
 
 ```sh
 aid open
 ```
 
 The browser then stays signed in, for up to 30 days without use. This assumes
-a Mac that only you use: `aid open --revoke-all` signs out every browser, and
-[Known limits of sign-in](SECURITY.md#known-limits-of-sign-in) explains why.
+a Mac that only you use. `aid open --revoke-all` signs out every browser. See
+[Known limits of sign-in](SECURITY.md#known-limits-of-sign-in).
 
 To inspect prerequisites on your Mac without changing anything:
 
@@ -135,18 +119,15 @@ To inspect prerequisites on your Mac without changing anything:
 aid doctor
 ```
 
-To uninstall the service while keeping settings, run the following command.
-To also remove eligible AID state, runtime, CLI links and Artifacts configuration,
-use `aid service remove --purge`.
+To uninstall the service and keep your settings:
 
 ```sh
 aid service remove
 ```
 
-Older installations may have recorded "no project list" as the default. Setup
-keeps it because it cannot tell the old default from your own choice. To turn
-on project discovery, open **Work settings**, then **Source**, select **Find
-projects with AID** and confirm the choice with `aid setup --apply`.
+To remove settings and installed files too, see
+[Uninstall](docs/guides/troubleshooting.md#uninstall). If Work is empty, see
+[No projects in Work](docs/guides/troubleshooting.md#no-projects-in-work).
 
 ### Try it without installing
 
@@ -159,13 +140,12 @@ make build
 ```
 
 The demo uses a free loopback port and a temporary state directory. Press
-Control-C to stop it and remove that directory.
+`Control+C` to stop it and remove that directory.
 
 ### From source
 
-Contributors need Go 1.26+ and the Xcode Command Line Tools (`clang` and the
-macOS SDK for the Darwin cgo collector). Node 24+ is needed only for web tests
-and the development reload watcher.
+Source builds need Go 1.26+ and the Xcode Command Line Tools. For tests and
+live reload, see [Contributing](CONTRIBUTING.md#requirements).
 
 ```sh
 git clone https://github.com/jochenrieger/aid.git
@@ -194,9 +174,6 @@ The table below is generated from the requirement registry in
 `internal/prerequisites`; a test fails when the two differ. Contributor rows
 apply to source builds and tests; `aid doctor` does not require them for a
 prebuilt installation.
-
-Read-only Services container observation supports Docker Desktop, Colima, Lima,
-Podman and OrbStack. DDEV Start and Stop require OrbStack with Engine API 1.54.
 
 <!-- aid:prerequisites:begin -->
 | Capability | Requirement | Needed for | Supported | Doctor reads |
@@ -236,16 +213,17 @@ end the session.
 
 ## Security model
 
-- **Loopback only:** AID binds strictly to `127.0.0.1`, checks `Host` and
-  same-origin `Origin` headers on writes, and never exposes remote ports.
+- **Loopback only:** The dashboard listens only on `127.0.0.1` and checks
+  `Host` and `Origin` headers. Project servers you start use their own network
+  settings.
 - **Read-only observations:** Services observation never starts container
   engines, never modifies project state and never executes project commands.
 - **Explicit process control:** Local server Start/Stop runs through an
   independent current-user supervisor (`aid-control`) and stops only owned
   sessions or explicitly verified listeners.
-- **Reversible artifact purge:** Artifacts never unlinks files permanently and
-  never purges automatically. Confirmed untracked, non-protected bundles move
-  atomically to macOS Trash (`~/.Trash`) after six live safety gates pass.
+- **Reversible cleanup:** Artifacts never deletes files and never moves them by
+  itself. After you confirm, it moves bundles that pass its safety checks to the
+  [Trash](docs/guides/artifacts.md#move-bundles-to-the-trash).
 
 See [SECURITY.md](SECURITY.md) for the full security model and vulnerability
 reporting instructions.

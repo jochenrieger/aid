@@ -1,12 +1,11 @@
 # AID roadmap
 
-The current release candidate is `v1.0.0-rc.2`. The
-[changelog](../CHANGELOG.md) lists what it contains.
+The [changelog](../CHANGELOG.md) lists what the current release candidate contains.
 
 ## Next
 
-Before `v1.0.0`: **Fresh-Mac acceptance** of the one-line install, by a
-colleague pilot on `v1.0.0-rc.2` ([how](HANDOFF.md#source-release-acceptance)).
+Before `v1.0.0`: a colleague tests the one-line install on a fresh Mac
+([how](HANDOFF.md#source-release-acceptance)).
 
 After v1.0:
 

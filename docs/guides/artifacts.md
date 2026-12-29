@@ -98,11 +98,19 @@ changed since the scan, rescan to preview it.
    bundles at a time. To leave a bundle out, change its decision first.
 3. Check the listed paths and confirm.
 
-Just before moving, AID checks every item again. It refuses an item if it
-changed since the scan, contains files tracked by Git, is open in a running
-process, or is protected. Items changed in the last five minutes are held back
-as well; you can move them anyway in a second step. Refused items stay where they
-are, with the reason shown.
+Just before moving, AID checks every item again. It refuses an item that:
+
+- changed since the scan
+- contains files tracked by Git
+- is open in a running process
+- is protected
+
+Refused items stay where they are, with the reason shown. Items changed in the
+last five minutes are held back too. If that is the only problem, you can move
+them anyway in a second step.
+
+If only some files of a bundle move, AID says so. The remaining files stay and
+need your review.
 
 AID cannot check a bundle with more than 5,000 files one by one, so it never
 moves it. You can still review it and decide. It stays in the **Trash queue**,

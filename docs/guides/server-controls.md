@@ -42,8 +42,8 @@ without creating an AID file. **Start** and **Stop** need OrbStack.
 [Services](services.md) can also show projects on other container engines.
 See the [version requirements](../../README.md#prerequisites-and-setup-checks).
 
-If Work reads an [external catalogue](../EXTENSIONS.md), declare DDEV in
-`.aid.yml` first. AID offers no automatic controls there:
+If your project list [comes from another program](../EXTENSIONS.md), AID offers no
+automatic controls. Declare DDEV in `.aid.yml` first:
 
 ```yaml
 servers:
@@ -150,12 +150,12 @@ For DDEV only:
 | `web_command` | Name of a custom DDEV web command to run after the project is up. |
 | `skip_hooks` | `true` by default, so DDEV hooks do not run. Set `false` to run them. |
 
-The whole file is ignored if it contains an unknown field or an invalid value.
-The project then has no server controls, and its details say why the file could
-not be used. A server whose `cwd` is missing or whose address is not local is
-left out with the same message; the others stay. The message names the kind of
-problem, not the content of the file. AID rereads the file about every 30
-seconds and again when you choose **Start**.
+- An unknown field or an invalid value makes AID ignore the whole file. The project
+  then has no server controls.
+- A server whose `cwd` is missing or whose address is not local is left out. The
+  others stay.
+- The project details name the kind of problem, not the content of the file.
+- AID rereads the file about every 30 seconds and again when you choose **Start**.
 
 ## What the buttons do
 

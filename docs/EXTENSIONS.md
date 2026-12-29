@@ -17,19 +17,30 @@ complete projection for one project.
 }
 ```
 
-Use a stable record key per checkout. Supply the time of the last successful
-observation as `metadata_at`. Work marks metadata over 15 minutes old as
-offline. The projection may contain up to 8,192 entries and 4 MiB of JSON.
-Validate new publications with the [aid-directory/1 publisher schema](../api/aid-directory.schema.json).
-It references the shared `WorkDirectory` definition, which accepts both schema
-names and specifies optional fields and their bounds. Keep the two files
-together for offline validation. [OpenAPI schema](../api/openapi.yaml)
+Rules for the file:
 
-Publish a mode-0600 regular file by renaming a completed temporary file in the
-same directory. Use an existing canonical directory owned by the dashboard
-user without group or other write permission. For a foreground dashboard,
-select it with `--catalogue-mode external --work-catalogue /absolute/catalogue`.
-The external producer owns its collection schedule. Work reloads the saved file.
+- Keep `record_key` unique and stable per checkout. Server discovery also needs a
+  unique `repository` path. It skips projects that share either value.
+- Set `metadata_at` to the time of the last successful observation. Work marks
+  metadata over 15 minutes old as offline.
+- Stay within 8,192 entries and 4 MiB of JSON.
+- Validate it with the [aid-directory/1 publisher schema](../api/aid-directory.schema.json).
+  That schema references the `WorkDirectory` definition in
+  [openapi.yaml](../api/openapi.yaml), which lists the optional fields and their
+  bounds. Keep both files together for offline validation.
+
+To publish, write a temporary file with mode `0600` and rename it to
+`directory.json` in the same directory. The directory must be a canonical path,
+owned by the dashboard user and not writable by group or others. Your producer
+decides when to collect. Work reloads the saved file.
+
+To select the directory:
+
+- **Installed dashboard:** open **Work settings**, then **Source**. Choose **Use a
+  project list from another program**, enter the **Folder of the project list**
+  and choose **Save this choice**. Then run `aid setup --apply` in a terminal.
+- **Foreground dashboard:** pass
+  `--catalogue-mode external --work-catalogue /absolute/catalogue`.
 
 In a Go producer, pass your catalogue reader to
 `directory.Collect(ctx, reader)` from `github.com/jochenrieger/aid/directory`.
@@ -46,11 +57,10 @@ in `.aid.yml` or `aid.yml` at that root. Work's `run_commands` and `endpoints`
 fields are display metadata. A supervisor configured to read the same catalogue
 independently resolves the root and reads the local declaration.
 
-Work accepts up to 8,192 directory entries. For server discovery the supervisor
-accepts up to 512 candidate project rows with a usable ID, record key and
-absolute repository path, and up to 128 resolved surfaces across those projects.
-Exceeding either supervisor limit prevents server discovery for the entire
-catalogue. Work can still display a projection that meets its own limits.
+For server discovery, the supervisor accepts up to 512 projects with a usable ID,
+record key and absolute repository path, and up to 128 servers across them.
+Exceeding either limit turns off server discovery for the entire catalogue. Work
+still shows the projects.
 
 To translate a different project standard, compile a small supervisor in a
 separate Go 1.26+ module. Pin the AID module revision. During development a
@@ -89,22 +99,32 @@ Build this command and run it on supported macOS. Choose how it finds projects.
   catalogue and keeps the registered decoder. A staged selection alone does
   not enable discovery.
 
-Use the same binary and state directory for `status` and `shutdown`. The decoder
-runs inside the trusted supervisor. Keep it deterministic and limited to translating its input.
-A nil decoder uses AID's native manifest grammar. A build can register one
-root-level filename matching `^[a-z0-9][a-z0-9_-]{0,62}\.aid\.yml$`.
+Use the same binary and state directory for `status` and `shutdown`.
 
-The supervisor checks declarations in order: `.aid.yml`, `aid.yml`, the
-registered filename, legacy `PROJECT.yml`, then zero-config DDEV. The last step
-applies only to folders chosen in Work setup: with an external catalogue,
-projects declare their DDEV server in `.aid.yml`. A present
-but unsafe, invalid, disabled or untranslatable custom declaration ends discovery
-for that root. AID verifies ownership and write permissions before invoking the
-decoder. Both input and output are limited to 256 KiB. Output goes through the
-same manifest validation, working-directory confinement and action checks as
-native declarations. Discovery alone starts no process.
+The decoder:
 
-The stock installer ships the stock supervisor. Downstream maintainers build,
-review and deploy their own binary, including its private child-process role.
-Changing a decoder requires rebuilding it. The installed dashboard has no
-runtime plugin loader.
+- It runs inside the trusted supervisor. Keep it deterministic and limited to
+  translating its input.
+- A build can register one root-level filename matching
+  `^[a-z0-9][a-z0-9_-]{0,62}\.aid\.yml$`. A nil decoder uses AID's native
+  manifest grammar.
+- AID checks ownership and write permissions of the file first. Input and output
+  are limited to 256 KiB each.
+- Its output goes through the same manifest, working-directory and action checks
+  as native declarations. Discovery alone starts no process.
+
+The supervisor uses the first declaration it finds in a project:
+
+1. `.aid.yml`
+2. `aid.yml`
+3. The registered filename
+4. `PROJECT.yml`
+5. DDEV without a declaration, only for folders chosen in Work setup. With an
+   external catalogue, declare the DDEV server in `.aid.yml`.
+
+If the registered file is unsafe, invalid, disabled or cannot be translated,
+discovery stops for that project.
+
+The installer ships only the stock supervisor, and the installed dashboard loads
+no plugins. Build, review and deploy your own binary, including its private
+child-process role, and rebuild it when a decoder changes.

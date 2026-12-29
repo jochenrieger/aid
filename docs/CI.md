@@ -3,12 +3,15 @@
 CI is one part of verification. [Testing](TESTING.md) describes the local
 gates, what each one runs and who runs which.
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes
-to main, except for docs-only changes. The [documentation check](../.github/workflows/docs.yml)
-checks whitespace, Markdown links and public path hygiene on every pull request
-and push to main. Changes to the README or prerequisite registry also run the
-registry table comparison. Manual dispatch runs both CI jobs for the selected ref. Use **Actions →
-CI → Run workflow** or the GitHub CLI.
+- The [CI workflow](../.github/workflows/ci.yml) runs on pull requests and pushes
+  to `main`, except for docs-only changes.
+- The [documentation check](../.github/workflows/docs.yml) checks whitespace,
+  Markdown links and public path hygiene on every pull request and push to
+  `main`. Changes to the README or the prerequisite registry also run the
+  registry table comparison.
+
+To run both CI jobs for any ref, use **Actions → CI → Run workflow** or the GitHub
+CLI:
 
 ```sh
 gh workflow run ci.yml --ref <branch>
@@ -16,12 +19,12 @@ gh workflow run ci.yml --ref <branch>
 
 ## Linux checks
 
-The documentation job checks whitespace since the PR merge base or between the
-previous and new main commits for a push. The portable job runs gofmt on
-tracked Go files, Linux portable tests and Go vet. It also runs the tests of
-the verification gate itself (`scripts/verify.sh`, the check selector and the
-docs checker), so a change to the gate is tested on Linux as well. Local
-`make verify` checks pending whitespace changes against HEAD.
+- **Documentation job:** checks whitespace since the merge base of a pull request,
+  or between the previous and new `main` commits of a push. Local `make verify`
+  checks pending changes against `HEAD`.
+- **Portable job:** runs `gofmt` on tracked Go files, the Linux portable tests,
+  `go vet` and the tests of the verification gate itself (`scripts/verify.sh`,
+  the check selector and the docs checker).
 
 ## Native macOS release checks
 
@@ -72,14 +75,19 @@ AID_TEST_ARTIFACT_BROWSER=1 AID_TEST_ARTIFACT_BINARY="$fixture/agent-artifacts" 
 homes and synthetic bundles. The loopback `--update` test runs a shell stub.
 It is safe on a developer Mac.
 
-On manual dispatch, a separate step packs the prepared bundle and installs it
-into the hosted runner's account with `scripts/install.sh`: once piped into
-`sh` in a pseudo-terminal, answering the confirmation, and once with `--yes`.
-Each time it verifies both LaunchAgents, requests a one-time sign-in link on
-port 43140 and removes the service. The second round uses `--update` to
-install a second local revision. Each round then verifies that both jobs and their
-definition files are gone. The link is discarded. Do not run this step on a
-Mac where you use AID.
+On manual dispatch, a separate step installs the prepared bundle into the hosted
+runner's account with `scripts/install.sh`. **Do not run this step on a Mac where
+you use AID.**
+
+1. The first round pipes the installer into `sh` in a pseudo-terminal and answers
+   the confirmation.
+2. The second round installs with `--yes`, checks that the dashboard keeps its
+   port through a crash and an update, rolls both jobs back and installs a second
+   revision with `--update`.
+
+Each round checks both LaunchAgents, requests a one-time sign-in link on port
+43140 and discards it, removes the service and checks that both jobs and their
+definition files are gone.
 
 The hosted runner discards the fixture when the job ends. On a developer Mac,
 remove the generated fixture directory after inspection.
@@ -119,9 +127,10 @@ keep each changelog entry on one line and use absolute links.
   none. The workflow log shows the result for each. See the
   [README](../README.md#quick-start) for what that means for users.
 
-The workflow runs for any pushed `v*` tag, whatever commit it names, and does
-not repeat the CI checks. Push a tag only from the verified release commit on
-`main` of the public repository, after CI has passed for it.
+The workflow runs for any pushed `v*` tag and does not repeat the CI checks. Run
+the [release gate](TESTING.md#the-three-gates) first. The
+[publish script](HANDOFF.md#publishing-a-release) then pushes the release commit
+and its tag together.
 
 A manual run is a dry run: it uploads the same files as workflow artifacts, shows
 the release notes in the run summary and creates no release.

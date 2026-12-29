@@ -1,29 +1,24 @@
 # Release handoff
 
-How to accept and publish a release. The current candidate is `v1.0.0-rc.2`;
-the Fresh-Mac pilot below is the last gate before `v1.0.0`. The
-[roadmap](ROADMAP.md#next) lists what comes next.
+How to accept and publish a release. The [roadmap](ROADMAP.md#next) lists what
+comes next.
 
 ## Source release acceptance
 
-The hosted macOS CI job already installs with the one-line installer on a
-clean runner, signs in and removes AID. What remains needs a real Mac: the
-published download, the default port, a reboot and Safari. The colleague pilot
-(option 3) is the chosen path; the VM is the automated fallback. Any of three
-environments can satisfy the check without disturbing an existing daily
-installation on port `3140`:
+The [macOS CI job](CI.md#native-macos-release-checks) installs, updates and removes
+AID on a hosted Mac. A fresh Mac still has to show that the published download,
+the default port `3140`, a restart and Safari work.
 
-| Option | Setup effort | Coverage and trade-offs |
-| --- | --- | --- |
-| **1. Disposable macOS VM** (Tart `macos-tahoe-vanilla`) | 24 GB download and a 50 GB sparse virtual disk; plan for about 35 GB free. Nothing to install in the guest, since the installer needs no Go or Xcode. Free it with `tart delete` and `tart prune`. | Strictest check: blank macOS, exact default port `3140` with the one-line installer, true reboot with automatic GUI login, and automatable over SSH/VNC. |
-| **2. Disposable local macOS user account** | Minimal (~1 minute in System Settings, no VM download; needs system-wide Go such as `brew install go`). | Tests real macOS `launchd` LaunchAgents, empty home, stock zsh, Safari session and logout/login persistence. Shares host `/opt/homebrew` and tools, and must pass `--port 3145` (or another free port) to avoid colliding with a host installation on `3140`. |
-| **3. Real-world pilot on a colleague's MacBook** (installing from the public GitHub repo) | Zero VM or extra account setup on the maintainer's Mac; the colleague runs the one-line installer with `--version v1.0.0-rc.2` until a stable release exists. | Tests real prerequisites, default port `3140`, real projects and unscripted first-run usability. Relies on user feedback rather than automated assertions. |
+- **Chosen path:** a colleague installs the published release on their own MacBook.
+  This also tests real projects and first use without help.
+- **Fallback:** a disposable macOS VM (Tart `macos-tahoe-vanilla`). It needs a 24 GB
+  download and about 35 GB of free space. Remove it with `tart delete` and
+  `tart prune`.
 
-Run this five-step checklist in the chosen environment:
+Neither needs Go or Xcode, and neither touches a daily installation.
 
-1. Follow the [quick start](../README.md#quick-start) in the stock
-   shell (passing `--port <free-port>` if sharing a host with an active `3140`
-   service). Confirm that setup opens a signed-in browser page directly in the
+1. Follow the [quick start](../README.md#quick-start) in the stock shell, with
+   Safari as the default browser. Confirm that setup opens a signed-in page in the
    Setup walkthrough, on **Where do you keep your projects?**
 2. Create an empty folder such as `~/Developer` and choose it: select **Use
    this folder** if AID suggests it, otherwise enter its path. Confirm that
@@ -33,12 +28,12 @@ Run this five-step checklist in the chosen environment:
    there to inspect it.
 3. Follow the [server example](../README.md#start-open-and-stop-a-project-server).
    Start the server, open its page, stop it and confirm its port closes.
-4. Change an optional setting, log out of macOS and log back in (or reboot the
-   VM). Verify both LaunchAgents started on login before running any `aid`
-   command, then run `~/.local/bin/aid open` and confirm the setting and
-   project persist.
-5. Remove the service (`aid service remove --purge`) from the test login.
-   Confirm that its LaunchAgents stop and the project files remain intact.
+4. Change an optional setting and restart the Mac. Before running any `aid`
+   command, open `http://127.0.0.1:3140` in Safari. Confirm that you are
+   still signed in, and the setting and the project are there. Then run
+   `~/.local/bin/aid service status` and confirm that both jobs answer.
+5. Remove the service with `~/.local/bin/aid service remove --purge`. Confirm that
+   its LaunchAgents stop and the project files remain intact.
 
 ## Updating an installation with data
 
@@ -55,10 +50,12 @@ Before a release, also update an installation that already holds data:
 ## Publishing a release
 
 The public repository receives one squashed commit and one tag per release.
-Set the version in `internal/model/model.go` and `api/openapi.yaml`, describe it
-in [`CHANGELOG.md`](../CHANGELOG.md), merge to `main`, then run the publish
-script from that checkout. `--target` is a clean checkout of the public
-repository.
+
+1. Set the version in `internal/model/model.go` and `api/openapi.yaml`, describe it
+   in [`CHANGELOG.md`](../CHANGELOG.md) and merge to `main`.
+2. Run the [release gate](TESTING.md#the-three-gates) on that commit.
+3. Run the publish script from that checkout. `--target` is a clean checkout of the
+   public repository.
 
 ```sh
 ./scripts/publish-release.sh --target <dir> --version vX.Y.Z --summary "<text>"          # dry run
@@ -66,6 +63,7 @@ repository.
 ./scripts/publish-release.sh --target <dir> --version vX.Y.Z --push                      # push that commit and tag
 ```
 
-`--apply` replaces everything in the target except `.git`, including ignored
-files. The script refuses to run when either checkout is dirty, off `main` or
-out of step with its remote, and it never force-pushes.
+- `--apply` replaces everything in the target except `.git`, including ignored
+  files. Both checkouts must be clean, on `main` and level with their remotes.
+- `--push` needs exactly the commit and tag that `--apply` made.
+- The script never force-pushes.

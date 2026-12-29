@@ -5,9 +5,8 @@ Check which process is listening and when AID last saw it. You can also
 look up DDEV projects, containers, Tailscale routes and scheduled jobs.
 Nothing on this page starts, stops or tests a service.
 
-**A listening port does not show whether an app works.** A process can hold a port and
-still return errors. A green mark means "this was observed just now", not
-"this works".
+**A listening port does not show whether an app works.** A green mark means
+"this was observed just now", not "this works".
 
 ## Views
 
@@ -20,14 +19,21 @@ still return errors. A green mark means "this was observed just now", not
 | **Containers** | Containers with the state, health and ports their engine reports |
 | **Scheduled work** | Job definitions in `~/Library/LaunchAgents` with their declared schedule, target checks and reported state |
 
-In **Scheduled work**, AID also checks (read-only, without running any job) whether each job's declared program file exists and is executable, whether declared `PATH` folders exist, and whether `launchctl` last reported exit code `78` (`EX_CONFIG`, configuration or missing program) without a running process. Missing or non-executable programs and exit `78` failures appear with a red mark; missing `PATH` folders appear with an amber warning.
+**Scheduled work** also marks broken jobs, without running them:
 
-The search field covers all sections: names, ports, folders and IDs. Cmd+K
+- **Red:** the declared program is missing or not executable, or the job last
+  exited with code `78` (`EX_CONFIG`) and has no running process
+- **Amber:** a folder in the declared `PATH` is missing
+
+AID checks absolute paths only and skips automount paths such as `/net` and
+`/Network`.
+
+The search field covers all sections: names, ports, folders and IDs. `Cmd+K`
 opens the command palette, which can jump to a row or copy its address or
 folder from any page.
 
-With focus on a row, `j` and `k` move, Enter expands, Escape collapses and `e`
-opens the evidence.
+With focus on a row, `j` and `k` move, `Enter` expands, `Escape` collapses
+and `e` opens the evidence.
 
 ## Where the information comes from
 

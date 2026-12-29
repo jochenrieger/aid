@@ -1,76 +1,107 @@
 # Work: find projects, helpers and agent skills
 
-Work is the first page you see after signing in. It brings the Git projects
-in your workspace folders and the tools they declare into one search.
+When you remember what a tool does but not where it lives, search for it in
+Work. Choose **All**, press `/` and type a word from its description. In the
+picture, `mockup` finds a project, its script and the `variants` skill.
 
-**Remember the task but forgot the repo?** Choose **All**, press `/` and type
-a word like `mockup`. In the [sample workspace](../../README.md), that finds
-Brand Kit, its mockup script and the `variants` skill. The skill matches
-because its description mentions a mockup. Choose **Copy** to get the command
-or skill name. Select the star to keep it in **Favourites**.
+Choose **Copy** to copy a command or skill name. Copying never runs anything.
 
 ![Searching for mockup across 114 projects, 128 helpers and 55 skills](../images/search.png)
+
+## Tabs, search and layout
+
+| Tab | What it shows |
+| --- | --- |
+| **Favourites** | Everything you starred, always as cards |
+| **Helper** | Scripts, command-line tools, workflows and apps from [`TOOLS.yml`](#list-your-tools) |
+| **Projects** | Your projects. The filter next to the search narrows them to a group or to **Unassigned**. |
+| **AI Skills** | Agent skills from `TOOLS.yml` |
+| **All** | Everything |
+
+The search covers the current tab: names, descriptions, groups, commands and
+addresses. If there are matches elsewhere, choose **Search all**. The button
+beside the tabs switches between a compact list and cards.
+
+| Key | Action |
+| --- | --- |
+| `/` | Go to the search field |
+| `Up`, `Down` | Move between results |
+| `Enter` | Launch the selected result |
+| `Shift+Enter` | Open its details |
+| `Option+1` to `Option+9` | Launch one of the first nine favourites |
+| `Cmd+K` | Open the command palette |
+
+Launch opens the address or copies the command. It never starts or stops a
+server. If [server controls](server-controls.md) match that address or command,
+launch opens the server when it is ready, and the details otherwise.
+
+## Favourites
+
+Select the star on a project, helper or skill. To change the order, drag a card
+or focus it and press `Option` with an arrow key.
+
+AID saves favourites, their order, the layout and the opening tab. Every
+browser that signs in to the same AID sees them.
 
 ## Add a workspace folder
 
 A workspace folder is the parent folder that holds your projects, for example
-`~/dev`. You choose the first one during setup, described in the
-[README](../../README.md). To add another:
+`~/dev`. You choose the first one during setup. To add another:
 
 1. In **Work**, choose **Work settings**, then **Workspace**.
 2. Enter the folder path and choose **Check folder**.
 3. Confirm the path, then choose **Add another folder**.
 
-**Confirm folder and continue** does something else: if a folder is already
-registered, it replaces the primary one.
+**Confirm folder and continue** replaces the main workspace folder instead:
 
-You can do the same in a terminal:
+- Folders you included by hand from the old one disappear from Work.
+- If AID finds your projects, your names, groups and main-folder choices no
+  longer apply. Switching back does not restore them.
 
-```sh
-aid workspace add ~/dev
-aid workspace list
-aid workspace remove ~/dev
-```
+Rules for workspace folders:
 
-Removing a workspace folder only removes it from AID. Your files stay.
+- Up to 16 folders that do not overlap
+- A real path, not a symbolic link
+- Owned by you and writable only by your account
+- On a local APFS or Mac OS Extended volume
+- Not your home folder itself, `~/Library` or a system folder
 
-AID accepts up to 16 workspace folders. They must not overlap, and each must
-be a folder you own on a local APFS or Mac OS Extended volume, writable only
-by your account. Your home folder itself, `~/Library` and system folders are
-refused.
-Enter the real path, not a symbolic link.
+In a terminal, `aid workspace add ~/dev` adds a folder and `aid workspace list`
+shows them all. `aid workspace remove ~/dev` removes a folder from AID only.
+Your files stay.
 
 ## How projects are found
 
 - A folder that contains `.git` is a project. AID does not look for further
   projects inside it.
-- Symbolic links are not followed. Common dependency and output folders such
-  as `node_modules`, `vendor`, `dist`, `build` and `tmp` are skipped.
-- Linked Git worktrees belong to one project. The list shows its main folder;
-  the project details list the others under **Project folders**. If AID
+- AID skips symbolic links and common dependency and output folders such as
+  `node_modules`, `vendor`, `dist`, `build` and `tmp`.
+- Linked Git worktrees belong to one project. The list shows its main folder,
+  and the project details list the others under **Project folders**. If AID
   cannot tell which folder is the main one, choose it there.
-- A folder without Git is not found automatically. Open **Work settings**,
-  then **Projects**, use **Search folders** and choose **Include folder** for
-  that folder. This is not offered for a project list from another program.
+- A folder without Git must be included by hand. Open **Work settings**, then
+  **Projects**, use **Search folders** and choose **Include folder**.
 
-AID collects the list about every five minutes. Choose **Refresh** to ask for
-a new collection now.
+AID updates the list about every five minutes. Choose **Refresh** to look again
+now.
 
-The project name comes from the first heading of `README.md`, or else the
-folder name. The description comes from `package.json` or the README. A
-`name` or summary in an optional `PROJECT.yml` takes precedence.
+Work can also read a [list that another program produces](../EXTENSIONS.md).
+Folders cannot be included by hand there, and **Reload** reads the saved list
+again.
 
-AID also detects common commands: the `dev`, `start` and `serve` scripts in
-`package.json`, the `dev`, `run`, `serve` and `start` targets in a `Makefile`,
-and `ddev start`. Work offers these with **Copy**. Copying never runs them. To get
-a **Start** button, see [Server controls](server-controls.md).
+| Shown in Work | Where it comes from |
+| --- | --- |
+| Name | `name` in an optional `PROJECT.yml`, else the first heading of `README.md`, else the folder name |
+| Description | The summary in `PROJECT.yml`, else `package.json` or the README |
+| Commands | `dev`, `start` and `serve` scripts in `package.json`; `dev`, `run`, `serve` and `start` targets in a `Makefile`; `ddev start` |
+
+Work offers detected commands with **Copy** only. To get a **Start** button, see
+[Server controls](server-controls.md).
 
 ## List your tools
 
-AID discovers Git projects automatically. To make a script, CLI or agent
-skill searchable, list it in `TOOLS.yml` at the project root. Write the
-summary using words you would search for months later. Here is the pair
-from the mockup example.
+To make a script, CLI or agent skill searchable, list it in `TOOLS.yml` at the
+project root. Write the summary with words you would search for months later.
 
 ```yaml
 schema: aid-tools/1
@@ -91,129 +122,93 @@ tools:
       - {kind: skill, name: variants}
 ```
 
-- `schema` is optional and defaults to `aid-tools/1` (existing `cag-tools/1`
-  files continue to work).
-- Each tool needs `id`, `summary`, `kind` (`cli`, `script`, `skill`,
-  `workflow` or `app`), `path` and `entry`. Both paths are relative and must
-  exist inside the project; `entry` must be a file.
-- Skills are listed under **AI Skills**, other kinds under **Helper**.
-- `interfaces` are optional: Work offers `command` (except for `app`) and
-  `skill` entries with **Copy**, and shows `workflow` entries in details.
-  Copying never runs them.
-- Errors appear in the project details. An invalid file (or an invalid
-  `PROJECT.yml`) keeps the last valid tools, or lists none.
+| Field | Meaning |
+| --- | --- |
+| `id`, `summary` | Required. The name and the text the search covers. |
+| `kind` | Required. `cli`, `script`, `skill`, `workflow` or `app`. |
+| `path`, `entry` | Required. Relative paths that exist inside the project. `entry` must be a file. |
+| `interfaces` | Optional. Work offers `command` (except for `app`) and `skill` entries with **Copy** and shows `workflow` entries in the details. |
 
-Other fields and limits: [tools schema](../../internal/catalogue/internal/schema/tools.schema.json).
+Errors appear in the project details. While `TOOLS.yml` or `PROJECT.yml` is
+invalid, AID keeps the last valid tools if it has them.
+
+The [tools schema](../../internal/catalogue/internal/schema/tools.schema.json)
+lists all fields and limits.
 
 ## Groups and personal names
 
 Groups are your own labels for sorting projects. Create, rename, reorder and
 delete them in **Work settings** under **Groups**, or choose **Manage groups**
-in the filter next to the search in **Projects**. Projects without a group are
-listed under **Unassigned**.
+in the filter of the **Projects** tab.
 
-To put projects into groups:
+To move several projects at once:
 
-1. Under **Projects** on the same page, narrow the list with the search, the
-   current group or, if your project list has more than one, the collection.
-2. Tick the projects, or choose **Select all shown**. Your selection stays
-   while you change the filters.
-3. Under **Move to**, choose a group, **Unassigned** or **New group**, then
+1. In **Work settings**, open **Groups**. Under **Projects**, narrow the list
+   by name, group or collection.
+2. Tick the projects or choose **Select all shown**. Your selection stays while
+   you change the filters.
+3. Under **Move to**, choose a group, **Unassigned** or **New group…**, then
    choose **Move**.
 
-AID saves the whole move at once and names each project it could not move, with
-the reason. The number next to a group shows its projects in the same list.
+AID lists each project it could not move, with the reason.
 
-This needs a workspace folder and a confirmed source of the project list. The
-page tells you which one is missing. You can create groups before that.
+To change one project, choose **Edit** in its row, or **Edit group / name** in
+its details. Leave the name blank to use the original name.
 
-A project with several folders and no main folder can be in a group, but Work
-lists it under **Unassigned** until you choose its main folder. **Choose main
-folder** in its row opens the details where you do that.
-
-To change the group or the name of one project, choose **Edit** in its row, or
-open its details in Work and choose **Edit group / name**. Leave the name blank
-to use the original name.
-
-When you delete a group, you choose where its projects go. Groups and names
-are private to AID. They never rename folders or change project files.
-
-## Favourites
-
-Select the star on a project, helper or skill to add it to **Favourites**.
-To change the order, drag a card or focus it and press Option+Arrow.
-Option+1 to Option+9 launch the first nine favourites.
-
-Favourites, their order, the layout and the opening tab are saved by AID, so
-every browser that signs in to the same AID sees them.
-
-## Tabs, search and layout
-
-- **Favourites**, **Projects** and **All** are the tabs you need for projects.
-  **Helper** and **AI Skills** list tools; see [List your tools](#list-your-tools).
-- The search field covers the current tab. It matches names, descriptions,
-  groups, commands and addresses. If there are matches elsewhere, choose
-  **Search all**.
-- In **Projects**, the filter next to the search narrows the list to a group.
-- The button beside the tabs switches between a compact list and cards.
-  Favourites are always cards.
-
-| Key | Action |
-| --- | --- |
-| `/` | Go to the search field |
-| Up, Down | Move between projects |
-| Enter | Launch the selected project |
-| Shift+Enter | Open its details |
-| Cmd+K | Open the command palette |
-
-Launch opens the project's address or copies its command. If the project has
-server controls for that address or command, launch opens the server when it
-is ready, and the details otherwise. It never starts or stops a server.
+- Moving projects needs a workspace folder and a confirmed source of the
+  project list. You can create groups before that.
+- A project without a main folder is listed under **Unassigned**. Select
+  **Choose main folder** in its row, pick the folder and choose **Use as main
+  folder**.
+- When you delete a group, you choose where its projects go.
+- Groups and names stay in AID. They never rename folders or change project
+  files.
 
 ## Project details
 
-Select a project's name to open its details: folders and branches, addresses,
-commands with **Copy**, local servers, and where the information came from.
-
-After an artifact inventory has been loaded, projects with leftover files also
-show a link to them in [Artifacts](artifacts.md).
+Select a project's name to see its folders and branches, addresses, commands,
+local servers and where the information came from. After an Artifacts scan, the
+details also link to the project's leftover files in [Artifacts](artifacts.md).
 
 ## Project thumbnails
 
-Cards show a picture of the project, or its title when there is none. Change
-it in the project's details under **Thumbnail**:
+Cards show a picture of the project, or its title when there is none. Change it
+in the project's details under **Thumbnail**:
 
-- **Take a picture** opens the project's own running local server in a hidden
-  browser and keeps what it shows. The server must be ready, and AID must have
-  started it or recognised it as the project's own; see
-  [Server controls](server-controls.md). It needs macOS and an installed
-  Chrome, Edge, Brave or Chromium.
-- **Choose an image** keeps a PNG, JPEG or WebP you pick, cut to the card's
-  shape.
-- **Remove** forgets the picture.
-- **Never show a thumbnail** keeps the title and takes no picture of this
-  project. If the project's ID changes later, set it again.
+| Choice | What it does |
+| --- | --- |
+| **Take a picture** | Opens the project's running local server in a hidden browser and saves a picture of it |
+| **Choose an image…** | Uses a PNG, JPEG or WebP file, cropped to fit the card |
+| **Remove** | Deletes the picture |
+| **Never show a thumbnail** | Keeps the title and never takes a picture. Set it again if the project's ID changes. |
 
-**Take missing project thumbnails from running local servers**, below the
-project list, takes pictures by itself for projects that have none. It is off
-until you switch it on, takes one picture at a time and never replaces one.
-After a failure it waits a day, or until the server's address changes or AID
-restarts. A picture can show private content, so set such projects to never
-before you switch it on.
+**Take a picture** needs an installed Chrome, Edge, Brave or Chromium. The
+server must be ready, and AID must have started it or recognised it as the
+project's own.
 
-The hidden browser reaches only this Mac and has none of your logins. A page
-that loads fonts or images from the internet is pictured without them. A page
-that embeds another local page is pictured with it. AID hides cookie dialogs
-but never presses anything. Error pages, sign-in pages and blank pages are
-refused, and the details say why. Pictures stay in AID's private state
-directory.
+To let AID do this for you, switch on **Take missing project thumbnails from
+running local servers** below the project list:
+
+- A picture can show private content. Set such projects to **Never show a
+  thumbnail** first.
+- AID takes one picture at a time and never replaces an existing one.
+- After a failure, AID waits a day, or until the server's address changes or AID
+  restarts.
+
+What the hidden browser can see:
+
+- It reaches only this Mac and has none of your logins.
+- Fonts and images from the internet are missing in the picture. Embedded local
+  pages are included.
+- AID hides cookie dialogs without choosing anything in them.
+- AID refuses error, sign-in and blank pages. The details say why.
+
+Pictures stay in AID's private state directory.
 
 ## When the project list cannot be read
 
 The browser keeps a copy of the last project list. If a read fails after you
-sign in, Work shows that copy with its original dates. **Clear saved browser
-copy** removes it and keeps your favourites and layout. Logging out removes
-the copy too.
+sign in, Work shows that copy with its original dates.
 
-Work can also read a project list that another program produces. See
-[External project lists](../EXTENSIONS.md).
+**Clear saved browser copy** removes it and keeps your favourites and layout.
+Logging out removes it too.

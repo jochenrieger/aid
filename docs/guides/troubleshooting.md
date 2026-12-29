@@ -47,7 +47,8 @@ file in the [state folder](#where-aid-keeps-its-files) into the sign-in page.
 ## No projects in Work
 
 - Run `aid workspace list` to check that your folder is registered.
-- Choose **Refresh** in Work. A new collection can take a moment.
+- Choose **Refresh** in Work, or **Reload** if another program supplies the
+  project list. An update can take a moment.
 - If discovery is off, open **Work settings**, then **Source**. Select
   **Find projects with AID**, choose **Save this choice** and run
   `aid setup --apply` in a terminal to confirm it.
@@ -70,9 +71,7 @@ Stop servers you started through AID before restarting `control`.
 
 AID stores entries as you declare them, so `/opt/homebrew/bin` and
 `/opt/homebrew/opt/FORMULA/bin` keep working after `brew upgrade`. Avoid
-versioned `Cellar` folders, which Homebrew deletes. AID versions before v1.0
-stored those even if you declared the stable folder; run the commands above
-once to replace them.
+versioned `Cellar` folders, which Homebrew deletes.
 
 When a job starts, it writes missing and unsafe entries to its log and does not
 search the unsafe ones. An entry is unsafe if another account could change the
@@ -94,23 +93,15 @@ use, AID changes nothing.
 Stop any servers you started through AID first. The update refuses to replace
 the control job while they run. Your settings are kept.
 
-For a prebuilt installation, run:
+For a prebuilt installation, run the update command from the
+[quick start](../../README.md#quick-start). Add `--dry-run` to preview the
+steps. Without `--version`, the installer takes the latest stable release.
+
+To inspect the bundle first or update offline later, replace `--update` in that
+command with `--download-only ~/aid-update`. When ready, run the update with the
+new bundle's `aid`, because an older `aid` may not accept a newer bundle:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --update
-```
-
-The installer verifies the release, runs the new bundle's `aid service update`
-without prompting and removes the download even if the update fails. Without
-`--version`, it uses the latest stable release; if you run a prerelease, pass
-`--version vX.Y.Z` to choose a specific build, or `--dry-run` to preview the steps.
-
-To inspect the bundle first or update offline later, download it into a new
-directory. When ready, run the second command using the new bundle's `aid`.
-An older installed `aid` may not accept a newer bundle.
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/jochenrieger/aid/main/scripts/install.sh | sh -s -- --download-only ~/aid-update
 ~/aid-update/bin/aid service update --bundle ~/aid-update
 ```
 
@@ -126,9 +117,9 @@ aid service update --source
 
 To return one job to its previous version, run
 `aid service rollback dashboard` or `aid service rollback control`.
-The first upgrade to dashboard definition v4 and a rollback to an older
-definition both sign out saved browsers. Run `aid open` to sign in again.
-Older definitions do not reserve the port while the dashboard is down.
+A rollback to an older dashboard definition signs out saved browsers. Run
+`aid open` to sign in again. See
+[Known limits of sign-in](../../SECURITY.md#known-limits-of-sign-in).
 
 ## Uninstall
 
@@ -159,9 +150,6 @@ changed it, and it leaves the Artifacts inventory and decisions in
 | `~/.config/aid/artifacts.json` | Artifacts scan settings |
 | `~/.local/share/agent-artifacts` | Artifacts inventory, decisions and purge log |
 
-`ai-dashboard` and `ai-dashboard-runtime` are AID's permanent folder names,
-kept from its earlier name so existing installations stay intact.
-
 The state folder is private to your account. Do not share `auth.token`.
 
 To delete only the saved change history that Services shows, delete
@@ -179,8 +167,8 @@ AID deletes entries older than seven days by itself.
 
 - AID runs on macOS 15 or later and is reachable only from the same Mac.
 - Work finds Git repositories. Other folders must be included by hand.
-- Start needs an `.aid.yml` or a DDEV project. Detected commands can only be
-  copied. Docker Compose projects have no Start button.
+- Start needs a [declared server](server-controls.md) or a DDEV project. Detected
+  commands can only be copied. Docker Compose projects have no Start button.
 - DDEV Start and Stop work with OrbStack only. Services can show DDEV projects
   and containers from other engines. See [DDEV setup and hooks](server-controls.md#ddev)
   if a project behaves differently in Work and in a terminal.

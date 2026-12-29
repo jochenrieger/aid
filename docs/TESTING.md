@@ -1,8 +1,7 @@
 # Testing
 
 Verification cost follows what a change can break. A docs or stylesheet edit
-is checked in seconds. Everything runs once per pull request, on its final
-commit.
+is checked in seconds.
 
 ## The three gates
 
@@ -19,7 +18,7 @@ commit.
   Documentation check on GitHub are its gate.
 - **Report the gate line.** Every run ends with one line naming the gate, the
   commit, the checks it ran and the result. Put it in the pull request.
-- **A red gate is investigated.** Do not rerun it until it turns green.
+- **Investigate a red gate** before you run it again.
 - **Looking is a separate step.** For a visible change, open the affected
   page in a disposable fixture and look at it. No gate replaces that.
 
@@ -47,9 +46,10 @@ files. `./scripts/verify.sh --changed --dry-run` prints what it would run.
 - **The web client** (`internal/web/static/`): a stylesheet or image runs the
   Go tests of `internal/web`; scripts and markup also run its dependents.
   Every such change runs the layout area of the browser suite, which takes
-  seconds. Add `--browser` to run the whole suite; an edited browser test
-  runs its own area.
-- **Scripts** run their own `scripts/NAME.test.mjs`.
+  seconds. Add `--browser` to run the whole suite. An edited area test runs its
+  own area, and shared browser test code runs the whole suite.
+- **Scripts** run their own `scripts/NAME.test.mjs`. A script without one runs
+  every check.
 - **Anything it does not recognise, and the gate's own files, run every
   check** (the browser suite only with `--browser`). Workflows under
   `.github/` run only in CI.
@@ -84,8 +84,8 @@ system releases the lock when the holder exits, however it exits.
 | Native binaries built | No | Yes | Yes |
 | Vulnerability scan, bundled onboarding, native Artifacts browser test, install on a hosted Mac | No | No | Yes |
 
-Go tests run once, with the race detector: the race build runs the same tests
-as a plain build. The merge gate refuses uncommitted changes and fails if the
+Go tests run with the race detector. Tests that build other commands run again
+without the cache. The merge gate refuses uncommitted changes and fails if the
 checkout changes while it runs, so its line describes one commit.
 
 ## Browser areas
@@ -96,7 +96,7 @@ for example `npm run test:browser -- layout` or `-- work shell`.
 | Area | What it covers |
 | --- | --- |
 | `renderer` | The launcher renderer, without a server |
-| `layout` | Sign-in and every workspace view at 1280 and 390 pixels wide: no horizontal overflow, no console or page error, no failed request, no error response |
+| `layout` | Sign-in and every workspace view at desktop, laptop, tablet and phone width: no horizontal overflow, no console or page error, no failed request, no error response |
 | `work` | The Work shell: launcher, catalogue, local servers, preferences, setup |
 | `thumbnails` | Project thumbnails: taking, choosing, removing, never, automatic; with a synthetic picture and no second browser |
 | `shell` | Sign-in, Services, the command palette, settings, dialogs |

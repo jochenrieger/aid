@@ -19,10 +19,13 @@ the pull request. The change appears with the next release.
 - macOS 15.0+ (arm64 or amd64) for native Darwin builds and tests
 - Go 1.26+ on `PATH` (or set `AID_GO=/path/to/go`)
 - Xcode Command Line Tools (`xcode-select --install`) for Darwin cgo builds
-- Node 24+ for JavaScript unit tests and the Playwright browser suite
+- Node 24+ for JavaScript tests, documentation checks and development scripts
 
-Linux and Windows environments can run portable Go unit tests, cross-compile
-checks and Node unit tests (`make test-web`, `CGO_ENABLED=0 go test ./internal/platform/... ./internal/artifactscan/... ./internal/catalogue/...`).
+On Linux and Windows you can run the portable tests:
+
+- Client unit tests: `npm run test:web`
+- Go: `go test ./internal/platform/... ./internal/artifactscan/... ./internal/catalogue/...`
+  with `CGO_ENABLED=0` set
 
 ## Building and testing
 
@@ -45,24 +48,16 @@ It selects them from the changed paths and ends with one line to paste into
 the pull request. [docs/TESTING.md](docs/TESTING.md) describes the gates, the
 selection and which test to write.
 
-To run the Playwright browser suite (requires `npm ci` once):
+To run the browser suite, install the pinned Playwright and its Chromium once:
 
 ```sh
 npm ci
+./node_modules/.bin/playwright install chromium
 make test-browser
 ```
 
-## Continuous integration
-
-Linux CI checks tracked Go sources with
-gofmt, runs portable tests, and runs vet. Public repositories also run the
-native macOS release checks on pull requests and pushes to main. Automatic
-builds skip docs-only changes. Every pull request and push to main gets whitespace and documentation checks.
-Changes to the README or prerequisite registry also verify the generated table. In a private repository, use the manual CI
-workflow for macOS verification.
-
-See [docs/CI.md](docs/CI.md) for the release toolchain, vulnerability scan,
-and browser gates.
+[Continuous integration](docs/CI.md) describes the automatic checks, the manual
+macOS run and the release toolchain.
 
 ## Development rules
 
